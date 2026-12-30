@@ -62,20 +62,14 @@ def dg_finance_hub_dashboard(request):
         'clearance_confirmed_by',
     ).prefetch_related('application__invoices')
 
-    # 1. القسم الأول: طلبات تحديد التكلفة المالية (وارد من القسم 8 بالسكرتارية)
-    sec1_pending_cost = base_hub_qs.filter(
-        Q(finance_status=SecretariatHubState.FinanceStatus.SENT_TO_DG_FINANCE) |
-        Q(application__status=ApplicationStatus.PENDING_FINANCE_ESTIMATION)
-    ).order_by('-sent_to_finance_at', '-updated_at')
-
+    # 1. القسم الأول: الدفعات الآلية الثلاث (30%/40%/30%) + الدعم الفني الثابت + رسوم طلبات الافتتاح (بدون أي تقدير يدوي)
+    sec1_pending_cost = base_hub_qs.none()
     sec1_recent_costed = base_hub_qs.filter(
         finance_status__in=[
-            SecretariatHubState.FinanceStatus.COST_RECEIVED_FROM_FINANCE,
-            SecretariatHubState.FinanceStatus.SENT_COST_TO_UNI,
             SecretariatHubState.FinanceStatus.PAID_PENDING_CLEARANCE,
             SecretariatHubState.FinanceStatus.FINANCIALLY_CLEARED,
         ]
-    ).order_by('-cost_received_at', '-updated_at')[:25]
+    ).order_by('-clearance_confirmed_at', '-updated_at')[:25]
 
     # 2. القسم الثاني: مراجعة السداد البنكي واعتماد الإخلاءات المالية
     sec2_pending_verification = Invoice.objects.filter(
@@ -147,49 +141,106 @@ def dg_finance_hub_dashboard(request):
         refund_status=RegistryGrievanceAppeal.RefundStatus.REFUNDED
     ).select_related('institution', 'refund_processed_by').order_by('-refund_processed_at')[:20]
 
-    sec1_badge = sec1_pending_cost.count() + sec1_opening_fees_pending.count()
+    from apps.operations.models import FinancialDisbursement
+    from .models import AccreditationApplication, TechnicalSupportEngagement
+    from .hub_queues import get_caqa_6phase_queues_for_user
+    caqa_6phase = get_caqa_6phase_queues_for_user(request.user)
+    recent_disbursements = FinancialDisbursement.objects.select_related(
+        'application__institution', 'recipient_user', 'approved_by'
+    ).order_by('-created_at')[:40]
+
+    # طوابير الدفعات الآلية الثلاث (30% / 40% / 30%) + الدعم الفني الثابت + أوامر الصرف المتاحة
+    fin_inst1_pending = list(
+        Invoice.objects.filter(
+            installment_stage=Invoice.InstallmentStage.INSTALLMENT_1_APPLICATION,
+            status=Invoice.PaymentStatus.UNPAID,
+        ).select_related('application__institution').order_by('-issued_at')[:25]
+    )
+    fin_ts_pending = list(
+        TechnicalSupportEngagement.objects.filter(
+            fee_cleared=False,
+            status=TechnicalSupportEngagement.EngagementStatus.FEE_PENDING,
+        ).select_related('application__institution', 'fee_invoice').order_by('-requested_at')[:20]
+    )
+    fin_inst2_pending = list(
+        Invoice.objects.filter(
+            installment_stage=Invoice.InstallmentStage.INSTALLMENT_2_SITE_VISIT,
+            status=Invoice.PaymentStatus.UNPAID,
+        ).select_related('application__institution').order_by('-issued_at')[:25]
+    )
+    fin_inst3_pending = list(
+        Invoice.objects.filter(
+            installment_stage=Invoice.InstallmentStage.INSTALLMENT_3_CERTIFICATE,
+            status=Invoice.PaymentStatus.UNPAID,
+        ).select_related('application__institution').order_by('-issued_at')[:25]
+    )
+    sec1_badge = (
+        sec1_pending_cost.count()
+        + sec1_opening_fees_pending.count()
+        + len(fin_inst1_pending)
+        + len(fin_ts_pending)
+        + len(fin_inst2_pending)
+        + len(fin_inst3_pending)
+    )
     sec2_badge = (
         sec2_pending_verification.count()
         + sec2_opening_fee_verify.count()
         + sec2_grievance_fees.count()
         + sec2_grievance_refunds_pending.count()
     )
+    fin_disb_eligible_apps = list(
+        AccreditationApplication.objects.filter(
+            installment_2_cleared=True,
+        ).exclude(
+            status__in=[ApplicationStatus.FULL_ACCREDITATION, ApplicationStatus.DENIED, ApplicationStatus.REJECTED]
+        ).select_related('institution', 'program').order_by('-updated_at')[:25]
+    )
+    fin_auto_pending_total = (
+        len(fin_inst1_pending) + len(fin_ts_pending) + len(fin_inst2_pending) + len(fin_inst3_pending)
+    )
 
     sections_meta = [
         {
             'num': 1,
-            'title': '1. تحديد التكلفة المالية ورسوم الافتتاح',
+            'title': '1. مطابقة الدفعات الآلية (30/40/30%) والدعم الفني والافتتاح',
             'icon': 'fa-calculator',
-            'badge': sec1_badge,
-            'total': sec1_badge + sec1_recent_costed.count(),
+            'badge': fin_auto_pending_total + sec1_opening_fees_pending.count(),
+            'total': fin_auto_pending_total + sec1_opening_fees_pending.count(),
         },
         {
             'num': 2,
-            'title': '2. مراجعة السداد والإخلاءات ورسوم التظلمات',
+            'title': '2. أوامر صرف الزيارات + رسوم التظلمات وإرجاعها والافتتاح',
             'icon': 'fa-money-check-dollar',
-            'badge': sec2_badge,
-            'total': sec2_badge + sec2_awaiting_uni_payment.count() + sec2_grievance_fees.count(),
+            'badge': sec2_opening_fee_verify.count() + sec2_grievance_fees.count() + sec2_grievance_refunds_pending.count(),
+            'total': len(fin_disb_eligible_apps) + sec2_opening_fee_verify.count() + sec2_grievance_fees.count() + sec2_grievance_refunds_pending.count(),
         },
         {
             'num': 3,
-            'title': '3. لوائح الرسوم والمطالبات المالية',
+            'title': '3. اللوائح المالية الوطنية والمطالبات الآلية',
             'icon': 'fa-file-invoice-dollar',
             'badge': 0,
             'total': all_invoices.count(),
         },
         {
             'num': 4,
-            'title': '4. سجل الإخلاءات المالية المعتمدة',
+            'title': '4. سجل براءات الذمة والسندات وأوامر الصرف',
             'icon': 'fa-shield-check',
             'badge': 0,
-            'total': sec4_cleared_hubs.count(),
+            'total': sec4_paid_invoices.count() + recent_disbursements.count(),
         },
     ]
 
     context = {
         'active_section': active_section,
         'sections_meta': sections_meta,
-        'total_pending_all': sec1_badge + sec2_badge,
+        'caqa_6phase': caqa_6phase,
+        'recent_disbursements': recent_disbursements,
+        'fin_inst1_pending': fin_inst1_pending,
+        'fin_ts_pending': fin_ts_pending,
+        'fin_inst2_pending': fin_inst2_pending,
+        'fin_inst3_pending': fin_inst3_pending,
+        'fin_disb_eligible_apps': fin_disb_eligible_apps,
+        'total_pending_all': fin_auto_pending_total + sec1_opening_fees_pending.count() + sec2_opening_fee_verify.count() + sec2_grievance_fees.count() + sec2_grievance_refunds_pending.count(),
         'sec1_pending_cost': sec1_pending_cost,
         'sec1_recent_costed': sec1_recent_costed,
         'sec1_opening_fees_pending': sec1_opening_fees_pending,
@@ -216,9 +267,19 @@ def dg_finance_hub_dashboard(request):
 
 @login_required
 def dg_finance_create_fee_schedule(request):
-    """القسم 3: إضافة بند/لائحة رسوم معتمدة جديدة (حصراً لمدير عام الشؤون المالية والإدارية)."""
-    if not _is_dg_finance_operator(request.user):
-        return HttpResponseForbidden("غير مصرح لك: إدارة لوائح الرسوم مخصصة حصراً لمدير عام الشؤون المالية والإدارية.")
+    """
+    ضابط الحوكمة المالية الصارم (اللوائح المالية الوطنية الآلية):
+    لا يتدخل مدير عام الشؤون المالية في تعديل أو إضافة قيم الرسوم يدوياً؛
+    تقتصر صلاحية إضافة/تعديل اللوائح المالية الوطنية على رئيس المجلس أو مدير النظام فقط.
+    """
+    if not (
+        request.user.is_superuser
+        or request.user.role in [User.Roles.ADMIN, User.Roles.COUNCIL_CHAIRMAN]
+    ):
+        return HttpResponseForbidden(
+            "ضابط حوكمة مالي: لا يجوز لمدير عام الشؤون المالية تعديل أو إضافة قيم الرسوم يدوياً؛ "
+            "تُحتسب الرسوم آلياً من اللوائح المالية الوطنية المعتمدة بقرار المجلس."
+        )
 
     if request.method == 'POST':
         service_name = request.POST.get('service_name', '').strip()

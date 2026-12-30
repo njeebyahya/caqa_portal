@@ -13,7 +13,7 @@
         <a href="{% url 'accounts:library_save_system_asset' %}?asset_type=external_report&app_id={{ app.pk }}" class="btn btn-warning fw-bold text-dark shadow-sm" title="حفظ وتثبيت تقرير التقييم الخارجي في مكتبتي الخاصة">
             <i class="fa-solid fa-bookmark me-1"></i> حفظ التقرير الخارجي في مكتبتي
         </a>
-        {% if user.role in 'DG_EVALUATION,COUNCIL_SECRETARY_GENERAL,COUNCIL_SECRETARY,ADMIN' or user.is_superuser or is_council %}
+        {% if user.role in 'DG_ACCREDITATION,COUNCIL_SECRETARY_GENERAL,COUNCIL_SECRETARY,ADMIN' or user.is_superuser or is_council %}
         <a href="{% url 'accreditation:secretariat_comparison_dashboard' app.pk %}" class="btn btn-success fw-bold shadow-sm">
             <i class="fa-solid fa-code-compare me-1"></i> الانتقال إلى لوحة المقارنة التحليلية مع الشواهد وإرسالها للمجلس
         </a>

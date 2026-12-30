@@ -1,3 +1,7 @@
 Django>=4.2,<6.0
 qrcode[pil]>=7.4.2
 Pillow>=10.0.0
+# Production Database, Cache & WSGI Server (install when deploying to PostgreSQL/Redis server)
+psycopg[binary]>=3.2.0
+redis>=5.0.0
+gunicorn>=22.0.0

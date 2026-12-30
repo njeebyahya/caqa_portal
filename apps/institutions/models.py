@@ -227,11 +227,14 @@ class Department(models.Model):
         unique_together = ('college', 'name')
 
     def __str__(self):
-        return f"قسم {self.name} - {self.college.name}"
+        prefix = '' if self.name.strip().startswith('قسم') else 'قسم '
+        return f"{prefix}{self.name} - {self.college.name}"
 
 
 class AcademicProgram(models.Model):
     class DegreeLevel(models.TextChoices):
+        DIPLOMA_2Y = 'DIPLOMA_2Y', 'دبلوم (سنتان)'
+        DIPLOMA_3Y = 'DIPLOMA_3Y', 'دبلوم (3 سنوات)'
         DIPLOMA = 'DIPLOMA', 'دبلوم عالي'
         BACHELOR = 'BACHELOR', 'بكالوريوس'
         MASTER = 'MASTER', 'ماجستير'
@@ -381,19 +384,34 @@ class AcademicProgram(models.Model):
 
 
 # ==============================================================================
-# PHASE 2: INDEPENDENT OPENING & LICENSING READINESS CYCLE (دورة طلب الافتتاح)
+# PHASE 2: PROGRAM ESTABLISHMENT & LICENSING CYCLE (دورة استحداث برنامج أكاديمي — دليل 2023م)
 # ==============================================================================
 
 class OpeningReadinessStandard(models.Model):
     """
-    The 7 Core Inputs & Readiness Standards for Opening a Program, Department, or College
-    (معايير الافتتاح والجاهزية المسبقة السبعة).
+    The 8 Weighted Main Standards of the Official Yemeni CAQA
+    «Program Establishment Guide — May 2023» (دليل استحداث برنامج أكاديمي 2023م):
+      1. رسالة البرنامج وأهدافه ومخرجات التعلم (12%)
+      2. البرنامج الأكاديمي والمقررات الدراسية (16%)
+      3. إدارة البرنامج الأكاديمي (10%)
+      4. أعضاء هيئة التدريس (20% — معيار حرج مانع للافتتاح)
+      5. الطلبة (10%)
+      6. مرافق ومنشآت البرنامج الأكاديمي (18% — مع قواعد إعادة التوزيع)
+      7. موارد البرنامج الأكاديمي المالية (8%)
+      8. ضمان الجودة والتحسين المستمر (6%)
+    Total = 100.00%
     """
     code = models.CharField(max_length=30, unique=True, verbose_name='رمز المعيار')
     title = models.CharField(max_length=255, verbose_name='عنوان المعيار')
     description = models.TextField(blank=True, verbose_name='وصف المعيار')
+    weight_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=0,
+        verbose_name='الوزن النسبي للمعيار (%)'
+    )
     order = models.PositiveIntegerField(default=1, verbose_name='الترتيب')
-    is_active = models.BooleanField(default=True, verbose_name='مفعّل في دليل الافتتاح')
+    is_active = models.BooleanField(default=True, verbose_name='مفعّل في دليل استحداث البرامج')
     governing_policy = models.ForeignKey(
         'decisions.CouncilPolicy',
         on_delete=models.SET_NULL,
@@ -404,30 +422,40 @@ class OpeningReadinessStandard(models.Model):
     )
 
     class Meta:
-        verbose_name = 'معيار جاهزية افتتاح'
-        verbose_name_plural = 'معايير جاهزية الافتتاح السبعة'
+        verbose_name = 'معيار استحداث برنامج أكاديمي (2023م)'
+        verbose_name_plural = 'معايير دليل استحداث البرامج الأكاديمية (8 معايير موزونة — 2023م)'
         ordering = ['order', 'code']
 
     def __str__(self):
-        return f"{self.code} - {self.title}"
+        return f"{self.code} - {self.title} ({self.weight_percent}%)"
 
 
 class OpeningReadinessIndicator(models.Model):
     """
-    Detailed Indicators under the 7 Readiness Standards:
-      - ALL_CORE: 21 unified baseline indicators (1.1 .. 7.2)
-      - BACHELOR_PROGRAM: +3 program-specific indicators (ILOs-NARS, clinical/field training, non-duplication)
-      - POSTGRAD_PROGRAM: +3 postgraduate-specific indicators (accredited undergrad / 2 cohorts, Prof/Assoc Prof, research labs)
-      - DEPARTMENT: +4 department-specific indicators (PhD Chair, Dept Council/Committees, >=4-5 PhDs, dept wing/stores)
-      - COLLEGE: +5 college-specific indicators (Dean/Vice-Deans/Council, QA Unit, independent building/safety, >=2 depts/progs, 4-yr budget)
-      - PLUS Sector-Specific Indicators (MEDICAL_HEALTH / ENGINEERING_TECH / HUMANITIES_ADMIN) tailored to Yemeni MOHE & CAQA rules!
+    Detailed Weighted Indicators under the 8 Main Standards & 42 Sub-Standards
+    of the Official 2023 Program Establishment Guide (~126 Indicators, each Standard = 100 pts):
+      - ALL_CORE: Baseline indicators applicable to all newly established programs
+      - BACHELOR_PROGRAM: Program-level indicators (2-yr Diploma / 3-yr Diploma / Bachelor)
+      - FacilityGroup & AcademicSector drive Standard 6 automatic redistribution rules:
+          * WORKSHOPS_ENG (6-4, 10 pts) for Engineering
+          * FARMS_AGRI (6-9, 10 pts) for Agricultural
+          * HOSPITALS_MED (6-10, 10 pts) for Medical/Health
+          * Otherwise +10 pts redistributed to CLASSROOMS (6-2)
+          * If has_labs=False, LABS (6-3, 25 pts) redistributed across remaining Std 6 indicators.
+      - is_critical_veto: Hard-veto indicators in Standard 4 (Faculty) that block opening unconditionally.
     """
     class EntityScope(models.TextChoices):
-        ALL_CORE = 'ALL_CORE', 'أساسي مشترك لجميع مستويات الافتتاح'
-        BACHELOR_PROGRAM = 'BACHELOR_PROGRAM', 'إضافي خاص بافتتاح برنامج أكاديمي'
-        POSTGRAD_PROGRAM = 'POSTGRAD_PROGRAM', 'إضافي خاص بافتتاح برنامج دراسات عليا'
-        DEPARTMENT = 'DEPARTMENT', 'إضافي خاص بافتتاح قسم علمي'
-        COLLEGE = 'COLLEGE', 'إضافي سيادي خاص بافتتاح كلية جديدة'
+        ALL_CORE = 'ALL_CORE', 'أساسي لجميع البرامج المستحدثة (دليل 2023م)'
+        BACHELOR_PROGRAM = 'BACHELOR_PROGRAM', 'خاص باستحداث برنامج أكاديمي (دبلوم / بكالوريوس)'
+
+    class FacilityGroup(models.TextChoices):
+        NONE = 'NONE', 'معيار عام (خارج قواعد إعادة توزيع المعيار 6)'
+        CLASSROOMS = 'CLASSROOMS', 'قاعات التدريس (6-2 — تتلقى +10 في غير الهندسة/الزراعة/الطب)'
+        LABS = 'LABS', 'المختبرات والمعامل والمراسم (6-3 — تُوزَّع الـ 25 عند عدم وجود مختبرات)'
+        WORKSHOPS_ENG = 'WORKSHOPS_ENG', 'الورش الهندسية (6-4 — خاص بالتخصصات الهندسية — 10 درجات)'
+        FARMS_AGRI = 'FARMS_AGRI', 'المزارع الحقلية (6-9 — خاص بالتخصصات الزراعية — 10 درجات)'
+        HOSPITALS_MED = 'HOSPITALS_MED', 'المستشفيات التعليمية (6-10 — خاص بالتخصصات الطبية — 10 درجات)'
+        OTHER_FACILITY = 'OTHER_FACILITY', 'مرافق ومنشآت عامة أخرى بالمعيار 6'
 
     standard = models.ForeignKey(
         OpeningReadinessStandard,
@@ -435,32 +463,90 @@ class OpeningReadinessIndicator(models.Model):
         related_name='indicators',
         verbose_name='المعيار المرجعي'
     )
-    code = models.CharField(max_length=30, unique=True, verbose_name='رمز المؤشر')
-    title = models.CharField(max_length=300, verbose_name='نص المؤشر')
+    sub_standard_code = models.CharField(max_length=20, blank=True, db_index=True, verbose_name='رمز المعيار الفرعي')
+    sub_standard_title = models.CharField(max_length=255, blank=True, verbose_name='عنوان المعيار الفرعي')
+    sub_standard_description = models.TextField(blank=True, verbose_name='نص ووصف المعيار الفرعي')
+    code = models.CharField(max_length=35, unique=True, verbose_name='رمز المؤشر')
+    title = models.TextField(verbose_name='نص المؤشر')
+    max_score = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=0,
+        verbose_name='الدرجة النهائية للمؤشر (ضمن 100 درجة للمعيار)'
+    )
+    is_critical_veto = models.BooleanField(
+        default=False,
+        verbose_name='مؤشر حرج مانع للافتتاح (فيتو قاطع — المعيار 4)'
+    )
+    facility_group = models.CharField(
+        max_length=25,
+        choices=FacilityGroup.choices,
+        default=FacilityGroup.NONE,
+        verbose_name='مجموعة إعادة التوزيع (المعيار 6)'
+    )
     entity_scope = models.CharField(
         max_length=25,
         choices=EntityScope.choices,
         default=EntityScope.ALL_CORE,
-        verbose_name='نطاق تطبيق المؤشر حسب الكيان'
+        verbose_name='نطاق تطبيق المؤشر'
     )
     academic_sector = models.CharField(
         max_length=30,
         choices=AcademicSector.choices,
         default=AcademicSector.GENERAL,
-        verbose_name='القطاع التخصصي المستهدف (عام / طبي / هندسي / إنساني)'
+        verbose_name='القطاع التخصصي المستهدف (عام / طبي / هندسي / زراعي / إنساني)'
     )
     suggested_evidences = models.TextField(
         blank=True,
-        verbose_name='الشواهد والوثائق المطلوبة لإثبات الجاهزية'
+        verbose_name='ملخص الأدلة والوثائق المطلوبة لإثبات الجاهزية'
     )
     is_mandatory = models.BooleanField(default=True, verbose_name='مؤشر إلزامي')
     is_active = models.BooleanField(default=True, verbose_name='مؤشر مفعّل')
     order = models.PositiveIntegerField(default=1, verbose_name='الترتيب')
 
     class Meta:
-        verbose_name = 'مؤشر جاهزية افتتاح'
-        verbose_name_plural = 'مؤشرات جاهزية الافتتاح (الأساسية والتخصصية)'
+        verbose_name = 'مؤشر استحداث برنامج أكاديمي'
+        verbose_name_plural = 'مؤشرات دليل استحداث البرامج الأكاديمية (2023م)'
         ordering = ['standard__order', 'order', 'code']
+
+    def __str__(self):
+        return f"[{self.code}] ({self.max_score} د) {self.title[:70]}"
+
+
+class OpeningRequiredEvidence(models.Model):
+    """
+    Official Numbered Required Evidence & Document Checklist Items (~190 items)
+    per Sub-Standard from «دليل استحداث برنامج أكاديمي نسخة 2023م».
+    """
+    standard = models.ForeignKey(
+        OpeningReadinessStandard,
+        on_delete=models.CASCADE,
+        related_name='required_evidences',
+        verbose_name='المعيار المرجعي'
+    )
+    sub_standard_code = models.CharField(max_length=20, db_index=True, verbose_name='رمز المعيار الفرعي')
+    sub_standard_title = models.CharField(max_length=255, blank=True, verbose_name='عنوان المعيار الفرعي')
+    code = models.CharField(max_length=35, unique=True, verbose_name='رمز الدليل')
+    title = models.TextField(verbose_name='نص الدليل والوثيقة المطلوبة')
+    facility_group = models.CharField(
+        max_length=25,
+        choices=OpeningReadinessIndicator.FacilityGroup.choices,
+        default=OpeningReadinessIndicator.FacilityGroup.NONE,
+        verbose_name='مجموعة المرافق (المعيار 6)'
+    )
+    academic_sector = models.CharField(
+        max_length=30,
+        choices=AcademicSector.choices,
+        default=AcademicSector.GENERAL,
+        verbose_name='القطاع التخصصي المستهدف'
+    )
+    order = models.PositiveIntegerField(default=1, verbose_name='الترتيب')
+    is_active = models.BooleanField(default=True, verbose_name='دليل مفعّل')
+
+    class Meta:
+        verbose_name = 'دليل ووثيقة مطلوبة (استحداث برنامج 2023م)'
+        verbose_name_plural = 'قائمة الأدلة والوثائق المطلوبة لاستحداث البرامج (190 دليلاً — 2023م)'
+        ordering = ['standard__order', 'sub_standard_code', 'order', 'code']
 
     def __str__(self):
         return f"[{self.code}] {self.title[:70]}"
@@ -477,10 +563,17 @@ class OpeningRequest(models.Model):
       Stage 6: H.E. Minister issues Ministerial Opening License Decree + Approved Seat Capacity + Admission Portal Notice + Licensed Registry.
     """
     class EntityType(models.TextChoices):
-        BACHELOR_PROGRAM = 'BACHELOR_PROGRAM', 'برنامج بكالوريوس / دبلوم عالي'
-        POSTGRAD_PROGRAM = 'POSTGRAD_PROGRAM', 'برنامج دراسات عليا (ماجستير / دكتوراه)'
-        DEPARTMENT = 'DEPARTMENT', 'قسم علمي جديد'
-        COLLEGE = 'COLLEGE', 'كلية جديدة متكاملة'
+        BACHELOR_PROGRAM = 'BACHELOR_PROGRAM', 'برنامج بكالوريوس (استحداث برنامج — دليل 2023م)'
+        DIPLOMA_3Y_PROGRAM = 'DIPLOMA_3Y_PROGRAM', 'برنامج دبلوم — 3 سنوات (استحداث برنامج — دليل 2023م)'
+        DIPLOMA_2Y_PROGRAM = 'DIPLOMA_2Y_PROGRAM', 'برنامج دبلوم — سنتان (استحداث برنامج — دليل 2023م)'
+
+    class ProgramFacilityTrack(models.TextChoices):
+        GENERAL_SCIENTIFIC = 'GENERAL_SCIENTIFIC', 'تخصص علمي/تطبيقي عام (سعة ابتدائية 40 طالباً)'
+        HUMANITIES_ADMIN = 'HUMANITIES_ADMIN', 'تخصص إنساني / إداري / تربوي / شرعي (سعة ابتدائية 60 طالباً)'
+        ENGINEERING_TECH = 'ENGINEERING_TECH', 'تخصص هندسي وتقني (يُفعّل الورش الهندسية 6-4)'
+        AGRICULTURAL = 'AGRICULTURAL', 'تخصص زراعي (يُفعّل المزارع الحقلية 6-9)'
+        MEDICAL_HEALTH = 'MEDICAL_HEALTH', 'تخصص طبي وصحي عام — صيدلة/أسنان/تمريض/مختبرات (يُفعّل المستشفيات 6-10)'
+        MEDICAL_SURGERY = 'MEDICAL_SURGERY', 'تخصص الطب البشري والجراحة (المستشفيات 6-10 + قاعدة 10+10 دكتوراه الحرجة)'
 
     class AccreditationScope(models.TextChoices):
         GENERAL_ACCREDITATION = 'GENERAL_ACCREDITATION', 'اعتماد عام (للمؤسسة / الكلية الجديدة)'
@@ -497,12 +590,16 @@ class OpeningRequest(models.Model):
         STAGE_2_MINISTRY_REJECTED = 'STAGE_2_MINISTRY_REJECTED', 'المرحلة 2: مرفوض مبدئياً من وزارة التعليم العالي'
         STAGE_3_FEES_PENDING = 'STAGE_3_FEES_PENDING', 'المرحلة 3 (أ): بانتظار إشعار وسداد رسوم التقييم (المالية / الجامعة)'
         STAGE_3_FEE_VERIFICATION = 'STAGE_3_FEE_VERIFICATION', 'المرحلة 3 (ب): بانتظار التحقق المالي واعتماد الإبراء من الشؤون المالية'
-        STAGE_3_DESK_REVIEW = 'STAGE_3_DESK_REVIEW', 'المرحلة 3 (ج): الفحص المكتبي للمؤشرات (السكرتارية / الاعتماد)'
+        STAGE_3_DESK_REVIEW = 'STAGE_3_DESK_REVIEW', 'المرحلة 3 (ج): الفحص المكتبي للمؤشرات (مدير عام الاعتماد والترخيص)'
         STAGE_3_DEFICIENCY = 'STAGE_3_DEFICIENCY', 'المرحلة 3: معاد للجامعة لاستكمال نواقص الفحص المكتبي'
-        STAGE_4_SITE_VISIT = 'STAGE_4_SITE_VISIT', 'المرحلة 4: تشكيل اللجنة الميدانية وإقرار النزاهة وحساب السعة'
-        STAGE_5_SECRETARIAT_MEMO = 'STAGE_5_SECRETARIAT_MEMO', 'المرحلة 5 (أ): تجميع ومذكرة سكرتارية الأمانة (الوسيط المركزي)'
-        STAGE_5_SECGEN_REVIEW = 'STAGE_5_SECGEN_REVIEW', 'المرحلة 5 (ب): مراجعة واعتماد الأمين العام للرفع لمجلس الإدارة'
-        STAGE_5_BOARD_RECOMMENDATION = 'STAGE_5_BOARD_RECOMMENDATION', 'المرحلة 5 (ج): لدى مجلس الإدارة لإصدار التوصية الفنية'
+        STAGE_4_COMMITTEE_ASSIGNMENT = 'STAGE_4_COMMITTEE_ASSIGNMENT', 'المرحلة 4 (أ): تشكيل اللجنة الفنية وتعيين رئيسها (مدير عام الاعتماد والترخيص)'
+        STAGE_4_COI_PENDING = 'STAGE_4_COI_PENDING', 'المرحلة 4 (ب): بوابة توقيع إقرار النزاهة وعدم تضارب المصالح (COI)'
+        STAGE_4_VISIT_PLAN = 'STAGE_4_VISIT_PLAN', 'المرحلة 4 (ج): إنشاء واعتماد خطة الزيارة الميدانية (مدير عام الاعتماد والترخيص)'
+        STAGE_4_SITE_VISIT = 'STAGE_4_SITE_VISIT', 'المرحلة 4 (د): تنفيذ الزيارة الميدانية وتقييم المؤشرات ورفع التقرير'
+        STAGE_4_DG_TECHNICAL_REVIEW = 'STAGE_4_DG_TECHNICAL_REVIEW', 'المرحلة 4 (هـ): المراجعة الفنية السريعة وتجميع الملف الجامع (مدير عام الاعتماد والترخيص)'
+        STAGE_5_SECRETARIAT_MEMO = 'STAGE_5_SECRETARIAT_MEMO', 'المرحلة 5 (أرشيف قديم): تجميع سكرتارية الأمانة'
+        STAGE_5_SECGEN_REVIEW = 'STAGE_5_SECGEN_REVIEW', 'المرحلة 5 (أرشيف قديم): مراجعة الأمين العام'
+        STAGE_5_BOARD_RECOMMENDATION = 'STAGE_5_BOARD_RECOMMENDATION', 'المرحلة 5: لدى رئيس ومجلس الإدارة لإدراج الجلسة وإصدار التوصية الفنية'
         STAGE_5_CONDITIONAL_FULFILLMENT = 'STAGE_5_CONDITIONAL_FULFILLMENT', 'المرحلة 5 (د): جاهزية مشروطة — بانتظار استيفاء شروط الجامعة'
         STAGE_5_CONDITIONAL_VERIFICATION = 'STAGE_5_CONDITIONAL_VERIFICATION', 'المرحلة 5 (هـ): التحقق الفني من استيفاء شروط الجاهزية المشروطة'
         STAGE_6_SUPREME_COUNCIL_APPROVAL = 'STAGE_6_SUPREME_COUNCIL_APPROVAL', 'المرحلة 6 (أ): بانتظار مصادقة المجلس الأعلى للتعليم العالي / الجامعات'
@@ -548,6 +645,65 @@ class OpeningRequest(models.Model):
         choices=AcademicSector.choices,
         default=AcademicSector.GENERAL,
         verbose_name='القطاع الأكاديمي التخصصي (عام / طبي / هندسي / إنساني / علوم)'
+    )
+    program_facility_track = models.CharField(
+        max_length=30,
+        choices=ProgramFacilityTrack.choices,
+        default=ProgramFacilityTrack.GENERAL_SCIENTIFIC,
+        verbose_name='مسار التخصص والمرافق (دليل استحداث البرامج 2023م)'
+    )
+    has_labs = models.BooleanField(
+        default=True,
+        verbose_name='هل يتطلب البرنامج مختبرات / معامل / مراسم (6-3)؟'
+    )
+    # Phase 2 (2023 Guide): 4 Official Introductory Tables + Qualification Copies + Statistical Annexes
+    intro_tables_data = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='الجداول التمهيدية الأربعة الرسمية (المؤسسة، رئيس الجامعة، البرنامج، رئيس القسم — دليل 2023م)'
+    )
+    president_qualification_file = models.FileField(
+        upload_to='institutions/opening/qualifications/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='صورة وثيقة المؤهل العلمي لرئيس الجامعة (الجدول التمهيدي 2)'
+    )
+    dept_chair_qualification_file = models.FileField(
+        upload_to='institutions/opening/qualifications/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='صورة وثيقة المؤهل العلمي لرئيس القسم المشرف (الجدول التمهيدي 4)'
+    )
+    statistical_annexes_data = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='الجداول الإحصائية الملحقة بالمعايير (المجالس، الكادر التدريسي والعبء، المرافق — دليل 2023م)'
+    )
+    # Phase 3 (2023 Guide): Per-Standard Strengths/Weaknesses + Computed Weighted Summary, Veto & Capacity
+    standard_evaluations_data = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='نقاط القوة ومواطن الضعف وملاحظات لجنة التقييم لكل معيار (1–8)'
+    )
+    weighted_total_score = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name='الدرجة النهائية الموزونة من 100% (دليل 2023م)'
+    )
+    passed_80_threshold = models.BooleanField(
+        default=False,
+        verbose_name='اجتاز عتبة التوصية بالاستحداث (≥ 80%)'
+    )
+    critical_faculty_veto_triggered = models.BooleanField(
+        default=False,
+        verbose_name='تفعيل الفيتو الحرج لأعضاء هيئة التدريس (مانع للافتتاح)'
+    )
+    calculated_capacity_guidance = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='الطاقة الاستيعابية المحسوبة استرشادياً (دليل 2023م)'
     )
     specialization_field = models.CharField(max_length=150, blank=True, verbose_name='المجال التخصصي (طبي / هندسي / إداري / علوم...)')
     degree_level = models.CharField(
@@ -754,12 +910,20 @@ class OpeningRequest(models.Model):
     desk_reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ الفحص المكتبي')
     desk_review_notes = models.TextField(blank=True, verbose_name='ملاحظات الفحص المكتبي / نواقص الاستكمال')
 
-    # Stage 4: Technical Committee Site Visit + COI Gate + Field Seat Capacity Calculation
+    # Stage 4: Technical Committee Formation -> COI Gate -> Visit Plan -> Execution & Chair Report -> DG Quick Review
     technical_committee = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
         blank=True,
         related_name='assigned_opening_visits',
         verbose_name='أعضاء اللجنة الفنية للجاهزية الميدانية'
+    )
+    committee_chair = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='chaired_opening_committees',
+        verbose_name='رئيس اللجنة الفنية الميدانية'
     )
     committee_coi_declared_by = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
@@ -767,8 +931,43 @@ class OpeningRequest(models.Model):
         related_name='opening_coi_declarations',
         verbose_name='أعضاء اللجنة الفنية الذين وقّعوا إقرار الحياد وعدم تضارب المصالح (COI)'
     )
-    visit_date = models.DateField(null=True, blank=True, verbose_name='موعد زيارة الجاهزية الميدانية')
-    visit_schedule_notes = models.TextField(blank=True, verbose_name='جدول وتكليف الزيارة الميدانية')
+    committee_coi_declined_by = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name='declined_opening_coi',
+        verbose_name='الأعضاء المعتذرون لتضارب المصالح'
+    )
+    committee_coi_decline_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='سجل اعتذارات تضارب المصالح (COI)'
+    )
+    visit_date = models.DateField(null=True, blank=True, verbose_name='تاريخ بداية زيارة الجاهزية الميدانية')
+    visit_end_date = models.DateField(null=True, blank=True, verbose_name='تاريخ نهاية الزيارة الميدانية')
+    visit_schedule_notes = models.TextField(blank=True, verbose_name='البرنامج والجدول الزمني لخطة الزيارة الميدانية')
+    visit_plan_facilities_targets = models.TextField(
+        blank=True,
+        verbose_name='المرافق والقاعات والمعامل المستهدفة بالفحص الميداني'
+    )
+    visit_plan_interviews_targets = models.TextField(
+        blank=True,
+        verbose_name='المقابلات المستهدفة (القيادة الأكاديمية، الكادر التدريسي، المختبرات)'
+    )
+    visit_plan_file = models.FileField(
+        upload_to='institutions/opening/visit_plans/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='مرفق خطة الزيارة الميدانية (PDF اختياري)'
+    )
+    visit_plan_created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_opening_visit_plans',
+        verbose_name='مُعد ومعتمد خطة الزيارة (مدير عام الاعتماد والترخيص)'
+    )
+    visit_plan_created_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اعتماد خطة الزيارة الميدانية')
     field_readiness_report = models.TextField(blank=True, verbose_name='تقرير جاهزية الافتتاح الميداني (اللجنة الفنية)')
     field_halls_labs_findings = models.TextField(blank=True, verbose_name='نتائج فحص القاعات والمعامل والمكتبة والسلامة')
     field_faculty_interviews_findings = models.TextField(blank=True, verbose_name='نتائج مقابلات الكادر الأكاديمي المتفرغ')
@@ -787,9 +986,24 @@ class OpeningRequest(models.Model):
         null=True,
         blank=True,
         related_name='submitted_opening_field_reports',
-        verbose_name='مقرر/رئيس اللجنة الفنية'
+        verbose_name='رئيس اللجنة الفنية رافع التقرير'
     )
     field_report_submitted_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ رفع التقرير الميداني')
+
+    # Stage 4 (E): Quick Technical Review & Direct Dossier Elevation by DG Accreditation -> Council Chairman
+    dg_technical_review_notes = models.TextField(
+        blank=True,
+        verbose_name='مذكرة ومراجعة مدير عام الاعتماد والترخيص للرفع لرئيس المجلس'
+    )
+    dg_technical_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='dg_reviewed_opening_requests',
+        verbose_name='مدير عام الاعتماد والترخيص المراجع'
+    )
+    dg_technical_reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اعتماد الرفع لرئيس المجلس')
 
     # Stage 5: Secretariat Central Hub -> SecGen Endorsement -> Council Board -> Conditional Fulfillment Gate
     secretariat_final_memo = models.TextField(blank=True, verbose_name='مذكرة التقييم الفني النهائي للجاهزية (سكرتارية الأمانة)')
@@ -966,9 +1180,9 @@ class OpeningRequest(models.Model):
     def requires_dean_approval(self):
         """
         Multi-college institutions require College Dean endorsement before University President sign-off
-        when opening a department or academic program under an existing college.
+        when establishing a new academic program under an existing college.
         """
-        if not self.institution_id or self.entity_type == self.EntityType.COLLEGE:
+        if not self.institution_id:
             return False
         if self.institution.structure_type == Institution.StructureType.SINGLE_COLLEGE:
             return False
@@ -982,12 +1196,9 @@ class OpeningRequest(models.Model):
     def requires_supreme_council_approval(self):
         """
         Law No. 13/2005 Art. 10 & Yemeni Universities Law:
-        New Colleges, Postgraduate Programs (Master/PhD), and Public University openings
-        require ratification by the Supreme Council of Higher Education / Universities
-        before H.E. Minister issues the Final Opening License.
+        Public University program establishments require ratification by the Supreme Council
+        of Higher Education / Universities before H.E. Minister issues the Final Opening License.
         """
-        if self.entity_type in [self.EntityType.COLLEGE, self.EntityType.POSTGRAD_PROGRAM]:
-            return True
         if self.institution_id and self.institution.institution_type == Institution.InstitutionType.PUBLIC_UNIVERSITY:
             return True
         return False
@@ -1021,7 +1232,11 @@ class OpeningRequest(models.Model):
             self.Stage.STAGE_3_FEE_VERIFICATION: 3,
             self.Stage.STAGE_3_DESK_REVIEW: 3,
             self.Stage.STAGE_3_DEFICIENCY: 3,
+            self.Stage.STAGE_4_COMMITTEE_ASSIGNMENT: 4,
+            self.Stage.STAGE_4_COI_PENDING: 4,
+            self.Stage.STAGE_4_VISIT_PLAN: 4,
             self.Stage.STAGE_4_SITE_VISIT: 4,
+            self.Stage.STAGE_4_DG_TECHNICAL_REVIEW: 4,
             self.Stage.STAGE_5_SECRETARIAT_MEMO: 5,
             self.Stage.STAGE_5_SECGEN_REVIEW: 5,
             self.Stage.STAGE_5_BOARD_RECOMMENDATION: 5,
@@ -1034,12 +1249,34 @@ class OpeningRequest(models.Model):
         }
         return mapping.get(self.stage, 1)
 
+    @property
+    def all_committee_coi_signed(self):
+        """True only when at least one committee member is assigned and EVERY active member has signed COI."""
+        member_ids = set(self.technical_committee.values_list('pk', flat=True))
+        if not member_ids:
+            return False
+        if self.committee_chair_id and self.committee_chair_id not in member_ids:
+            return False
+        signed_ids = set(self.committee_coi_declared_by.values_list('pk', flat=True))
+        return member_ids.issubset(signed_ids)
+
+    @property
+    def visit_plan_approved(self):
+        """True once DG Accreditation has created and approved the formal Site Visit Plan."""
+        return bool(self.visit_date and (self.visit_plan_created_at or self.visit_schedule_notes))
+
 
 class OpeningIndicatorResponse(models.Model):
     """
     Per-Indicator University Readiness Response, Uploaded Evidence, Desk Check,
     and Technical Committee Field Verification for an OpeningRequest.
     """
+    class UniSelfStatus(models.TextChoices):
+        PENDING = 'PENDING', 'غير محدد بعد'
+        MET = 'MET', 'مستوفٍ'
+        PARTIALLY_MET = 'PARTIALLY_MET', 'مستوفٍ جزئياً'
+        NOT_MET = 'NOT_MET', 'غير مستوفٍ'
+
     class DeskCheck(models.TextChoices):
         PENDING = 'PENDING', 'بانتظار الفحص المكتبي'
         MET = 'MET', 'مستوفٍ مكتبياً'
@@ -1055,7 +1292,7 @@ class OpeningIndicatorResponse(models.Model):
         OpeningRequest,
         on_delete=models.CASCADE,
         related_name='indicator_responses',
-        verbose_name='طلب الافتتاح'
+        verbose_name='طلب استحداث البرنامج'
     )
     indicator = models.ForeignKey(
         OpeningReadinessIndicator,
@@ -1063,7 +1300,13 @@ class OpeningIndicatorResponse(models.Model):
         related_name='responses',
         verbose_name='مؤشر الجاهزية'
     )
-    university_response = models.TextField(blank=True, verbose_name='بيان تحقق المؤشر (الجامعة)')
+    university_self_status = models.CharField(
+        max_length=20,
+        choices=UniSelfStatus.choices,
+        default=UniSelfStatus.PENDING,
+        verbose_name='التحقق الذاتي للجامعة (مستوفٍ / جزئياً / غير مستوفٍ)'
+    )
+    university_response = models.TextField(blank=True, verbose_name='بيان وملاحظات تحقق المؤشر (الجامعة)')
     evidence_title = models.CharField(max_length=255, blank=True, verbose_name='عنوان الشاهد المرفق')
     evidence_file = models.FileField(
         upload_to='institutions/opening/evidences/%Y/',
@@ -1078,6 +1321,18 @@ class OpeningIndicatorResponse(models.Model):
         verbose_name='حالة الفحص المكتبي'
     )
     desk_notes = models.TextField(blank=True, verbose_name='ملاحظات الفحص المكتبي على المؤشر')
+    committee_score = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name='درجة المؤشر الممنوحة من لجنة التقييم'
+    )
+    tool_document_review = models.BooleanField(default=False, verbose_name='أداة التحقق 1: فحص الوثائق')
+    tool_observation = models.BooleanField(default=False, verbose_name='أداة التحقق 2: الملاحظة')
+    tool_individual_interview = models.BooleanField(default=False, verbose_name='أداة التحقق 3: مقابلة فردية')
+    tool_group_interview = models.BooleanField(default=False, verbose_name='أداة التحقق 4: مقابلة جماعية')
+    attachment_ref = models.CharField(max_length=80, blank=True, verbose_name='رقم المرفق (لجنة التقييم)')
     committee_verification_status = models.CharField(
         max_length=25,
         choices=CommitteeCheck.choices,
@@ -1095,6 +1350,57 @@ class OpeningIndicatorResponse(models.Model):
 
     def __str__(self):
         return f"{self.opening_request.request_number} - {self.indicator.code}"
+
+
+class OpeningEvidenceResponse(models.Model):
+    """
+    Per-Request Tracking of the ~190 Official Numbered Evidences & Documents
+    from «دليل استحداث برنامج أكاديمي نسخة 2023م»:
+      - University fills: متوفر / غير متوفر + رقم المرفق (+ optional file upload)
+      - Evaluation Committee fills: مطابق (✓) / غير مطابق (✗) + ملاحظات
+    """
+    class CommitteeMatch(models.TextChoices):
+        PENDING = 'PENDING', 'بانتظار مطابقة اللجنة'
+        MATCHED = 'MATCHED', 'مطابق (✓)'
+        NOT_MATCHED = 'NOT_MATCHED', 'غير مطابق (✗)'
+
+    opening_request = models.ForeignKey(
+        OpeningRequest,
+        on_delete=models.CASCADE,
+        related_name='evidence_responses',
+        verbose_name='طلب استحداث البرنامج'
+    )
+    required_evidence = models.ForeignKey(
+        OpeningRequiredEvidence,
+        on_delete=models.CASCADE,
+        related_name='responses',
+        verbose_name='الدليل والوثيقة المطلوبة'
+    )
+    is_available = models.BooleanField(default=False, verbose_name='متوفر لدى الجامعة')
+    attachment_ref = models.CharField(max_length=80, blank=True, verbose_name='رقم المرفق')
+    evidence_file = models.FileField(
+        upload_to='institutions/opening/evidences_2023/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='ملف المرفق (PDF / صورة)'
+    )
+    committee_match = models.CharField(
+        max_length=20,
+        choices=CommitteeMatch.choices,
+        default=CommitteeMatch.PENDING,
+        verbose_name='مطابقة لجنة التقييم (✓ / ✗)'
+    )
+    committee_notes = models.TextField(blank=True, verbose_name='ملاحظات لجنة التقييم على الدليل')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'حالة دليل ووثيقة (استحداث برنامج 2023م)'
+        verbose_name_plural = 'حالات الأدلة والوثائق المرقّمة لطلبات استحداث البرامج'
+        unique_together = ('opening_request', 'required_evidence')
+        ordering = ['required_evidence__standard__order', 'required_evidence__sub_standard_code', 'required_evidence__order']
+
+    def __str__(self):
+        return f"{self.opening_request.request_number} - {self.required_evidence.code}"
 
 
 # ==============================================================================
@@ -1317,3 +1623,194 @@ class HigherEducationLicense(models.Model):
             self.qr_code_image.save(file_name, ContentFile(buffer.getvalue()), save=False)
         except Exception:
             pass
+
+
+# ==============================================================================
+# أدوات نظام الجودة الداخلي للجامعات (قرار 16/2020 + مصفوفة PILOs ص41 + خطة التحسين 7 أعمدة ص51)
+# ==============================================================================
+
+class InstitutionQACenterProfile(models.Model):
+    """
+    ملف مركز التطوير وضمان الجودة الجامعي وهيكله التنظيمي ذو الوحدات الخمس الإلزامية
+    وفق القرار الوزاري رقم (16) لسنة 2020م ودليل نظام الجودة والاعتماد الأكاديمي (أبريل 2022 ص11–14).
+    """
+    institution = models.OneToOneField(
+        Institution,
+        on_delete=models.CASCADE,
+        related_name='qa_center_profile',
+        verbose_name='المؤسسة التعليمية'
+    )
+    center_name = models.CharField(
+        max_length=255,
+        default='مركز التطوير الأكاديمي وضمان الجودة',
+        verbose_name='اسم المركز الجامعي'
+    )
+    establishment_decree_number = models.CharField(max_length=120, blank=True, verbose_name='رقم قرار إنشاء المركز (وفق قرار 16/2020)')
+    establishment_date = models.DateField(null=True, blank=True, verbose_name='تاريخ تأسيس المركز')
+    director_name = models.CharField(max_length=150, blank=True, verbose_name='عميد / مدير مركز ضمان الجودة')
+
+    # الوحدات الخمس الإلزامية في القرار الوزاري رقم 16 لسنة 2020م (دليل نظام الجودة والاعتماد الأكاديمي أبريل 2022 ص31)
+    unit_academic_accreditation_active = models.BooleanField(default=True, verbose_name='1. وحدة التخطيط الاستراتيجي (مفعّلة)')
+    unit_academic_accreditation_head = models.CharField(max_length=150, blank=True, verbose_name='رئيس وحدة التخطيط الاستراتيجي')
+    unit_training_development_active = models.BooleanField(default=True, verbose_name='2. وحدة البرامج والدعم الفني (مفعّلة)')
+    unit_training_development_head = models.CharField(max_length=150, blank=True, verbose_name='رئيس وحدة البرامج والدعم الفني')
+    unit_measurement_evaluation_active = models.BooleanField(default=True, verbose_name='3. وحدة القياس والتقويم (مفعّلة)')
+    unit_measurement_evaluation_head = models.CharField(max_length=150, blank=True, verbose_name='رئيس وحدة القياس والتقويم')
+    unit_studies_research_active = models.BooleanField(default=True, verbose_name='4. وحدة البرامج الأكاديمية (مفعّلة)')
+    unit_studies_research_head = models.CharField(max_length=150, blank=True, verbose_name='رئيس وحدة البرامج الأكاديمية')
+    unit_info_systems_db_active = models.BooleanField(default=True, verbose_name='5. وحدة التوثيق والمعلومات (مفعّلة)')
+    unit_info_systems_db_head = models.CharField(max_length=150, blank=True, verbose_name='رئيس وحدة التوثيق والمعلومات')
+
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_qa_center_profiles',
+        verbose_name='آخر محدث'
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'ملف مركز ضمان الجودة الجامعي (قرار 16/2020)'
+        verbose_name_plural = 'ملفات مراكز ضمان الجودة الجامعية (الوحدات الـ 5)'
+
+    def __str__(self):
+        return f"{self.center_name} — {self.institution.name}"
+
+    @property
+    def active_units_count(self):
+        return sum(1 for flag in [
+            self.unit_academic_accreditation_active,
+            self.unit_training_development_active,
+            self.unit_measurement_evaluation_active,
+            self.unit_studies_research_active,
+            self.unit_info_systems_db_active,
+        ] if flag)
+
+    @property
+    def compliance_percent(self):
+        return int(round((self.active_units_count / 5) * 100))
+
+    @property
+    def units_list(self):
+        """القائمة المنظمة للوحدات الخمس الرسمية وفق القرار الوزاري 16/2020 (دليل أبريل 2022 ص31)."""
+        return [
+            {'num': 1, 'name': 'وحدة التخطيط الاستراتيجي', 'active': self.unit_academic_accreditation_active, 'head': self.unit_academic_accreditation_head},
+            {'num': 2, 'name': 'وحدة البرامج والدعم الفني', 'active': self.unit_training_development_active, 'head': self.unit_training_development_head},
+            {'num': 3, 'name': 'وحدة القياس والتقويم', 'active': self.unit_measurement_evaluation_active, 'head': self.unit_measurement_evaluation_head},
+            {'num': 4, 'name': 'وحدة البرامج الأكاديمية', 'active': self.unit_studies_research_active, 'head': self.unit_studies_research_head},
+            {'num': 5, 'name': 'وحدة التوثيق والمعلومات', 'active': self.unit_info_systems_db_active, 'head': self.unit_info_systems_db_head},
+        ]
+
+    @property
+    def named_heads_count(self):
+        return sum(1 for u in self.units_list if (u['head'] or '').strip())
+
+
+class ProgramLearningOutcome(models.Model):
+    """
+    مصفوفة نواتج التعلم المستهدفة للبرنامج الأكاديمي (PILOs — دليل أبريل 2022 ص41)
+    المقسمة إلى المجالات الأربعة الرسمية: المعرفة والفهم، المهارات الذهنية، المهنية والعملية، والعامة.
+    """
+    class OutcomeDomain(models.TextChoices):
+        KNOWLEDGE = 'KNOWLEDGE', '1. المعرفة والفهم (Knowledge & Understanding)'
+        COGNITIVE = 'COGNITIVE', '2. المهارات الذهنية (Cognitive / Intellectual Skills)'
+        PROFESSIONAL = 'PROFESSIONAL', '3. المهارات المهنية والعملية (Professional & Practical Skills)'
+        GENERAL = 'GENERAL', '4. المهارات العامة والمنقولة (General & Transferable Skills)'
+
+    program = models.ForeignKey(
+        AcademicProgram,
+        on_delete=models.CASCADE,
+        related_name='pilos',
+        verbose_name='البرنامج الأكاديمي'
+    )
+    domain = models.CharField(max_length=20, choices=OutcomeDomain.choices, verbose_name='مجال ناتج التعلم (المجالات الـ 4 — ص41)')
+    code = models.CharField(max_length=20, verbose_name='رمز الناتج (مثل K1 / C1 / P1 / G1)')
+    statement = models.TextField(verbose_name='صياغة ناتج التعلم المستهدف للبرنامج (PILO)')
+    teaching_strategies = models.CharField(max_length=255, blank=True, verbose_name='استراتيجيات التعليم والتعلم')
+    assessment_methods = models.CharField(max_length=255, blank=True, verbose_name='أساليب القياس والتقويم')
+    mapped_courses = models.CharField(max_length=255, blank=True, verbose_name='المقررات الدراسية المحققة للناتج')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_pilos',
+        verbose_name='المُدخل'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'ناتج تعلم مستهدف للبرنامج (PILO)'
+        verbose_name_plural = 'مصفوفة نواتج التعلم المستهدفة للبرامج (PILOs — ص41)'
+        unique_together = ('program', 'code')
+        ordering = ['domain', 'code']
+
+    def __str__(self):
+        return f"[{self.code}] {self.program.name} — {self.statement[:50]}"
+
+
+class InternalImprovementPlanItem(models.Model):
+    """
+    نموذج خطة التحسين الذاتية الرسمية ذات الأعمدة السبعة (دليل نظام الجودة والاعتماد الأكاديمي أبريل 2022 ص51):
+    (1) جوانب التحسين (المعيار/المجال ونقطة الضعف) | (2) مقترحات التحسين | (3) آليات التنفيذ |
+    (4) مؤشرات التنفيذ | (5) فترة التنفيذ [بداية / نهاية] | (6) الجهة المسؤولة | (7) الموارد المطلوبة.
+    """
+    class ItemStatus(models.TextChoices):
+        PLANNED = 'PLANNED', 'مخطط للتنفيذ'
+        IN_PROGRESS = 'IN_PROGRESS', 'قيد التنفيذ'
+        COMPLETED = 'COMPLETED', 'مكتمل وموثّق'
+
+    institution = models.ForeignKey(
+        Institution,
+        on_delete=models.CASCADE,
+        related_name='internal_improvement_items',
+        verbose_name='المؤسسة التعليمية'
+    )
+    program = models.ForeignKey(
+        AcademicProgram,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='internal_improvement_items',
+        verbose_name='البرنامج الأكاديمي (اختياري)'
+    )
+    standard_field = models.CharField(max_length=200, verbose_name='1. جوانب التحسين (المعيار / المجال)')
+    weakness_point = models.TextField(blank=True, verbose_name='تفاصيل جانب التحسين / الفجوة')
+    required_improvement = models.TextField(verbose_name='2. مقترحات التحسين المطلوب')
+    implementation_activities = models.TextField(verbose_name='3. آليات وأنشطة التنفيذ')
+    performance_indicator = models.CharField(max_length=255, verbose_name='4. مؤشرات التنفيذ والأداء')
+    responsible_party = models.CharField(max_length=200, verbose_name='6. الجهة المسؤولة عن التنفيذ')
+    target_timeframe = models.CharField(max_length=120, verbose_name='5. فترة التنفيذ (ملخص نصي)')
+    start_date = models.DateField(null=True, blank=True, verbose_name='5أ. تاريخ بداية التنفيذ')
+    end_date = models.DateField(null=True, blank=True, verbose_name='5ب. تاريخ نهاية التنفيذ')
+    required_resources = models.CharField(max_length=255, blank=True, verbose_name='7. الموارد المطلوبة (المادية والبشرية — ص51)')
+    status = models.CharField(max_length=20, choices=ItemStatus.choices, default=ItemStatus.PLANNED, verbose_name='حالة التنفيذ')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_internal_improvement_items',
+        verbose_name='المُدخل'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'بند خطة تحسين ذاتية (7 أعمدة — ص51)'
+        verbose_name_plural = 'جدول خطة التحسين الذاتية الرسمي (7 أعمدة — ص51)'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.standard_field} — {self.institution.name}"
+
+    @property
+    def timeframe_display(self):
+        if self.start_date and self.end_date:
+            return f"{self.start_date.strftime('%Y-%m-%d')} ← {self.end_date.strftime('%Y-%m-%d')}"
+        if self.start_date:
+            return f"من {self.start_date.strftime('%Y-%m-%d')}"
+        if self.end_date:
+            return f"حتى {self.end_date.strftime('%Y-%m-%d')}"
+        return self.target_timeframe or '—'

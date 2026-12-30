@@ -1,12 +1,20 @@
+from datetime import timedelta
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseForbidden, HttpResponseNotAllowed
 from django.utils import timezone
-from .models import SiteVisitSchedule, FacilityInspection, StakeholderInterview, AcademicAuditRecord
+from django.db import transaction
+from .models import (
+    SiteVisitSchedule,
+    FacilityInspection,
+    StakeholderInterview,
+    AcademicAuditRecord,
+    AccreditationVisitRecord,
+)
 from apps.accreditation.models import AccreditationApplication, StageChoices, ApplicationStatus
-
-from apps.accounts.models import User, record_audit_log
+from apps.institutions.models import Institution
+from apps.accounts.models import User, record_audit_log, send_notification
 from apps.accreditation.workflow import WorkflowEngine
 
 @login_required
@@ -39,7 +47,7 @@ def site_visit_console(request, app_pk):
     can_manage_visit_schedule = bool(
         request.user.is_superuser
         or request.user.role in [
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.ADMIN,
@@ -249,3 +257,265 @@ def site_visit_console(request, app_pk):
         'compliance_levels': AcademicAuditRecord.ComplianceLevel.choices,
     }
     return render(request, 'site_visits/console.html', context)
+
+
+# ==============================================================================
+# سجل الزيارات السبع الرسمية والزيارات المفاجئة غير المجدولة (دليل أبريل 2022 ص66–68)
+# ==============================================================================
+
+VISIT_MANAGER_ROLES = [
+    User.Roles.COUNCIL_CHAIRMAN,
+    User.Roles.COUNCIL_VICE_CHAIRMAN,
+    User.Roles.COUNCIL_SECRETARY_GENERAL,
+    User.Roles.DG_ACCREDITATION,
+    User.Roles.DG_QUALITY,
+    User.Roles.ADMIN,
+]
+
+
+def _can_manage_official_visits(user):
+    return bool(user and user.is_authenticated and (user.is_superuser or user.role in VISIT_MANAGER_ROLES))
+
+
+@login_required
+def official_visits_registry(request):
+    """
+    السجل المركزي للزيارات الميدانية السبع الرسمية (دليل أبريل 2022 ص66–68):
+    الدعم الفني، فريق التحقق، التتابعية، المراجعين الخارجيين، المفاجئة، رفع المشروط، والمتابعة السنوية.
+    يُخفي الزيارات المفاجئة غير المعلنة عن المؤسسات التعليمية قبل اكتمالها.
+    """
+    user = request.user
+    can_manage = _can_manage_official_visits(user)
+    visit_type_filter = request.GET.get('visit_type', '').strip()
+
+    qs = AccreditationVisitRecord.objects.select_related(
+        'institution', 'application', 'ordered_by'
+    ).prefetch_related('assigned_visitors')
+
+    if can_manage or user.role in [User.Roles.BOARD_MEMBER, User.Roles.COUNCIL_SECRETARY, User.Roles.MINISTER]:
+        pass
+    elif user.role in [User.Roles.EXTERNAL_REVIEWER, User.Roles.SURVEILLANCE_AUDITOR]:
+        qs = qs.filter(assigned_visitors=user)
+    elif user.institution_id:
+        # إخفاء الزيارات المفاجئة غير المعلنة عن الجامعة حتى اكتمال تنفيذها!
+        qs = qs.filter(institution_id=user.institution_id).exclude(
+            is_unannounced=True,
+            status__in=[
+                AccreditationVisitRecord.RecordStatus.SCHEDULED,
+                AccreditationVisitRecord.RecordStatus.IN_PROGRESS,
+            ],
+        )
+    else:
+        return HttpResponseForbidden("غير مصرح لك بالاطلاع على سجل الزيارات الرسمية.")
+
+    if visit_type_filter and visit_type_filter in dict(AccreditationVisitRecord.OfficialVisitType.choices):
+        qs = qs.filter(visit_type=visit_type_filter)
+
+    visitors_pool = User.objects.filter(
+        role__in=[
+            User.Roles.EXTERNAL_REVIEWER,
+            User.Roles.SURVEILLANCE_AUDITOR,
+            User.Roles.BOARD_MEMBER,
+            User.Roles.DG_ACCREDITATION,
+            User.Roles.DG_QUALITY,
+        ],
+        is_active=True,
+        approval_status=User.ApprovalStatus.APPROVED,
+    ).order_by('first_name', 'username')
+
+    context = {
+        'visits': qs.order_by('-start_date', '-created_at'),
+        'visit_types': AccreditationVisitRecord.OfficialVisitType.choices,
+        'timing_choices': AccreditationVisitRecord.TimingContext.choices,
+        'selected_visit_type': visit_type_filter,
+        'can_manage_official_visits': can_manage,
+        'institutions': Institution.objects.all().order_by('name') if can_manage else Institution.objects.none(),
+        'applications': AccreditationApplication.objects.select_related('institution').order_by('-id')[:60] if can_manage else AccreditationApplication.objects.none(),
+        'visitors_pool': visitors_pool,
+    }
+    return render(request, 'site_visits/official_visits_registry.html', context)
+
+
+@login_required
+def official_visit_create(request):
+    """جدولة أو تكليف أي من الزيارات السبع الرسمية (مع قمع الإشعار للجامعة في الزيارات المفاجئة)."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    if not _can_manage_official_visits(request.user):
+        return HttpResponseForbidden("غير مصرح لك: إصدار أوامر الزيارات السبع الرسمية مخصص لقيادة المجلس والإدارات المختصة.")
+
+    visit_type = request.POST.get('visit_type', '').strip()
+    if visit_type not in dict(AccreditationVisitRecord.OfficialVisitType.choices):
+        messages.error(request, "يرجى اختيار نوع زيارة صحيح من الأنواع السبعة المعتمدة.")
+        return redirect('site_visits:official_visits_registry')
+
+    inst_id = request.POST.get('institution_id', '').strip()
+    app_id = request.POST.get('application_id', '').strip()
+    application = AccreditationApplication.objects.filter(pk=int(app_id)).select_related('institution').first() if app_id.isdigit() else None
+    institution = (
+        Institution.objects.filter(pk=int(inst_id)).first()
+        if inst_id.isdigit()
+        else (application.institution if application else None)
+    )
+    if not institution:
+        messages.error(request, "يرجى تحديد المؤسسة التعليمية أو طلب الاعتماد المستهدف بالزيارة.")
+        return redirect('site_visits:official_visits_registry')
+
+    timing_context = request.POST.get('timing_context', AccreditationVisitRecord.TimingContext.PRE_DECISION).strip()
+    if timing_context not in dict(AccreditationVisitRecord.TimingContext.choices):
+        timing_context = AccreditationVisitRecord.TimingContext.PRE_DECISION
+
+    is_surprise = (visit_type == AccreditationVisitRecord.OfficialVisitType.SURPRISE_UNSCHEDULED)
+    is_unannounced = True if is_surprise else bool(request.POST.get('is_unannounced'))
+
+    today = timezone.localdate()
+    default_days = 7 if (application and not application.program_id and visit_type == AccreditationVisitRecord.OfficialVisitType.EXTERNAL_REVIEWERS) else 3
+    try:
+        planned_days = max(1, min(21, int(request.POST.get('planned_duration_days') or default_days)))
+    except (ValueError, TypeError):
+        planned_days = default_days
+
+    start_date_str = request.POST.get('start_date', '').strip() or str(today + timedelta(days=2))
+    end_date_str = request.POST.get('end_date', '').strip() or str(today + timedelta(days=2 + planned_days))
+    visit_location = request.POST.get('visit_location', '').strip() or institution.name
+    objectives = request.POST.get('objectives_and_scope', '').strip()
+    visitor_ids = [int(vid) for vid in request.POST.getlist('visitor_ids') if vid.isdigit()]
+
+    if not objectives:
+        messages.error(request, "يرجى كتابة أهداف ونطاق الزيارة الميدانية.")
+        return redirect('site_visits:official_visits_registry')
+
+    with transaction.atomic():
+        cnt = AccreditationVisitRecord.objects.count() + 1
+        code = f"VST-{today.year}-{cnt:04d}"
+        while AccreditationVisitRecord.objects.filter(visit_code=code).exists():
+            cnt += 1
+            code = f"VST-{today.year}-{cnt:04d}"
+
+        rec = AccreditationVisitRecord.objects.create(
+            visit_code=code,
+            institution=institution,
+            application=application,
+            visit_type=visit_type,
+            timing_context=timing_context,
+            is_unannounced=is_unannounced,
+            planned_duration_days=planned_days,
+            start_date=start_date_str,
+            end_date=end_date_str,
+            visit_location=visit_location,
+            objectives_and_scope=objectives,
+            ordered_by=request.user,
+            status=AccreditationVisitRecord.RecordStatus.SCHEDULED,
+        )
+        visitors = list(User.objects.filter(pk__in=visitor_ids, is_active=True))
+        if visitors:
+            rec.assigned_visitors.set(visitors)
+
+        for v in visitors:
+            send_notification(
+                user=v,
+                title=f"تكليف بزيارة رسمية ({rec.get_visit_type_display()}) — {rec.visit_code}",
+                message=(
+                    f"تم تكليفكم ضمن فريق ({rec.get_visit_type_display()}) لمؤسسة ({institution.name}) "
+                    f"خلال الفترة ({rec.start_date} إلى {rec.end_date})."
+                    + (" [سرّي — زيارة مفاجئة دون إشعار مسبق للمؤسسة]" if is_unannounced else "")
+                ),
+                url="/site-visits/official-visits/",
+            )
+
+        # في الزيارات المعلنة فقط نُخطر المؤسسة؛ أما الزيارة المفاجئة غير المجدولة (ص68) فيُحظر إخطار المؤسسة مسبقاً!
+        if not is_unannounced:
+            uni_users = User.objects.filter(
+                institution=institution,
+                role__in=[User.Roles.UNIVERSITY_PRESIDENT, User.Roles.INSTITUTION_OFFICER],
+                is_active=True,
+            )
+            for u in uni_users:
+                send_notification(
+                    user=u,
+                    title=f"إخطار بموعد زيارة رسمية ({rec.get_visit_type_display()}) — {rec.visit_code}",
+                    message=f"حدد المجلس موعد ({rec.get_visit_type_display()}) لمؤسسة ({institution.name}) من ({rec.start_date}) إلى ({rec.end_date}).",
+                    url="/site-visits/official-visits/",
+                )
+
+        record_audit_log(
+            user=request.user,
+            action='OFFICIAL_VISIT_RECORD_CREATED',
+            target_model='AccreditationVisitRecord',
+            target_id=rec.pk,
+            details=f"إنشاء زيارة ({rec.visit_code} - {visit_type}) لـ ({institution.name}) | مفاجئة={is_unannounced}.",
+            request=request,
+        )
+
+    messages.success(
+        request,
+        f"تم تسجيل وإصدار أمر الزيارة ({rec.visit_code} — {rec.get_visit_type_display()}) بنجاح"
+        + (" (سرّية دون إشعار مسبق للجامعة)." if is_unannounced else ".")
+    )
+    return redirect('site_visits:official_visits_registry')
+
+
+@login_required
+def official_visit_extend(request, visit_pk):
+    """تمديد مدة الزيارة الميدانية بناءً على طلب مبرر من فريق المراجعين (دليل أبريل 2022 ص67)."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    rec = get_object_or_404(AccreditationVisitRecord, pk=visit_pk)
+    if not (_can_manage_official_visits(request.user) or rec.assigned_visitors.filter(pk=request.user.pk).exists()):
+        return HttpResponseForbidden("غير مصرح لك بتمديد هذه الزيارة.")
+
+    try:
+        add_days = int(request.POST.get('extension_days', 0))
+    except (ValueError, TypeError):
+        add_days = 0
+    reason = request.POST.get('extension_reason', '').strip()
+    if add_days < 1 or add_days > 14 or not reason:
+        messages.error(request, "يرجى إدخال عدد أيام تمديد صحيح (1–14 يوماً) وتوضيح مبرر التمديد.")
+        return redirect('site_visits:official_visits_registry')
+
+    rec.extension_days = (rec.extension_days or 0) + add_days
+    rec.extension_reason = (rec.extension_reason + "\n" if rec.extension_reason else "") + reason
+    rec.end_date = rec.end_date + timedelta(days=add_days)
+    rec.save(update_fields=['extension_days', 'extension_reason', 'end_date'])
+    record_audit_log(
+        user=request.user,
+        action='OFFICIAL_VISIT_EXTENDED',
+        target_model='AccreditationVisitRecord',
+        target_id=rec.pk,
+        details=f"تمديد الزيارة ({rec.visit_code}) بمقدار ({add_days}) أيام حتى ({rec.end_date}). السبب: {reason}",
+        request=request,
+    )
+    messages.success(request, f"تم تمديد الزيارة ({rec.visit_code}) بمقدار ({add_days}) أيام حتى تاريخ ({rec.end_date}).")
+    return redirect('site_visits:official_visits_registry')
+
+
+@login_required
+def official_visit_complete(request, visit_pk):
+    """توثيق نتائج وتوصيات الزيارة وإغلاقها (مكتملة)."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    rec = get_object_or_404(AccreditationVisitRecord, pk=visit_pk)
+    if not (_can_manage_official_visits(request.user) or rec.assigned_visitors.filter(pk=request.user.pk).exists()):
+        return HttpResponseForbidden("غير مصرح لك برفع تقرير وإغلاق هذه الزيارة.")
+
+    findings = request.POST.get('findings_report', '').strip()
+    recs_txt = request.POST.get('recommendations', '').strip()
+    if not findings:
+        messages.error(request, "يرجى كتابة تقرير ونتائج الزيارة الميدانية قبل إغلاقها.")
+        return redirect('site_visits:official_visits_registry')
+
+    rec.findings_report = findings
+    rec.recommendations = recs_txt
+    rec.status = AccreditationVisitRecord.RecordStatus.COMPLETED
+    rec.completed_at = timezone.now()
+    rec.save(update_fields=['findings_report', 'recommendations', 'status', 'completed_at'])
+    record_audit_log(
+        user=request.user,
+        action='OFFICIAL_VISIT_COMPLETED',
+        target_model='AccreditationVisitRecord',
+        target_id=rec.pk,
+        details=f"اكتمال وتوثيق نتائج الزيارة ({rec.visit_code} - {rec.visit_type}).",
+        request=request,
+    )
+    messages.success(request, f"تم توثيق نتائج الزيارة ({rec.visit_code}) وإغلاقها بنجاح.")
+    return redirect('site_visits:official_visits_registry')

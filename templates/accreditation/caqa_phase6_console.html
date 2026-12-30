@@ -1,0 +1,345 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}المرحلة السادسة: الملف الجامع، القرار النهائي، الدفعة الثالثة (30%)، والشهادة — {{ app.application_number }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-primary">
+                <i class="fa-solid fa-award me-2 text-warning"></i>
+                المرحلة السادسة: الملف الجامع، جلسة القرار النهائي، الدفعة الثالثة (30%)، وإصدار الشهادة
+            </h4>
+            <div class="text-muted small">
+                رقم الطلب: <span class="badge bg-dark font-monospace">{{ app.application_number }}</span>
+                &nbsp;|&nbsp; الجامعة: <strong>{{ app.institution.name }}</strong>
+                &nbsp;|&nbsp; الحالة: <span class="badge bg-primary">{{ app.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'accreditation:caqa_phase4_5_console' app.pk %}" class="btn btn-outline-warning text-dark btn-sm">المرحلتان 4 و5</a>
+            <a href="{% url 'accreditation:application_detail' app.pk %}" class="btn btn-outline-secondary btn-sm">ملف الطلب</a>
+        </div>
+    </div>
+
+    <!-- Official 7-Letter Stepper (أ - خ) -->
+    {% include 'accreditation/includes/seven_letter_stepper.html' %}
+
+    <!-- Auto-Pulled Internal QA Outputs Summary (Comprehensive Dossier Supplement) -->
+    {% include 'accreditation/_internal_qa_snapshot_card.html' with compact_mode=True %}
+
+    <div class="row g-4">
+        <!-- Left Column: 6-Component Comprehensive Dossier + Installment 3 (30%) Hard Gate -->
+        <div class="col-lg-5">
+            <!-- Step 1: 6-Component Comprehensive University Dossier -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="fa-solid fa-briefcase me-1"></i> 1. ملف الجامعة الجامع (7 مكونات رسمية — مخرجات المراحل أ–ح)</span>
+                    {% if dossier %}<span class="badge bg-warning text-dark">{{ dossier.dossier_number }}</span>{% endif %}
+                </div>
+                <div class="card-body small">
+                    <ul class="list-group list-group-flush mb-3">
+                        {% for c in components %}
+                        <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                                <span class="badge {% if c.ready %}bg-success{% else %}bg-secondary{% endif %} me-1">{{ c.num }}</span>
+                                <strong>{{ c.title }}</strong>
+                                <div class="text-muted" style="font-size:.78rem;">{{ c.detail }}</div>
+                            </div>
+                            <a href="{{ c.url }}" class="btn btn-outline-primary btn-sm py-0 px-2">عرض</a>
+                        </li>
+                        {% endfor %}
+                    </ul>
+
+                    {% if tech_review_committee %}
+                    <div class="alert alert-info py-2 mb-3">
+                        <div class="fw-bold"><i class="fa-solid fa-magnifying-glass-chart me-1"></i> لجنة المراجعة الفنية والمحضر المشترك (ص61–62):</div>
+                        <div>الحالة: <span class="badge bg-primary">{{ tech_review_committee.get_status_display }}</span></div>
+                        {% if tech_review_committee.joint_discussion_minutes %}
+                        <div class="mt-1"><strong>المحضر المشترك:</strong> {{ tech_review_committee.joint_discussion_minutes|truncatechars:180 }}</div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    {% if can_dg_compile_dossier %}
+                    <form method="post" action="{% url 'accreditation:phase6_dg_compile_dossier' app.pk %}" class="border-top pt-2">
+                        {% csrf_token %}
+                        <label class="form-label fw-bold">مذكرة مدير عام الاعتماد والترخيص المرافقة للملف الجامع</label>
+                        <textarea name="comprehensive_dossier_notes" class="form-control form-control-sm mb-2" rows="2" placeholder="اكتمل الملف الجامع بكافة مكوناته السبعة الرسمية (أ–ح) ويُرفع لرئيس المجلس لإدراجه في جلسة القرار النهائي..."></textarea>
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">
+                            <i class="fa-solid fa-paper-plane me-1"></i> إنشاء وإرسال الملف الجامع (7 مكونات) إلى رئيس المجلس
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Step 3: Auto Installment 3 (30%) & Final Financial Clearance Hard Gate -->
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-warning-subtle fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="fa-solid fa-lock me-1"></i> 3. الدفعة الثالثة الآلية (30%) وبراءة الذمة النهائية</span>
+                    {% if cert_financially_cleared %}
+                        <span class="badge bg-success">براءة ذمة نهائية ✓</span>
+                    {% else %}
+                        <span class="badge bg-danger">قفل الشهادة مفعّل</span>
+                    {% endif %}
+                </div>
+                <div class="card-body small">
+                    <div class="alert alert-warning py-2 mb-3">
+                        <i class="fa-solid fa-shield-halved me-1"></i>
+                        <strong>ضابط مالي صارم:</strong> لا تُصدر شهادة الاعتماد الرسمية إلا بعد سداد الدفعة الثالثة والأخيرة (30%) وتأكيد مدير عام الشؤون المالية لإغلاق الذمة وإصدار إشعار براءة الذمة النهائية.
+                    </div>
+
+                    {% if inst3_invoice %}
+                    <div class="border rounded p-2 bg-light mb-3">
+                        <div>رقم المطالبة: <strong class="font-monospace">{{ inst3_invoice.invoice_number }}</strong></div>
+                        <div>المبلغ المحتسب آلياً (30%): <strong class="font-monospace text-primary">{{ inst3_invoice.total_amount|floatformat:0 }} ر.ي</strong></div>
+                        <div>الحالة: <span class="badge {% if cert_financially_cleared %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ inst3_invoice.get_status_display }}</span></div>
+                        {% if inst3_invoice.payment_reference %}<div>رقم التوريد البنكي: <span class="font-monospace">{{ inst3_invoice.payment_reference }}</span></div>{% endif %}
+                        {% if inst3_invoice.receipt_voucher_number %}<div class="text-success fw-bold">سند الاستلام: <span class="font-monospace">{{ inst3_invoice.receipt_voucher_number }}</span></div>{% endif %}
+                        {% if inst3_invoice.financial_clearance_number %}<div class="text-success fw-bold">إشعار براءة الذمة النهائية: <span class="font-monospace">{{ inst3_invoice.financial_clearance_number }}</span></div>{% endif %}
+                    </div>
+                    {% else %}
+                    <div class="text-muted">تُصدر مطالبة الدفعة الثالثة (30%) آلياً فور صدور قرار المجلس بمنح الاعتماد.</div>
+                    {% endif %}
+
+                    {% if can_uni_upload_inst3 %}
+                    <form method="post" action="{% url 'accreditation:phase6_upload_inst3' app.pk %}" enctype="multipart/form-data" class="border-top pt-2">
+                        {% csrf_token %}
+                        <label class="form-label fw-bold">رقم إشعار التوريد البنكي للدفعة الثالثة (30%) *</label>
+                        <input type="text" name="payment_reference" class="form-control form-control-sm mb-2" required>
+                        <input type="file" name="proof_of_payment" class="form-control form-control-sm mb-2">
+                        <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">رفع سند الدفعة الثالثة للمالية</button>
+                    </form>
+                    {% endif %}
+
+                    {% if can_finance_verify_inst3 %}
+                    <form method="post" action="{% url 'accreditation:phase6_finance_verify_inst3' app.pk %}" class="border-top pt-2 mt-2">
+                        {% csrf_token %}
+                        <textarea name="finance_notes" class="form-control form-control-sm mb-2" rows="2" placeholder="تأكيد إغلاق الذمة المالية وإصدار إشعار براءة الذمة النهائية..."></textarea>
+                        <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">
+                            <i class="fa-solid fa-file-circle-check me-1"></i> تأكيد السداد النهائي وإصدار براءة الذمة وفتح قفل الشهادة
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Step 2 Final Decision Session & 5-Tier Voting + Step 4 Official Certificate -->
+        <div class="col-lg-7">
+            <!-- Weighted Official Results Card for Council Board Members -->
+            {% if weighted_results.categories %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-info-subtle fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="fa-solid fa-chart-column me-1 text-primary"></i> خلاصة النتائج الموزونة للمعايير (سلم دليل أبريل 2022م)</span>
+                    <span class="badge bg-dark font-monospace">المجموع: {{ weighted_results.grand_weighted_score|floatformat:2 }}% ({% if weighted_results.tier_code %}{{ weighted_results.tier_code }} — {{ weighted_results.validity_years }} سنوات{% else %}غير مجتاز{% endif %})</span>
+                </div>
+                <div class="card-body p-2 small">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered mb-0 text-center">
+                            <thead class="table-light">
+                                <tr><th class="text-start">المعيار</th><th>النسبة %</th><th>الوزن %</th><th>الموزون</th><th>الحكم</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for wc in weighted_results.categories %}
+                                <tr>
+                                    <td class="text-start">{{ wc.title }}</td>
+                                    <td class="font-monospace">{{ wc.category_score_100|floatformat:1 }}%</td>
+                                    <td class="font-monospace">{{ wc.weight_percentage|floatformat:0 }}%</td>
+                                    <td class="font-monospace fw-bold">{{ wc.weighted_score|floatformat:2 }}</td>
+                                    <td><span class="badge {% if wc.verbal_code == 'MET' %}bg-success{% elif wc.verbal_code == 'PARTIALLY_MET' %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ wc.verbal_label }}</span></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Step 2: Final Decision Session -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="fa-solid fa-gavel me-1"></i> 2. جلسة القرار النهائي والتصويت الخماسي المتدرج</span>
+                    {% if meeting %}
+                    <span class="badge bg-light text-dark font-monospace">{{ meeting.meeting_number }} ({{ meeting.get_status_display }})</span>
+                    {% endif %}
+                </div>
+                <div class="card-body small">
+                    {% if can_chairman_open_final_session %}
+                    <div class="alert alert-info py-2 mb-3">
+                        <div class="fw-bold mb-1"><i class="fa-solid fa-people-roof me-1"></i> الملف الجامع جاهز بمكوناته السبعة الرسمية (أ–ح):</div>
+                        <p class="mb-2">يُوصى بإدراج الملف عبر <strong>منظومة إدارة الجلسات والتصويت الموحّدة</strong> في بوابة رئيس المجلس (أو إنشاء جلسة سريعة مباشرة من هنا).</p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <a href="/decisions/chairman-hub/?section=1" class="btn btn-primary btn-sm fw-bold">
+                                <i class="fa-solid fa-people-roof me-1"></i> فتح منظومة الجلسات الموحّدة (الموصى به)
+                            </a>
+                            <form method="post" action="{% url 'accreditation:phase6_chairman_open_session' app.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-outline-primary btn-sm fw-bold">
+                                    <i class="fa-solid fa-users-rectangle me-1"></i> إنشاء جلسة قرار نهائي سريعة ودعوة الأعضاء
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% if meeting %}
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 p-2 bg-light rounded border">
+                        <div>
+                            النصاب القانوني (المادة 6): <span class="badge {% if meeting_quorum_met %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ meeting_confirmed_count }} / {{ meeting_quorum_required }}</span>
+                            <a href="{% url 'decisions:phase3_meeting_room' meeting.pk %}" class="btn btn-outline-primary btn-sm py-0 ms-2 fw-bold">
+                                <i class="fa-solid fa-door-open me-1"></i> فتح قاعة الجلسة الموحّدة
+                            </a>
+                        </div>
+                        <div class="d-flex gap-2">
+                            {% if can_confirm_attendance %}
+                            <form method="post" action="{% url 'accreditation:phase6_final_session_action' app.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="session_action" value="CONFIRM_ATTENDANCE">
+                                <button type="submit" class="btn btn-outline-success btn-sm fw-bold">تأكيد حضوري للجلسة</button>
+                            </form>
+                            {% endif %}
+                            {% if can_start_final_session %}
+                            <form method="post" action="{% url 'accreditation:phase6_final_session_action' app.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="session_action" value="START_SESSION">
+                                <button type="submit" class="btn btn-success btn-sm fw-bold">بدء الجلسة (بعد النصاب)</button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% if is_conflicted and ballot and ballot.status == 'OPEN' %}
+                    <div class="alert alert-danger py-2 fw-bold">
+                        <i class="fa-solid fa-shield-halved me-1"></i>
+                        حظر تضارب المصالح (COI): أنت محجوب نظامياً عن التصويت على هذا البند لوجود تعارض مصالح أو انتماء مؤسسي مرتبط.
+                    </div>
+                    {% elif can_cast_tier_vote %}
+                    <form method="post" action="{% url 'accreditation:phase6_board_cast_vote' app.pk %}" class="border rounded p-3 bg-primary-subtle mb-3">
+                        {% csrf_token %}
+                        <h6 class="fw-bold text-primary mb-2">التصويت السري المشفّر الخماسي على مستوى الاعتماد (دليل أبريل 2022 — ص62)</h6>
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            <label class="btn btn-outline-info text-dark btn-sm fw-bold"><input type="radio" name="vote_choice" value="DIAMOND" required> ماسي — كامل ≥85% (7 سنوات)</label>
+                            <label class="btn btn-outline-warning text-dark btn-sm fw-bold"><input type="radio" name="vote_choice" value="GOLD"> ذهبي — كامل 70%–&lt;85% (7 سنوات)</label>
+                            <label class="btn btn-outline-secondary btn-sm fw-bold"><input type="radio" name="vote_choice" value="SILVER"> فضي — مشروط 55%–&lt;70% (4 سنوات)</label>
+                            <label class="btn btn-outline-danger btn-sm fw-bold"><input type="radio" name="vote_choice" value="BRONZE"> برونزي — مشروط 40%–&lt;55% (سنتان)</label>
+                            <label class="btn btn-outline-dark btn-sm fw-bold"><input type="radio" name="vote_choice" value="DENIED"> لا يوافق — رفض &lt;40% (إحالة للوزير)</label>
+                        </div>
+                        <input type="text" name="voter_notes" class="form-control form-control-sm mb-2" placeholder="ملاحظات عضو المجلس (اختياري)">
+                        <input type="text" name="voter_recommendations" class="form-control form-control-sm mb-2" placeholder="توصيات عضو المجلس (اختياري)">
+                        <button type="submit" class="btn btn-primary btn-sm fw-bold">تسجيل صوتي السري المشفّر</button>
+                    </form>
+                    {% elif already_voted %}
+                    <div class="alert alert-success py-2">تم تسجيل صوتكم السري المشفّر في جلسة القرار النهائي.</div>
+                    {% endif %}
+
+                    {% if can_chairman_finalize_decision %}
+                    <form method="post" action="{% url 'accreditation:phase6_chairman_finalize_decision' app.pk %}" class="border-top pt-3 mt-2">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">حيثيات ومسوغات القرار النهائي</label>
+                            <textarea name="legal_justifications" class="form-control form-control-sm" rows="2" placeholder="بناءً على الملف الجامع ونتائج التصويت في جلسة المجلس..."></textarea>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">الاشتراطات وخطة التحسين (في حال الاعتماد المشروط: الفضي 4 سنوات أو البرونزي سنتان)</label>
+                            <textarea name="corrective_requirements" class="form-control form-control-sm" rows="2"></textarea>
+                        </div>
+                        <div class="border rounded p-2 bg-danger-subtle mb-2">
+                            <div class="fw-bold text-danger mb-1"><i class="fa-solid fa-triangle-exclamation me-1"></i> بيانات قرار الإحالة لمعالي الوزير (في حال كانت النتيجة رفض الاعتماد &lt;40% — ص63):</div>
+                            <div class="row g-2">
+                                <div class="col-md-4">
+                                    <label class="form-label mb-1">درجة العجز في استيفاء المعايير</label>
+                                    <select name="deficit_severity" class="form-select form-select-sm">
+                                        <option value="">— عند الرفض فقط —</option>
+                                        <option value="MODERATE">عجز متوسط</option>
+                                        <option value="SEVERE">عجز شديد</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label mb-1">المعايير التي لم تطبقها المؤسسة</label>
+                                    <input type="text" name="unmet_standards_summary" class="form-control form-control-sm" placeholder="أرقام وأسماء المعايير غير المستوفاة...">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label mb-1">ما يجب على المؤسسة القيام به</label>
+                                    <input type="text" name="required_actions_for_accreditation" class="form-control form-control-sm" placeholder="الإجراءات التصحيحية المطلوبة قبل إعادة التقدم...">
+                                </div>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-dark btn-sm w-100 fw-bold">
+                            <i class="fa-solid fa-stamp me-1"></i> إنهاء الجلسة وفرز الأصوات وإصدار القرار النهائي للمجلس
+                        </button>
+                    </form>
+                    {% endif %}
+
+                    {% if ballot_breakdown and ballot.status == 'CLOSED' %}
+                    <div class="mt-3 p-3 bg-light rounded border">
+                        <div class="fw-bold mb-2">نتائج التصويت الخماسي للجلسة:</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for t in ballot_breakdown.tiers %}
+                            <span class="badge bg-secondary">{{ t.short_label|default:t.label }}: {{ t.count }} ({{ t.percentage_str }}%)</span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Decision & Official Certificate Card -->
+            {% if decision %}
+            <div class="card border-success shadow-sm">
+                <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="fa-solid fa-certificate me-1"></i> قرار المجلس النهائي ({{ decision.decree_number }})</span>
+                    <span class="badge bg-light text-dark">{{ decision.get_decision_type_display }}</span>
+                </div>
+                <div class="card-body small">
+                    <div><strong>تاريخ القرار:</strong> {{ decision.decision_date }} | <strong>درجة الشهادة:</strong> {{ decision.get_accreditation_tier_display|default:"—" }} | <strong>المدة:</strong> {{ decision.validity_years }} سنوات</div>
+                    <div class="mt-2"><strong>الحيثيات:</strong> {{ decision.legal_justifications }}</div>
+                    {% if decision.decision_type == 'DENIED' %}
+                    <div class="alert alert-danger mt-3 mb-0">
+                        <div class="fw-bold mb-1"><i class="fa-solid fa-ban me-1"></i> إحالة قرار رفض الاعتماد لمعالي الوزير وحظر إعادة التقدم عاماً كاملاً (دليل 2022 — ص63)</div>
+                        <div><strong>درجة العجز:</strong> {{ decision.get_deficit_severity_display|default:"غير محدد" }}</div>
+                        {% if decision.unmet_standards_summary %}<div><strong>المعايير التي لم تطبقها المؤسسة:</strong> {{ decision.unmet_standards_summary }}</div>{% endif %}
+                        {% if decision.required_actions_for_accreditation %}<div><strong>المطلوب قبل إعادة التقدم:</strong> {{ decision.required_actions_for_accreditation }}</div>{% endif %}
+                        {% if decision.reapplication_blocked_until %}<div class="mt-1"><strong>تاريخ انتهاء حظر إعادة التقدم:</strong> <span class="badge bg-dark font-monospace">{{ decision.reapplication_blocked_until }}</span></div>{% endif %}
+                    </div>
+                    {% endif %}
+
+                    {% if certificate %}
+                    <div class="alert alert-success mt-3 mb-0">
+                        <h6 class="fw-bold"><i class="fa-solid fa-award me-1"></i> صدرت الشهادة الرسمية ونُشرت تلقائياً في السجل الوطني!</h6>
+                        <div>رقم القيد في السجل الوطني: <strong class="font-monospace">{{ certificate.national_registry_code }}</strong></div>
+                        <div>المعرّف الرقمي للتحقق (QR UUID): <strong class="font-monospace">{{ certificate.certificate_uuid }}</strong></div>
+                        <div>توقيع رئيس المجلس: <strong>{% if certificate.chairman_signed_by %}{{ certificate.chairman_signed_by.get_full_name|default:certificate.chairman_signed_by.username }}{% else %}رئيس مجلس الاعتماد الأكاديمي{% endif %}</strong>{% if certificate.chairman_signed_at %} ({{ certificate.chairman_signed_at|date:"Y-m-d H:i" }}){% elif certificate.issue_date %} ({{ certificate.issue_date|date:"Y-m-d" }}){% endif %}</div>
+                        <div class="mt-2 d-flex gap-2 flex-wrap">
+                            <a href="{% url 'decisions:certificate_detail' certificate.pk %}" class="btn btn-sm btn-primary fw-bold">
+                                <i class="fa-solid fa-award me-1"></i> عرض وطباعة الشهادة الرسمية
+                            </a>
+                            <a href="{% url 'decisions:verify_certificate_public' certificate.certificate_uuid %}" class="btn btn-sm btn-success fw-bold">
+                                <i class="fa-solid fa-qrcode me-1"></i> صفحة التحقق والسجل الوطني
+                            </a>
+                        </div>
+                    </div>
+                    {% elif can_chairman_issue_certificate %}
+                    <form method="post" action="{% url 'accreditation:phase6_issue_certificate' app.pk %}" class="border-top pt-3 mt-3">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-success w-100 fw-bold">
+                            <i class="fa-solid fa-award me-1"></i> توقيع وإصدار شهادة الاعتماد الرسمية ونشرها تلقائياً بالسجل الوطني ورمز QR
+                        </button>
+                    </form>
+                    {% elif decision.decision_type != 'DENIED' %}
+                    <div class="alert alert-warning mt-3 mb-0">
+                        <i class="fa-solid fa-lock me-1"></i>
+                        إصدار الشهادة مقفل حالياً بانتظار سداد الدفعة الثالثة (30%) وصدور إشعار براءة الذمة النهائية من مدير عام الشؤون المالية.
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

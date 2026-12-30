@@ -1114,13 +1114,18 @@ def cycle_issue_final_board_decision(request, cycle_pk):
 
             # Execute legal outcome on Decision, Certificate, National Registry & External Notices
             if outcome == ImprovementSurveillanceCycle.FinalOutcome.UPGRADE_TO_FULL:
+                was_conditional = (decision.decision_type == AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION)
                 decision.decision_type = AccreditationDecision.DecisionType.FULL_ACCREDITATION
                 new_tier = request.POST.get('accreditation_tier', '').strip()
-                if new_tier in ('GOLD', 'SILVER', 'BRONZE', 'GOOD'):
+                update_cols = ['decision_type']
+                if new_tier in ('DIAMOND', 'GOLD', 'SILVER', 'BRONZE', 'GOOD'):
                     decision.accreditation_tier = new_tier
-                    decision.save(update_fields=['decision_type', 'accreditation_tier'])
-                else:
-                    decision.save(update_fields=['decision_type'])
+                    update_cols.append('accreditation_tier')
+                # دليل أبريل 2022 (ص63–64): الاحتساب التراكمي لمدة الاعتماد المشروط ضمن مدة الـ 7 سنوات الكاملة
+                if was_conditional:
+                    decision.validity_years = decision.compute_cumulative_remaining_years_for_upgrade(today)
+                    update_cols.append('validity_years')
+                decision.save(update_fields=update_cols)
                 app.status = ApplicationStatus.FULL_ACCREDITATION
                 app.save(update_fields=['status'])
                 if cert:
@@ -1131,7 +1136,10 @@ def cycle_issue_final_board_decision(request, cycle_pk):
                     cert.published_in_registry_by = cert.published_in_registry_by or request.user
                     cert.save(update_fields=['status', 'is_revoked', 'is_published_in_registry', 'published_in_registry_at', 'published_in_registry_by'])
                 cycle.current_stage = ImprovementSurveillanceCycle.Stage.STAGE_6_DECIDED
-                summary_ar = f"رفع الشرط والترقية الرسمية للاعتماد الكامل وتحديث الشهادة والسجل الوطني تلقائياً بموجب القرار ({decree_ref})."
+                summary_ar = (
+                    f"رفع الشرط والترقية الرسمية للاعتماد الكامل (المدة المتبقية التراكمية: {decision.validity_years} سنوات وفق ص63–64) "
+                    f"وتحديث الشهادة والسجل الوطني تلقائياً بموجب القرار ({decree_ref})."
+                )
 
             elif outcome == ImprovementSurveillanceCycle.FinalOutcome.MAINTAIN_ACCREDITATION:
                 if cert:
@@ -1143,6 +1151,17 @@ def cycle_issue_final_board_decision(request, cycle_pk):
                 summary_ar = f"إقرار استمرار سريان الاعتماد وتحديث السجل الوطني تلقائياً بنجاح بموجب القرار ({decree_ref})."
 
             elif outcome == ImprovementSurveillanceCycle.FinalOutcome.EXTEND_WITH_FINAL_WARNING:
+                # دليل أبريل 2022 (ص64): لا يجوز تمديد فترة الاعتماد المشروط لمرة ثانية (يجب إعادة التقدم من البداية)
+                if (
+                    decision.decision_type == AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION
+                    and (cycle.extension_count or 0) >= 1
+                ):
+                    messages.error(
+                        request,
+                        "حظر نظامي (دليل أبريل 2022 ص64): لا يجوز تمديد فترة الاعتماد المشروط لمرة ثانية؛ "
+                        "في حال عدم استيفاء الشروط تُسحب الشهادة وتعيد المؤسسة التقدم بطلب اعتماد جديد من البداية."
+                    )
+                    return redirect('surveillance:cycle_detail', decision_pk=cycle.decision_id)
                 ext_days = int(ext_days_str) if ext_days_str.isdigit() else 90
                 cycle.extension_count = (cycle.extension_count or 0) + 1
                 cycle.revision_grace_deadline = today + timedelta(days=max(15, ext_days))
@@ -1276,3 +1295,84 @@ def cycle_issue_final_board_decision(request, cycle_pk):
         messages.success(request, f"تم تنفيذ قرار مجلس الإدارة النهائي بنجاح: {summary_ar}")
 
     return redirect('surveillance:cycle_detail', decision_pk=cycle.decision_id)
+
+
+@login_required
+def cycle_request_conditional_lift(request, decision_pk):
+    """
+    دليل أبريل 2022 (ص63–64):
+    طلب الجامعة «رفع الاعتماد المشروط» وتنفيذ زيارة رفع الاعتماد المشروط:
+    - يُشترط تجاوز نصف مدة الاعتماد المشروط (سنتين للفضي ذي الـ 4 سنوات، وسنة للبرونزي ذي السنتين).
+    - عند القبول يُسجّل تلقائياً طلب زيارة رسمية من نوع (CONDITIONAL_LIFT) ويُشعر قيادة المجلس والأمانة.
+    """
+    if request.method != 'POST':
+        return redirect('surveillance:cycle_detail', decision_pk=decision_pk)
+
+    decision = get_object_or_404(
+        AccreditationDecision.objects.select_related('application__institution'),
+        pk=decision_pk,
+    )
+    app = decision.application
+    is_uni_owner = (
+        request.user.is_superuser
+        or (
+            request.user.institution_id == app.institution_id
+            and request.user.role in [User.Roles.UNIVERSITY_PRESIDENT, User.Roles.INSTITUTION_OFFICER]
+        )
+    )
+    if not is_uni_owner:
+        return HttpResponseForbidden("غير مصرح لك: طلب رفع الاعتماد المشروط مخصص لقيادة الجامعة المعنية.")
+
+    if decision.decision_type != AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION:
+        messages.error(request, "هذا القرار ليس اعتماداً مشروطاً.")
+        return redirect('surveillance:cycle_detail', decision_pk=decision.pk)
+
+    if not decision.is_eligible_for_conditional_lift:
+        messages.error(
+            request,
+            f"ضابط رفع الاعتماد المشروط (دليل أبريل 2022 ص63): لا يجوز التقدم بطلب رفع الاعتماد المشروط "
+            f"قبل تجاوز نصف المدة المحددة في القرار (يُسمح بالتقدم اعتباراً من تاريخ {decision.conditional_half_duration_date})."
+        )
+        return redirect('surveillance:cycle_detail', decision_pk=decision.pk)
+
+    justification = request.POST.get('lift_justification', '').strip() or 'استيفاء جميع شروط الاعتماد المشروط وإغلاق الفجوات.'
+    from apps.site_visits.models import AccreditationVisitRecord
+    today = timezone.localdate()
+    with transaction.atomic():
+        cnt = AccreditationVisitRecord.objects.count() + 1
+        code = f"VST-LIFT-{today.year}-{cnt:04d}"
+        while AccreditationVisitRecord.objects.filter(visit_code=code).exists():
+            cnt += 1
+            code = f"VST-LIFT-{today.year}-{cnt:04d}"
+        visit_rec = AccreditationVisitRecord.objects.create(
+            visit_code=code,
+            institution=app.institution,
+            application=app,
+            visit_type=AccreditationVisitRecord.OfficialVisitType.CONDITIONAL_LIFT,
+            timing_context=AccreditationVisitRecord.TimingContext.POST_DECISION,
+            is_unannounced=False,
+            planned_duration_days=3,
+            start_date=today + timedelta(days=7),
+            end_date=today + timedelta(days=9),
+            visit_location=app.institution.name,
+            objectives_and_scope=f"زيارة رفع الاعتماد المشروط للقرار ({decision.decree_number}): {justification}",
+            ordered_by=request.user,
+        )
+        for u in _dedupe_users(get_surveillance_secretariat_users()):
+            send_notification(
+                user=u,
+                title=f"طلب رسمي لرفع الاعتماد المشروط ({decision.decree_number}) — {app.institution.name}",
+                message=f"تقدمت جامعة ({app.institution.name}) بعد تجاوز نصف المدة بطلب رفع الاعتماد المشروط وقُيّدت زيارة ({visit_rec.visit_code}).",
+                url=f"/surveillance/cycle/{decision.pk}/",
+            )
+        record_audit_log(
+            user=request.user,
+            action='CONDITIONAL_ACCREDITATION_LIFT_REQUESTED',
+            target_model='AccreditationDecision',
+            target_id=decision.pk,
+            details=f"طلب رفع الاعتماد المشروط للقرار ({decision.decree_number}) وتسجيل زيارة ({visit_rec.visit_code}).",
+            request=request,
+        )
+
+    messages.success(request, f"تم قبول طلب رفع الاعتماد المشروط وتسجيل زيارة التحقق ({visit_rec.visit_code}) وإشعار الأمانة العامة بنجاح.")
+    return redirect('surveillance:cycle_detail', decision_pk=decision.pk)

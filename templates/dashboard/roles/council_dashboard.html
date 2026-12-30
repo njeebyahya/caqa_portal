@@ -104,7 +104,7 @@
                 </div>
             </div>
             <div>
-                <a href="{% url 'decisions:meeting_detail' in_session_meeting.pk %}" class="btn btn-warning btn-lg fw-bold px-4 shadow">
+                <a href="{% url 'decisions:phase3_meeting_room' in_session_meeting.pk %}" class="btn btn-warning btn-lg fw-bold px-4 shadow">
                     <i class="fa-solid fa-door-open me-1"></i> دخول قاعة المداولات الآن
                 </a>
             </div>
@@ -121,7 +121,7 @@
                 <small class="text-muted">مجدولة بتاريخ: {{ upcoming_meeting.meeting_date }} الساعة {{ upcoming_meeting.meeting_time }} | {{ upcoming_meeting.location }}</small>
             </div>
         </div>
-        <a href="{% url 'decisions:meeting_detail' upcoming_meeting.pk %}" class="btn btn-sm btn-outline-info">
+        <a href="{% url 'decisions:phase3_meeting_room' upcoming_meeting.pk %}" class="btn btn-sm btn-outline-info">
             استعراض جدول الأعمال والملفات المعروضة
         </a>
     </div>
@@ -343,7 +343,7 @@
                                 <td><small class="text-muted">{{ b.proposed_decision_text|truncatechars:45 }}</small></td>
                                 <td class="text-center">
                                     {% if is_chairman_user %}
-                                    <a href="{% url 'decisions:meeting_detail' b.meeting_id %}" class="btn btn-sm btn-danger fw-bold">
+                                    <a href="{% url 'decisions:phase3_meeting_room' b.meeting_id %}" class="btn btn-sm btn-danger fw-bold">
                                         <i class="fa-solid fa-gavel me-1"></i> فتح الجلسة لترجيح الكفة
                                     </a>
                                     {% else %}
@@ -408,7 +408,7 @@
                         <td class="text-center">
                             <div class="btn-group">
                                 {% if not item.has_voted %}
-                                <a href="{% url 'decisions:meeting_detail' item.ballot.meeting_id %}" class="btn btn-sm btn-warning fw-bold">
+                                <a href="{% url 'decisions:phase3_meeting_room' item.ballot.meeting_id %}" class="btn btn-sm btn-warning fw-bold">
                                     <i class="fa-solid fa-fingerprint me-1"></i> فتح قاعة التصويت
                                 </a>
                                 {% else %}
@@ -536,8 +536,8 @@
                 <p class="text-muted small mb-0">جدول الجلسات المجدولة والمنعقدة، وحضور الأعضاء، ومحاضر الجلسات المعتمدة.</p>
             </div>
             <div>
-                {% if is_chairman_user or user.role == 'COUNCIL_SECRETARY_GENERAL' %}
-                <a href="{% url 'decisions:meeting_create' %}" class="btn btn-sm btn-primary fw-bold">
+                {% if is_chairman_user %}
+                <a href="{% url 'decisions:phase3_meeting_create' %}" class="btn btn-sm btn-primary fw-bold">
                     <i class="fa-solid fa-plus me-1"></i> جدولة جلسة جديدة
                 </a>
                 {% endif %}
@@ -578,8 +578,8 @@
                         </td>
                         <td class="text-center">
                             <div class="btn-group">
-                                <a href="{% url 'decisions:meeting_detail' m.pk %}" class="btn btn-sm btn-outline-primary">
-                                    <i class="fa-solid fa-folder-open me-1"></i> جدول الأعمال
+                                <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-sm btn-outline-primary">
+                                    <i class="fa-solid fa-folder-open me-1"></i> قاعة الجلسة
                                 </a>
                                 <a href="{% url 'decisions:meeting_minutes_manage' m.pk %}" class="btn btn-sm btn-outline-secondary" title="محضر الجلسة">
                                     <i class="fa-solid fa-file-signature"></i>

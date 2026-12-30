@@ -1,12 +1,15 @@
 """
-Single source of truth for Accreditation Tiers (الدرجات التصنيفية للاعتماد الأكاديمي):
-  - GOLD   (ذهبي)
-  - SILVER (فضي)
-  - BRONZE (برونزي)
-  - GOOD   (جيد)
+Single source of truth for Official CAQA Yemen Accreditation Tiers
+(دليل نظام الجودة والاعتماد الأكاديمي — أبريل 2022م — ص 55، 62–63):
+  - DIAMOND (ماسي — اعتماد كامل ≥85% — 7 سنوات)
+  - GOLD    (ذهبي — اعتماد كامل 70% إلى <85% — 7 سنوات)
+  - SILVER  (فضي — اعتماد مشروط 55% إلى <70% — 4 سنوات)
+  - BRONZE  (برونزي — اعتماد مشروط 40% إلى <55% — سنتان)
+  - GOOD    (جيد — محفوظ للتوافق العكسي مع السجلات السابقة)
+  - DENIED  (رفض <40% — إحالة للوزير + حظر إعادة التقدم عاماً كاملاً)
 
-Provides consistent Arabic labels, hex palettes, RGB tuples (for FPDF),
-SVG seal gradient stops, Bootstrap badge classes, and FontAwesome icons across:
+Provides consistent Arabic labels, official validity durations, percentage bands,
+hex palettes, RGB tuples (for FPDF), SVG seal gradient stops, and FontAwesome icons across:
   1. Council Session Tiered Voting UI & Results Report
   2. Official HTML Certificate & Dynamic SVG Council Seal
   3. Official A4 Landscape PDF Certificate Export
@@ -14,14 +17,43 @@ SVG seal gradient stops, Bootstrap badge classes, and FontAwesome icons across:
 """
 
 TIER_PALETTES = {
+    'DIAMOND': {
+        'code': 'DIAMOND',
+        'label': 'اعتماد ماسي (كامل)',
+        'full_title': 'شهادة الاعتماد الأكاديمي الكامل — الدرجة الماسية',
+        'short_label': 'ماسي',
+        'seal_ribbon': 'اعتماد ماسي',
+        'seal_sub_en': '• DIAMOND TIER EXCELLENCE • CAQA YEMEN •',
+        'icon': 'fa-gem',
+        'validity_years': 7,
+        'decision_type': 'FULL_ACCREDITATION',
+        'score_band_label': '85% فما فوق',
+        'primary_hex': '#0284C7',
+        'accent_hex': '#38BDF8',
+        'light_bg_hex': '#F0F9FF',
+        'dark_hex': '#0C4A6E',
+        'text_hex': '#075985',
+        'badge_style': 'background: linear-gradient(135deg, #0369a1 0%, #38bdf8 55%, #0284c7 100%); color: #ffffff;',
+        'progress_bg': '#0284C7',
+        'border_rgb': (2, 132, 199),
+        'inner_border_rgb': (56, 189, 248),
+        'title_rgb': (7, 89, 133),
+        'seal_outer_stops': ('#E0F2FE', '#38BDF8', '#0284C7', '#0C4A6E'),
+        'seal_inner_stops': ('#082F49', '#0C4A6E', '#020617'),
+        'seal_text_color': '#F0F9FF',
+        'seal_ribbon_text_color': '#082F49',
+    },
     'GOLD': {
         'code': 'GOLD',
-        'label': 'اعتماد ذهبي',
-        'full_title': 'شهادة الاعتماد الأكاديمي — الدرجة الذهبية',
+        'label': 'اعتماد ذهبي (كامل)',
+        'full_title': 'شهادة الاعتماد الأكاديمي الكامل — الدرجة الذهبية',
         'short_label': 'ذهبي',
         'seal_ribbon': 'اعتماد ذهبي',
         'seal_sub_en': '• GOLD TIER EXCELLENCE • CAQA YEMEN •',
         'icon': 'fa-crown',
+        'validity_years': 7,
+        'decision_type': 'FULL_ACCREDITATION',
+        'score_band_label': '70% إلى أقل من 85%',
         'primary_hex': '#B8860B',
         'accent_hex': '#D4AF37',
         'light_bg_hex': '#FFFDF2',
@@ -39,12 +71,15 @@ TIER_PALETTES = {
     },
     'SILVER': {
         'code': 'SILVER',
-        'label': 'اعتماد فضي',
-        'full_title': 'شهادة الاعتماد الأكاديمي — الدرجة الفضية',
+        'label': 'اعتماد فضي (مشروط)',
+        'full_title': 'شهادة الاعتماد الأكاديمي المشروط — الدرجة الفضية',
         'short_label': 'فضي',
         'seal_ribbon': 'اعتماد فضي',
-        'seal_sub_en': '• SILVER TIER DISTINCTION • CAQA YEMEN •',
+        'seal_sub_en': '• SILVER CONDITIONAL TIER • CAQA YEMEN •',
         'icon': 'fa-medal',
+        'validity_years': 4,
+        'decision_type': 'CONDITIONAL_ACCREDITATION',
+        'score_band_label': '55% إلى أقل من 70%',
         'primary_hex': '#64748B',
         'accent_hex': '#94A3B8',
         'light_bg_hex': '#F8FAFC',
@@ -62,12 +97,15 @@ TIER_PALETTES = {
     },
     'BRONZE': {
         'code': 'BRONZE',
-        'label': 'اعتماد برونزي',
-        'full_title': 'شهادة الاعتماد الأكاديمي — الدرجة البرونزية',
+        'label': 'اعتماد برونزي (مشروط)',
+        'full_title': 'شهادة الاعتماد الأكاديمي المشروط — الدرجة البرونزية',
         'short_label': 'برونزي',
         'seal_ribbon': 'اعتماد برونزي',
-        'seal_sub_en': '• BRONZE TIER MERIT • CAQA YEMEN •',
+        'seal_sub_en': '• BRONZE CONDITIONAL TIER • CAQA YEMEN •',
         'icon': 'fa-award',
+        'validity_years': 2,
+        'decision_type': 'CONDITIONAL_ACCREDITATION',
+        'score_band_label': '40% إلى أقل من 55%',
         'primary_hex': '#9A5B1F',
         'accent_hex': '#CD7F32',
         'light_bg_hex': '#FDF8F3',
@@ -91,6 +129,9 @@ TIER_PALETTES = {
         'seal_ribbon': 'مُعتمد — جيد',
         'seal_sub_en': '• GOOD ACCREDITED STANDARD • CAQA YEMEN •',
         'icon': 'fa-circle-check',
+        'validity_years': 2,
+        'decision_type': 'CONDITIONAL_ACCREDITATION',
+        'score_band_label': 'توافق عكسي',
         'primary_hex': '#0B6848',
         'accent_hex': '#10B981',
         'light_bg_hex': '#F3FBF7',
@@ -116,6 +157,9 @@ DEFAULT_STANDARD_PALETTE = {
     'seal_ribbon': 'مُعـتـمَـد',
     'seal_sub_en': '• CAQA YEMEN • QUALITY & ACCREDITATION •',
     'icon': 'fa-certificate',
+    'validity_years': 7,
+    'decision_type': 'FULL_ACCREDITATION',
+    'score_band_label': '70% فما فوق',
     'primary_hex': '#0B6848',
     'accent_hex': '#C49A45',
     'light_bg_hex': '#FFFDF9',
@@ -133,16 +177,53 @@ DEFAULT_STANDARD_PALETTE = {
 }
 
 TIER_WEIGHTS = {
+    'DIAMOND': 5,
     'GOLD': 4,
     'SILVER': 3,
     'BRONZE': 2,
     'GOOD': 1,
 }
 
-TIER_ORDER = ('GOLD', 'SILVER', 'BRONZE', 'GOOD')
+TIER_ORDER = ('DIAMOND', 'GOLD', 'SILVER', 'BRONZE', 'GOOD')
+OFFICIAL_GUIDE_TIERS = ('DIAMOND', 'GOLD', 'SILVER', 'BRONZE')
 
 
 def get_tier_meta(tier_code):
     """Returns the complete styling & label metadata dictionary for a tier code."""
     key = (tier_code or '').strip().upper()
     return dict(TIER_PALETTES.get(key, DEFAULT_STANDARD_PALETTE))
+
+
+def get_official_validity_and_decision(tier_code):
+    """
+    يُرجع (decision_type, validity_years) وفق دليل نظام الجودة والاعتماد الأكاديمي (أبريل 2022 — ص 62–63):
+      - DIAMOND / GOLD -> FULL_ACCREDITATION (7 سنوات)
+      - SILVER         -> CONDITIONAL_ACCREDITATION (4 سنوات)
+      - BRONZE / GOOD  -> CONDITIONAL_ACCREDITATION (سنتان)
+      - غير ذلك        -> DENIED (0 سنة + حظر إعادة التقدم عاماً كاملاً)
+    """
+    key = (tier_code or '').strip().upper()
+    if key in ('DIAMOND', 'GOLD'):
+        return 'FULL_ACCREDITATION', 7
+    if key == 'SILVER':
+        return 'CONDITIONAL_ACCREDITATION', 4
+    if key in ('BRONZE', 'GOOD'):
+        return 'CONDITIONAL_ACCREDITATION', 2
+    return 'DENIED', 0
+
+
+def classify_score_to_official_tier(score_pct):
+    """تصنيف النسبة المئوية لاستيفاء المعايير وفق دليل CAQA أبريل 2022 ص 62–63."""
+    try:
+        val = float(score_pct)
+    except (TypeError, ValueError):
+        return 'DENIED', 'DENIED', 0
+    if val >= 85.0:
+        return 'DIAMOND', 'FULL_ACCREDITATION', 7
+    if val >= 70.0:
+        return 'GOLD', 'FULL_ACCREDITATION', 7
+    if val >= 55.0:
+        return 'SILVER', 'CONDITIONAL_ACCREDITATION', 4
+    if val >= 40.0:
+        return 'BRONZE', 'CONDITIONAL_ACCREDITATION', 2
+    return '', 'DENIED', 0

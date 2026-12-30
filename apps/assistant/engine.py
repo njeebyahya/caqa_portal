@@ -35,8 +35,7 @@ from apps.assistant.workflow_flows import get_workflow_flow_markup
 ROLE_HOME_HUBS = {
     'COUNCIL_SECRETARY': ('بوابة سكرتارية الأمانة العامة الموحدة (10 أقسام)', '/accreditation/secretariat-hub/'),
     'COUNCIL_SECRETARY_GENERAL': ('بوابة أمين عام المجلس (4 أقسام)', '/accreditation/secgen-hub/'),
-    'DG_ACCREDITATION': ('بوابة مدير عام الاعتماد والتراخيص (4 أقسام)', '/accreditation/dg-accreditation-hub/'),
-    'DG_EVALUATION': ('بوابة مدير عام التقييم والمراجعة الخارجية (5 أقسام)', '/accreditation/dg-evaluation-hub/'),
+    'DG_ACCREDITATION': ('بوابة مدير عام الاعتماد والترخيص (موحّدة شاملة المراجعة الخارجية)', '/accreditation/dg-accreditation-hub/'),
     'DG_QUALITY': ('بوابة مدير عام ضمان الجودة والتأهيل (5 أقسام)', '/accreditation/dg-quality-hub/'),
     'DG_FINANCE_ADMIN': ('بوابة مدير عام الشؤون المالية والإدارية (4 أقسام)', '/accreditation/dg-finance-hub/'),
     'LEGAL_DIRECTOR': ('بوابة مدير عام الشؤون القانونية والطعون (4 أقسام)', '/accreditation/legal-hub/'),
@@ -315,19 +314,21 @@ def _live_my_tasks_snapshot(user) -> tuple[str, list[dict]]:
         links.append({'label': 'بوابة عضو مجلس الإدارة', 'url': '/decisions/board-member-hub/', 'roles': ['BOARD_MEMBER', 'COUNCIL_VICE_CHAIRMAN']})
 
     elif role == 'DG_ACCREDITATION':
-        p_acc = AccreditationApplication.objects.filter(status__in=['PENDING_REVIEW', 'PENDING_DG_FINAL_DECISION', 'DESK_UNDER_REVIEW']).count()
-        p_open = OpeningRequest.objects.filter(stage='STAGE_3_DESK_REVIEW').count()
+        p_acc = AccreditationApplication.objects.filter(status__in=[
+            'PENDING_AGREEMENT_PREPARATION', 'INITIAL_READINESS_CHECK',
+            'PANEL_PROPOSED_TO_CHAIRMAN', 'PANEL_REPLACEMENT_REQUIRED',
+            'PENDING_VISIT_PLAN', 'FINAL_REPORT_READY',
+            'PENDING_REVIEW', 'PENDING_DG_FINAL_DECISION', 'DESK_UNDER_REVIEW',
+        ]).count()
+        p_open = OpeningRequest.objects.filter(stage__in=[
+            'STAGE_3_DESK_REVIEW', 'STAGE_4_COMMITTEE_ASSIGNMENT',
+            'STAGE_4_COI_PENDING', 'STAGE_4_VISIT_PLAN',
+            'STAGE_4_SITE_VISIT', 'STAGE_4_DG_TECHNICAL_REVIEW',
+            'STAGE_5_CONDITIONAL_VERIFICATION',
+        ]).count()
         lines.extend([
-            f'- طلبات اعتماد بانتظار المراجعة أو الفحص المكتبي: **{p_acc}**',
-            f'- طلبات افتتاح بانتظار الفحص المكتبي لمؤشرات الجاهزية: **{p_open}**',
-        ])
-
-    elif role == 'DG_EVALUATION':
-        p_eval = AccreditationApplication.objects.filter(status__in=['REFERRED_TO_EVALUATION', 'PANEL_ASSIGNED', 'SITE_VISIT_COMPLETED']).count()
-        p_open_visit = OpeningRequest.objects.filter(stage='STAGE_4_SITE_VISIT').count()
-        lines.extend([
-            f'- طلبات اعتماد قيد التقييم الخارجي أو بانتظار تشكيل الفريق/الاعتماد: **{p_eval}**',
-            f'- طلبات افتتاح في مرحلة الزيارة الميدانية للجاهزية: **{p_open_visit}**',
+            f'- طلبات اعتماد بانتظار الاتفاقية / فحص الجاهزية / تشكيل الفريق / خطة الزيارة / الملف الجامع: **{p_acc}**',
+            f'- طلبات افتتاح بانتظار الفحص المكتبي أو الزيارة الميدانية للجاهزية: **{p_open}**',
         ])
 
     elif role == 'DG_QUALITY':

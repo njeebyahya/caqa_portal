@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+
+{% block title %}إدارة الجلسات النشطة والتحكم الطارئ | مجلس الاعتماد الأكاديمي{% endblock %}
+
+{% block content %}
+{% include 'accounts/includes/sysadmin_nav.html' %}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+        <span class="badge bg-danger mb-1"><i class="fa-solid fa-satellite-dish me-1"></i> التحكم الأمني الفوري والطوارئ</span>
+        <h3 class="fw-bold text-dark mb-0"><i class="fa-solid fa-plug-circle-check text-primary me-2"></i> إدارة الجلسات النشطة والتحكم بوضع الصيانة</h3>
+        <small class="text-muted">مراقبة المتصلين حالياً، فصل الجلسات قسراً عند الطوارئ، التحكم بقفل القائمة التجريبية، وتفعيل وضع الصيانة المؤقت</small>
+    </div>
+    {% if can_control_sessions %}
+    <div class="d-flex gap-2 flex-wrap">
+        <form method="POST" class="d-inline" onsubmit="return confirm('تأكيد طارئ: إنهاء كافة الجلسات النشطة الأخرى وفصل جميع المستخدمين عداك؟');">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="terminate_all_others">
+            <button type="submit" class="btn btn-danger fw-bold shadow-sm">
+                <i class="fa-solid fa-power-off me-1"></i> إنهاء كافة الجلسات الأخرى (طوارئ)
+            </button>
+        </form>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Emergency Switches Row -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card card-custom p-3 h-100 border-start border-4 border-primary">
+            <div class="text-muted small fw-bold">الجلسات النشطة حالياً</div>
+            <div class="fs-3 fw-bold text-primary">{{ active_sessions_count }} جلسة</div>
+            <small class="text-muted">مهلة الخمول التلقائي المفعّلة: <strong>{{ session_timeout_minutes }} دقيقة</strong></small>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-custom p-3 h-100 border-start border-4 {% if maintenance_mode %}border-danger{% else %}border-success{% endif %}">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small fw-bold">وضع الصيانة المؤقت</div>
+                    <div class="fs-5 fw-bold {% if maintenance_mode %}text-danger{% else %}text-success{% endif %}">
+                        {% if maintenance_mode %}مفعّل حالياً (503 للزوار){% else %}معطّل (النظام يعمل){% endif %}
+                    </div>
+                </div>
+                {% if can_control_sessions %}
+                <form method="POST" onsubmit="return confirm('هل تريد تبديل حالة وضع الصيانة للنظام؟');">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="toggle_maintenance">
+                    <button type="submit" class="btn btn-sm {% if maintenance_mode %}btn-success{% else %}btn-outline-danger{% endif %} fw-bold">
+                        {% if maintenance_mode %}إيقاف الصيانة{% else %}تفعيل الصيانة{% endif %}
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card card-custom p-3 h-100 border-start border-4 {% if demo_panel_unlocked %}border-warning{% else %}border-secondary{% endif %}">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small fw-bold">قائمة الحسابات التجريبية (صفحة الدخول)</div>
+                    <div class="fs-5 fw-bold {% if demo_panel_unlocked %}text-warning{% else %}text-dark{% endif %}">
+                        {% if demo_panel_unlocked %}مفتوحة حالياً{% else %}مقفلة بكلمة مرور{% endif %}
+                    </div>
+                </div>
+                {% if can_control_sessions %}
+                <form method="POST">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="toggle_demo_panel">
+                    <button type="submit" class="btn btn-sm {% if demo_panel_unlocked %}btn-outline-dark{% else %}btn-outline-warning text-dark{% endif %} fw-bold">
+                        {% if demo_panel_unlocked %}<i class="fa-solid fa-lock me-1"></i> قفل{% else %}<i class="fa-solid fa-lock-open me-1"></i> فتح{% endif %}
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Active Sessions Table -->
+<div class="card card-custom p-4 shadow-sm">
+    <h5 class="fw-bold text-dark border-bottom pb-2 mb-3">
+        <i class="fa-solid fa-users-viewfinder text-primary me-2"></i> قائمة الجلسات النشطة الآن ({{ active_sessions_count }})
+    </h5>
+    <div class="table-responsive">
+        <table class="table table-bordered table-hover align-middle small mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>معرف الجلسة</th>
+                    <th>المستخدم</th>
+                    <th>الدور والجهة</th>
+                    <th>آخر نشاط</th>
+                    <th>تاريخ انتهاء الصلاحية</th>
+                    <th class="text-center">إجراء</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in sessions_list %}
+                <tr class="{% if s.is_current %}table-success{% endif %}">
+                    <td class="font-monospace">{{ s.short_key }}…</td>
+                    <td>
+                        <div class="fw-bold text-dark">{{ s.user.get_full_name|default:s.user.username }}</div>
+                        <small class="text-muted font-monospace">@{{ s.user.username }}</small>
+                        {% if s.is_current %}<span class="badge bg-success ms-1">جلستك الحالية</span>{% endif %}
+                    </td>
+                    <td>
+                        <span class="badge bg-secondary">{{ s.user.get_role_display }}</span>
+                        {% if s.user.institution %}<div class="small text-muted mt-1">{{ s.user.institution.name }}</div>{% endif %}
+                    </td>
+                    <td class="font-monospace">{{ s.last_activity|date:"Y-m-d H:i:s"|default:"—" }}</td>
+                    <td class="font-monospace">{{ s.expire_date|date:"Y-m-d H:i" }}</td>
+                    <td class="text-center">
+                        {% if s.is_current %}
+                            <span class="badge bg-light text-muted border">محمية</span>
+                        {% elif can_control_sessions %}
+                            <form method="POST" class="d-inline" onsubmit="return confirm('تأكيد فصل جلسة (@{{ s.user.username }}) فوراً؟');">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="terminate_session">
+                                <input type="hidden" name="session_key" value="{{ s.session_key }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger fw-bold">
+                                    <i class="fa-solid fa-plug-circle-xmark me-1"></i> إنهاء الجلسة
+                                </button>
+                            </form>
+                        {% else %}
+                            <span class="text-muted">—</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center py-4 text-muted">لا توجد جلسات نشطة مسجلة حالياً.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

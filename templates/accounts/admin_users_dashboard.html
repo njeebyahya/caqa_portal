@@ -18,6 +18,9 @@
                 <i class="fa-solid fa-user-plus me-1"></i> إنشاء حساب مستخدم جديد
             </button>
             {% endif %}
+            <a href="{% url 'accounts:sysadmin_export_users_csv' %}?q={{ search_q|urlencode }}&role={{ role_filter|urlencode }}&account_state={{ state_filter|urlencode }}" class="btn btn-outline-success fw-bold">
+                <i class="fa-solid fa-file-csv me-1"></i> تصدير CSV
+            </a>
             {% if user.is_staff or user.is_superuser %}
             <a href="/admin/accounts/user/" target="_blank" class="btn btn-outline-secondary">
                 <i class="fa-solid fa-database me-1"></i> سجل المستخدمين في Django Admin
@@ -187,6 +190,10 @@
                     </td>
                     <td>
                         <div class="btn-group btn-group-sm flex-wrap" role="group">
+                            <!-- View Official Dossier & CV -->
+                            <a href="{% url 'accounts:user_official_dossier' u.id %}" class="btn btn-outline-success" title="الملف الشخصي والسيرة الذاتية (CV) والوثائق">
+                                <i class="fa-solid fa-address-card"></i>
+                            </a>
                             <!-- View Activity & Permissions -->
                             <a href="{% url 'accounts:admin_user_activity' u.id %}" class="btn btn-outline-info" title="سجل النشاط والصلاحيات">
                                 <i class="fa-solid fa-eye"></i>
@@ -512,6 +519,20 @@
             </tbody>
         </table>
     </div>
+    {% if page_obj and page_obj.has_other_pages %}
+    <nav class="mt-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <small class="text-muted">صفحة {{ page_obj.number }} من {{ page_obj.paginator.num_pages }} (إجمالي {{ page_obj.paginator.count }} مستخدم مطابق)</small>
+        <ul class="pagination pagination-sm mb-0">
+            {% if page_obj.has_previous %}
+            <li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}&q={{ search_q|urlencode }}&status={{ status_filter|urlencode }}&role={{ role_filter|urlencode }}&institution={{ inst_filter|urlencode }}&account_state={{ state_filter|urlencode }}">السابق</a></li>
+            {% endif %}
+            <li class="page-item active"><span class="page-link">{{ page_obj.number }}</span></li>
+            {% if page_obj.has_next %}
+            <li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}&q={{ search_q|urlencode }}&status={{ status_filter|urlencode }}&role={{ role_filter|urlencode }}&institution={{ inst_filter|urlencode }}&account_state={{ state_filter|urlencode }}">التالي</a></li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
 </div>
 
 <!-- Create User Modal (Exclusively for Authorized Technical Administrators) -->

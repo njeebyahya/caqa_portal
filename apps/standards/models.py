@@ -172,22 +172,55 @@ class StandardCategory(models.Model):
 
 
 class StandardIndicator(models.Model):
+    class CriticalityLevel(models.TextChoices):
+        NORMAL = 'NORMAL', 'مؤشر قياسي'
+        CRITICAL = 'CRITICAL', 'مؤشر حرج (Critical)'
+        VERY_CRITICAL = 'VERY_CRITICAL', 'مؤشر حرج جداً (Very Critical — حاكم للاعتماد)'
+
     category = models.ForeignKey(
         StandardCategory,
         on_delete=models.CASCADE,
         related_name='indicators',
         verbose_name='المعيار الرئيسي'
     )
+    sub_standard_code = models.CharField(
+        max_length=30,
+        blank=True,
+        verbose_name='رمز المعيار الفرعي (مثلاً: 1-1 أو 2-6)'
+    )
+    sub_standard_title = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name='عنوان المعيار الفرعي'
+    )
+    applicable_sector = models.CharField(
+        max_length=30,
+        choices=AcademicSector.choices,
+        default=AcademicSector.GENERAL,
+        verbose_name='النطاق التخصصي للمؤشر (عام أو قطاع تخصصي محدد)'
+    )
     code = models.CharField(max_length=40, verbose_name='رمز المؤشر (مثلاً: IND-1.1)')
-    title = models.CharField(max_length=300, verbose_name='نص المؤشر الفرعي')
+    title = models.CharField(max_length=500, verbose_name='نص المؤشر الفرعي')
     explanation = models.TextField(blank=True, verbose_name='شرح المؤشر ومتطلبات تحققه')
     suggested_evidences = models.TextField(
         blank=True,
         verbose_name='الشواهد والأدلة الإرشادية الواجب إرفاقها'
     )
+    criticality_level = models.CharField(
+        max_length=20,
+        choices=CriticalityLevel.choices,
+        default=CriticalityLevel.NORMAL,
+        verbose_name='درجة حرجية المؤشر (قياسي / حرج / حرج جداً — دليل 2022 ص62)'
+    )
     is_core_standard = models.BooleanField(
         default=False,
         verbose_name='مؤشر جوهري حاسم (Core Essential) لا يُمنح الاعتماد بدونه'
+    )
+    max_score = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        default=Decimal('10.00'),
+        verbose_name='الدرجة النهائية / الوزن النقطي للمؤشر'
     )
     order = models.PositiveIntegerField(default=1, verbose_name='الترتيب')
 
@@ -196,6 +229,13 @@ class StandardIndicator(models.Model):
         verbose_name_plural = 'المؤشرات الفرعية'
         ordering = ['category', 'order', 'code']
         unique_together = ('category', 'code')
+
+    def save(self, *args, **kwargs):
+        if self.criticality_level in (self.CriticalityLevel.CRITICAL, self.CriticalityLevel.VERY_CRITICAL):
+            self.is_core_standard = True
+        elif self.is_core_standard and self.criticality_level == self.CriticalityLevel.NORMAL:
+            self.criticality_level = self.CriticalityLevel.CRITICAL
+        super().save(*args, **kwargs)
 
     def __str__(self):
         core_tag = " [جوهري]" if self.is_core_standard else ""
@@ -207,3 +247,58 @@ class RubricEvaluationLevel(models.TextChoices):
     PARTIALLY_MET = 'PARTIALLY_MET', 'مستوفى جزئياً (1)'
     SUBSTANTIALLY_MET = 'SUBSTANTIALLY_MET', 'مستوفى بدرجة كافية (2)'
     FULLY_MET = 'FULLY_MET', 'مستوفى بالكامل ومتميز (3)'
+
+
+class StandardRequiredEvidence(models.Model):
+    """
+    قائمة الشواهد والأدلة والوثائق المرجعية الرسمية المرقّمة لكل معيار في أدلة المجلس
+    (مثلاً: المرفقات 1–300 في دليل الاعتماد المؤسسي مارس 2022م، وقوائم الأدلة لكل معيار فرعي في البرامجي 2021م).
+    """
+    category = models.ForeignKey(
+        StandardCategory,
+        on_delete=models.CASCADE,
+        related_name='required_evidences',
+        verbose_name='المعيار الرئيسي'
+    )
+    sub_standard_code = models.CharField(
+        max_length=30,
+        blank=True,
+        verbose_name='رمز المعيار الفرعي (للبرامجي مثلاً 1-1)'
+    )
+    indicator_code = models.CharField(
+        max_length=40,
+        blank=True,
+        verbose_name='رمز المؤشر الدقيق المرتبط بالشاهد (مثلاً: 1-1-1 — نموذج التحقق 2024)'
+    )
+    is_foundational = models.BooleanField(
+        default=False,
+        verbose_name='وثيقة تأسيسية عامة (مرفق أ–و قبل المعيار الأول)'
+    )
+    code = models.CharField(
+        max_length=40,
+        verbose_name='الرمز المرجعي للشاهد (مثلاً: ATT-001 أو EV-1-1-01)'
+    )
+    attachment_number = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='رقم المرفق الرسمي في الدليل'
+    )
+    title = models.TextField(verbose_name='وصف الشاهد / الوثيقة المطلوبة')
+    applicable_sector = models.CharField(
+        max_length=30,
+        choices=AcademicSector.choices,
+        default=AcademicSector.GENERAL,
+        verbose_name='القطاع التخصصي (عام أو قطاع محدد)'
+    )
+    order = models.PositiveIntegerField(default=1, verbose_name='الترتيب')
+    is_active = models.BooleanField(default=True, verbose_name='مفعّل')
+
+    class Meta:
+        verbose_name = 'شاهد مرجعي رسمي مطلوب'
+        verbose_name_plural = 'قوائم الشواهد المرجعية الرسمية المطلوبة'
+        ordering = ['category', 'order', 'code']
+        unique_together = ('category', 'code')
+
+    def __str__(self):
+        att = f" (مرفق {self.attachment_number})" if self.attachment_number else ""
+        return f"[{self.code}]{att} {self.title[:70]}"

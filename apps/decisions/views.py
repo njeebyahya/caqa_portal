@@ -43,6 +43,16 @@ from apps.accounts.models import User, record_audit_log, send_notification, noti
 from apps.accounts.sms_service import notify_accreditation_decision_sms
 from apps.operations.deadline_engine import calculate_calendar_anniversary
 
+def _is_chairman_session_controller(user):
+    """
+    حوكمة الجلسات الصارمة (المادة 6):
+    إدارة جلسات مجلس الإدارة (الإنشاء، الدعوة، بدء/إنهاء الجلسة، إدراج البنود، وفتح/إغلاق التصويت)
+    محصورة حصراً برئيس مجلس الاعتماد الأكاديمي (COUNCIL_CHAIRMAN) أو الـ superuser.
+    لا يجوز لسكرتارية الأمانة أو الأمين العام أو مدير النظام التقني (ADMIN) إنشاء أو إدارة جلسة.
+    """
+    return bool(user and user.is_authenticated and (user.is_superuser or user.role == User.Roles.COUNCIL_CHAIRMAN))
+
+
 @login_required
 def council_meetings_list(request):
     # CB-4: Strict RBAC guard — Council meetings list is restricted to Board, General Secretariat, Minister, PM, Admin
@@ -56,7 +66,6 @@ def council_meetings_list(request):
         User.Roles.COUNCIL_SECRETARY_GENERAL,
         User.Roles.COUNCIL_SECRETARY,
         User.Roles.DG_ACCREDITATION,
-        User.Roles.DG_EVALUATION,
         User.Roles.DG_QUALITY,
         User.Roles.DG_FINANCE_ADMIN,
         User.Roles.LEGAL_DIRECTOR,
@@ -67,117 +76,34 @@ def council_meetings_list(request):
     meetings = CouncilMeeting.objects.prefetch_related(
         'decisions__application', 'attendances__member', 'ballots', 'agenda_items', 'resolutions'
     ).order_by('-meeting_date')
-    can_create_meeting = (
-        request.user.is_superuser or
-        request.user.role in [
+    can_create_meeting = _is_chairman_session_controller(request.user)
+    is_board_or_chair = bool(
+        request.user.is_superuser
+        or request.user.role in {
             User.Roles.COUNCIL_CHAIRMAN,
             User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
+            User.Roles.BOARD_MEMBER,
+        }
     )
     return render(request, 'decisions/meetings_list.html', {
         'meetings': meetings,
         'can_create_meeting': can_create_meeting,
+        'is_board_or_chair': is_board_or_chair,
         'meeting_types': CouncilMeeting.MeetingType.choices,
     })
 
 @login_required
 def council_meeting_create(request):
     """
-    Creates a new Board of Directors Council Meeting (Ordinary or Extraordinary).
-    Authorized: Council Chairman, Council Vice Chairman, Secretary General, Meeting Secretary, or System Admin.
+    DEPRECATED LEGACY ENTRYPOINT -> Strictly locked to COUNCIL_CHAIRMAN (403 for all others)
+    and redirected to the Unified Session Creation Engine (decisions:phase3_meeting_create)
+    which enforces non-empty agenda, quorum >= 2 (Art. 6), and COI/Financial gates!
     """
-    can_create = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_create:
-        messages.error(request, "غير مصرح لك: إنشاء جلسات مجلس الإدارة مقتصر على رئاسة المجلس والأمانة العامة وسكرتارية الجلسات.")
-        return redirect('decisions:meetings_list')
-
-    if request.method == 'POST':
-        meeting_number = request.POST.get('meeting_number', '').strip()
-        meeting_type = request.POST.get('meeting_type', CouncilMeeting.MeetingType.ORDINARY)
-        meeting_date = request.POST.get('meeting_date') or timezone.now().date()
-        meeting_time = request.POST.get('meeting_time', '').strip() or None
-        end_time = request.POST.get('end_time', '').strip() or None
-        location = request.POST.get('location', '').strip() or 'المقر الرئيسي لمجلس الاعتماد الأكاديمي - صنعاء'
-        meeting_link = request.POST.get('meeting_link', '').strip()
-        chairperson_name = request.POST.get('chairperson_name', '').strip() or request.user.get_full_name()
-        chairperson_user_id = request.POST.get('chairperson_user_id')
-        secretary_name = request.POST.get('secretary_name', '').strip()
-        secretary_user_id = request.POST.get('secretary_user_id')
-        agenda = request.POST.get('meeting_agenda', '').strip()
-        quorum_required = int(request.POST.get('quorum_required') or 4)
-        use_dynamic_quorum = request.POST.get('use_dynamic_quorum') in ['1', 'true', 'on', 'True']
-        initial_status = request.POST.get('status', CouncilMeeting.MeetingStatus.DRAFT)
-        if initial_status not in [CouncilMeeting.MeetingStatus.DRAFT, CouncilMeeting.MeetingStatus.UNDER_PREPARATION]:
-            initial_status = CouncilMeeting.MeetingStatus.DRAFT
-
-        if not meeting_number:
-            year = timezone.now().year
-            count = CouncilMeeting.objects.count() + 1
-            meeting_number = f"جلسة مجلس الإدارة رقم ({count:02d}) لسنة {year}"
-
-        chair_user = User.objects.filter(pk=chairperson_user_id).first() if chairperson_user_id else (
-            User.objects.filter(role=User.Roles.COUNCIL_CHAIRMAN, is_active=True).first()
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden(
+            "غير مصرح لك: إنشاء جلسات مجلس الإدارة مخصص حصراً لرئيس مجلس الاعتماد الأكاديمي (المادة 6)."
         )
-        sec_user = User.objects.filter(pk=secretary_user_id).first() if secretary_user_id else (
-            User.objects.filter(role=User.Roles.COUNCIL_SECRETARY, is_active=True).first()
-        )
-        if not secretary_name and sec_user:
-            secretary_name = sec_user.get_full_name()
-
-        with transaction.atomic():
-            meeting = CouncilMeeting.objects.create(
-                meeting_number=meeting_number,
-                meeting_type=meeting_type,
-                meeting_date=meeting_date,
-                meeting_time=meeting_time,
-                end_time=end_time,
-                location=location,
-                meeting_link=meeting_link,
-                chairperson_name=chairperson_name,
-                chairperson_user=chair_user,
-                secretary_name=secretary_name,
-                secretary_user=sec_user,
-                meeting_agenda=agenda,
-                quorum_required=quorum_required,
-                use_dynamic_quorum=use_dynamic_quorum,
-                status=initial_status
-            )
-
-            uploaded_file = request.FILES.get('attachment')
-            if uploaded_file:
-                CouncilMeetingAttachment.objects.create(
-                    meeting=meeting,
-                    title=request.POST.get('attachment_title', 'مذكرة الدعوة وجدول الأعمال'),
-                    document_type='INVITATION_PACKAGE',
-                    file=uploaded_file,
-                    uploaded_by=request.user
-                )
-
-            record_audit_log(
-                user=request.user,
-                action='COUNCIL_MEETING_CREATED',
-                target_model='CouncilMeeting',
-                target_id=meeting.pk,
-                details=f"إنشاء جلسة مجلس إدارة جديدة رقم ({meeting.meeting_number}) بتاريخ ({meeting.meeting_date})",
-                request=request
-            )
-
-        messages.success(request, f"تم بنجاح إنشاء مسودة ({meeting.meeting_number}). يمكنك الآن مراجعة جدول الأعمال وتوجيه الدعوات الرسمية للأعضاء.")
-        return redirect('decisions:meeting_detail', pk=meeting.pk)
-
-    return redirect('decisions:meetings_list')
+    return redirect('decisions:phase3_meeting_create')
 
 ACTIVE_AGENDA_STATUSES = (
     CouncilAgendaItem.ItemStatus.SCHEDULED,
@@ -287,6 +213,7 @@ def allowed_decision_types_for_ballot(ballot):
     if result in (
         'APPROVED',
         'APPROVED_BY_CHAIR_TIEBREAK',
+        'TIER_DIAMOND_APPROVED',
         'TIER_GOLD_APPROVED',
         'TIER_SILVER_APPROVED',
         'TIER_BRONZE_APPROVED',
@@ -498,8 +425,31 @@ def issue_decision_for_application(request, app_pk):
                 application=application
             )
 
-            # If full or conditional accreditation, issue official certificate
+            # If full or conditional accreditation, issue official certificate (guarded by Installment 3 clearance for 3-installment cycle)
             if decision_type in [AccreditationDecision.DecisionType.FULL_ACCREDITATION, AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION]:
+                from apps.operations.models import Invoice as OpInvoice
+                from apps.operations.fee_service import is_certificate_financially_cleared, issue_installment_invoice
+                uses_installment_cycle = (
+                    application.status == ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT
+                    or application.invoices.filter(
+                        installment_stage__in=[
+                            OpInvoice.InstallmentStage.INSTALLMENT_1_APPLICATION,
+                            OpInvoice.InstallmentStage.INSTALLMENT_2_SITE_VISIT,
+                            OpInvoice.InstallmentStage.INSTALLMENT_3_CERTIFICATE,
+                        ]
+                    ).exists()
+                )
+                if uses_installment_cycle and not is_certificate_financially_cleared(application):
+                    issue_installment_invoice(application, OpInvoice.InstallmentStage.INSTALLMENT_3_CERTIFICATE)
+                    application.status = ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT
+                    application.save(update_fields=['status', 'updated_at'])
+                    messages.warning(
+                        request,
+                        f"تم إصدار قرار الاعتماد ({decision.decree_number}) وإصدار مطالبة الدفعة الثالثة (30%) آلياً. "
+                        f"حظر مالي صارم: لا تُصدر الشهادة الرسمية قبل تأكيد براءة الذمة النهائية من الشؤون المالية."
+                    )
+                    return redirect('accreditation:caqa_phase6_console', pk=application.pk)
+
                 cert_code = f"YEM-CAQA-{decision.decree_number[-4:] if len(decision.decree_number)>=4 else '2026'}-{application.pk:04d}"
                 cert, cert_created = AccreditationCertificate.objects.get_or_create(
                     decision=decision,
@@ -812,9 +762,33 @@ def certificate_status_manage(request, pk):
 @login_required
 def meeting_detail(request, pk):
     """
-    Detailed view of a Council Board Meeting: agenda items, attendance, quorum status,
-    scheduled applications, discussions, public & secret ballots, minutes, and resolutions.
+    DEPRECATED LEGACY ROOM -> Redirects Board/Chairman directly to the unified Phase 3 Meeting Room
+    and non-voting archival viewers to the official printable minutes (403 while in preparation/session).
     """
+    meeting = get_object_or_404(CouncilMeeting, pk=pk)
+    user = request.user
+    if user.is_superuser or user.role in {
+        User.Roles.COUNCIL_CHAIRMAN,
+        User.Roles.COUNCIL_VICE_CHAIRMAN,
+        User.Roles.BOARD_MEMBER,
+    }:
+        return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+    if user.is_council or user.is_minister or user.is_prime_minister or user.role == User.Roles.ADMIN:
+        if meeting.status in {
+            CouncilMeeting.MeetingStatus.COMPLETED,
+            CouncilMeeting.MeetingStatus.ADJOURNED,
+            CouncilMeeting.MeetingStatus.MINUTES_RATIFIED,
+        }:
+            return redirect('decisions:meeting_minutes_print', meeting_pk=meeting.pk)
+        return HttpResponseForbidden(
+            "الجلسة قيد الإعداد أو الانعقاد؛ الوصول لقاعة الجلسة والتصويت محصور برئيس وأعضاء مجلس الإدارة فقط، "
+            "ويُتاح محضر الجلسة للطباعة والأرشفة فور انتهائها."
+        )
+    return HttpResponseForbidden("غير مصرح لك بالوصول إلى جلسات مجلس الإدارة.")
+
+
+def _legacy_meeting_detail_unused(request, pk):
     meeting = get_object_or_404(
         CouncilMeeting.objects.prefetch_related(
             'attendances__member',
@@ -987,18 +961,8 @@ def meeting_send_invitations(request, pk):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
-    can_dispatch = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_dispatch:
-        return HttpResponseForbidden("غير مصرح لك بتوجيه دعوات جلسات مجلس الإدارة.")
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: توجيه دعوات جلسات مجلس الإدارة مخصص حصراً لرئيس المجلس.")
 
     meeting = get_object_or_404(CouncilMeeting, pk=pk)
 
@@ -1183,19 +1147,8 @@ def meeting_status_transition(request, pk):
     Transitions a Council Meeting through its controlled lifecycle statuses,
     enforcing quorum checks before IN_SESSION and notifying members upon cancellation/suspension.
     """
-    can_manage = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_manage:
-        messages.error(request, "غير مصرح لك بتغيير حالة جلسة مجلس الإدارة.")
-        return redirect('decisions:meeting_detail', pk=pk)
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: تغيير حالة جلسة مجلس الإدارة مخصص حصراً لرئيس المجلس.")
 
     meeting = get_object_or_404(CouncilMeeting, pk=pk)
     if request.method == 'POST':
@@ -1255,19 +1208,8 @@ def meeting_update_schedule(request, pk):
     """
     Updates meeting schedule, times, location, link, or quorum configuration and notifies members.
     """
-    can_manage = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_manage:
-        messages.error(request, "غير مصرح لك بتعديل جدول وموعد الجلسة.")
-        return redirect('decisions:meeting_detail', pk=pk)
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: تعديل جدول وموعد الجلسة مخصص حصراً لرئيس المجلس.")
 
     meeting = get_object_or_404(CouncilMeeting, pk=pk)
     if request.method == 'POST':
@@ -1320,19 +1262,8 @@ def meeting_add_participant(request, pk):
     Adds a Voting Member, Invited Expert (Article 6 - non-voting), or Guest to the meeting,
     dispatches an invitation notification, and optionally grants access to specific agenda items.
     """
-    can_manage = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_manage:
-        messages.error(request, "غير مصرح لك بإضافة مشاركين أو خبراء للجلسة.")
-        return redirect('decisions:meeting_detail', pk=pk)
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: إضافة مشاركين أو خبراء للجلسة مخصص حصراً لرئيس المجلس.")
 
     meeting = get_object_or_404(CouncilMeeting, pk=pk)
     if request.method == 'POST':
@@ -1406,19 +1337,8 @@ def meeting_record_attendance(request, pk):
     Records or updates official attendance, arrival/departure times, online/in-person mode,
     and member withdrawal during a session, dynamically rechecking quorum per Article 6.
     """
-    can_manage = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_manage:
-        messages.error(request, "غير مصرح لك بتسجيل وتعديل محضر الحضور والغياب.")
-        return redirect('decisions:meeting_detail', pk=pk)
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: تسجيل وتعديل محضر الحضور والغياب مخصص حصراً لرئيس المجلس.")
 
     meeting = get_object_or_404(CouncilMeeting, pk=pk)
     if request.method == 'POST':
@@ -1538,19 +1458,8 @@ def agenda_item_create(request, meeting_pk):
     contextual links (application, policy, grievance, standards), conflict-of-interest declarations,
     and required Council actions.
     """
-    can_manage = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_manage:
-        messages.error(request, "غير مصرح لك بإدراج بنود في جدول أعمال المجلس.")
-        return redirect('decisions:meeting_detail', pk=meeting_pk)
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: إدراج بنود في جدول أعمال المجلس مخصص حصراً لرئيس المجلس.")
 
     meeting = get_object_or_404(CouncilMeeting, pk=meeting_pk)
     if request.method == 'POST':
@@ -1995,19 +1904,8 @@ def agenda_item_carry_over(request, item_pk):
     Carries over a postponed or incomplete agenda item from its current CouncilMeeting
     to a subsequent target CouncilMeeting, preserving its application/policy/grievance links.
     """
-    can_manage = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_manage:
-        messages.error(request, "غير مصرح لك بترحيل بنود جدول الأعمال بين جلسات المجلس.")
-        return redirect('decisions:agenda_item_detail', item_pk=item_pk)
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: ترحيل بنود جدول الأعمال بين الجلسات مخصص حصراً لرئيس المجلس.")
 
     item = get_object_or_404(CouncilAgendaItem.objects.select_related('meeting'), pk=item_pk)
     if request.method == 'POST':
@@ -2066,18 +1964,8 @@ def agenda_item_ballot_open(request, item_pk):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
-    can_open = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_open:
-        return HttpResponseForbidden("غير مصرح لك بفتح جلسات التصويت لمجلس الإدارة.")
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: فتح جلسات التصويت لمجلس الإدارة مخصص حصراً لرئيس المجلس.")
 
     item = get_object_or_404(CouncilAgendaItem.objects.select_related('meeting', 'application'), pk=item_pk)
     meeting = item.meeting
@@ -2192,18 +2080,8 @@ def ballot_open(request, meeting_pk, app_pk):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
-    can_open = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_open:
-        return HttpResponseForbidden("غير مصرح لك بفتح جلسات الاقتراع السري لمجلس الإدارة.")
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: فتح جلسات الاقتراع السري مخصص حصراً لرئيس المجلس.")
 
     meeting = get_object_or_404(CouncilMeeting, pk=meeting_pk)
     application = get_object_or_404(AccreditationApplication, pk=app_pk)
@@ -2433,18 +2311,8 @@ def ballot_close_and_tally(request, pk):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
-    can_close = (
-        request.user.is_superuser or
-        request.user.role in [
-            User.Roles.COUNCIL_CHAIRMAN,
-            User.Roles.COUNCIL_VICE_CHAIRMAN,
-            User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.COUNCIL_SECRETARY,
-            User.Roles.ADMIN
-        ]
-    )
-    if not can_close:
-        return HttpResponseForbidden("غير مصرح لك بإغلاق الاقتراع وفرز الأصوات.")
+    if not _is_chairman_session_controller(request.user):
+        return HttpResponseForbidden("غير مصرح لك: إغلاق الاقتراع وفرز الأصوات مخصص حصراً لرئيس المجلس.")
 
     ballot = get_object_or_404(CouncilBallot.objects.select_related('meeting'), pk=pk)
     chairperson_tie_break = request.POST.get('chairperson_tie_break', '').strip() or None
@@ -2743,18 +2611,35 @@ def meeting_minutes_print(request, meeting_pk):
         messages.error(request, "غير مصرح لك باستعراض محضر الجلسة.")
         return redirect('core_dashboard')
 
+    from .session_pipeline_service import build_panel_proposal_vote_analytics
+
     minutes = getattr(meeting, 'official_minutes', None)
     chairman_user = getattr(minutes, 'approved_by', None) or User.objects.filter(role=User.Roles.COUNCIL_CHAIRMAN, is_active=True).first()
     sec_general_user = User.objects.filter(role=User.Roles.COUNCIL_SECRETARY_GENERAL, is_active=True).first()
+    agenda_items_qs = list(
+        meeting.agenda_items.select_related('panel_proposal__application__institution').prefetch_related(
+            'discussions', 'ballots', 'resolutions',
+            'panel_proposal__proposed_members__user',
+            'panel_proposal__proposed_members__board_votes__voter',
+        ).all()
+    )
+    panel_reports = [
+        {
+            'item': ag,
+            'panel_analytics': build_panel_proposal_vote_analytics(ag.panel_proposal, meeting=meeting),
+        }
+        for ag in agenda_items_qs if ag.panel_proposal_id
+    ]
     return render(request, 'decisions/meeting_minutes_print.html', {
         'meeting': meeting,
         'minutes': minutes,
         'chairman_user': chairman_user,
         'sec_general_user': sec_general_user,
         'attendances': meeting.attendances.select_related('member').all(),
-        'agenda_items': meeting.agenda_items.prefetch_related('discussions', 'ballots', 'resolutions').all(),
+        'agenda_items': agenda_items_qs,
         'ballots': meeting.ballots.all(),
         'resolutions': meeting.resolutions.all(),
+        'panel_reports': panel_reports,
     })
 
 
@@ -2913,12 +2798,21 @@ def resolution_update_status(request, pk):
 @login_required
 def council_governance_dashboard(request):
     """
-    Unified Role-Tailored Governance Workspace supporting:
-    1. Council Chairperson Dashboard
-    2. Secretary General Dashboard
-    3. Council Member Dashboard
-    4. Meeting Secretary Dashboard
+    DEPRECATED LEGACY WORKSPACE -> Redirects Chairman & Board Members cleanly to their
+    unified Sessions Pipeline Hubs (zero conflicting legacy UI!).
     """
+    user = request.user
+    if user.is_superuser or user.role == User.Roles.COUNCIL_CHAIRMAN:
+        return redirect('/decisions/chairman-hub/?section=1&sub=1')
+    if user.role in {User.Roles.BOARD_MEMBER, User.Roles.COUNCIL_VICE_CHAIRMAN}:
+        return redirect('/decisions/board-member-hub/?section=1&sub=1')
+    if user.is_council or user.is_staff or user.is_minister or user.is_prime_minister:
+        return redirect('decisions:meetings_list')
+    messages.error(request, "غير مصرح لك بالوصول إلى لوحة حوكمة جلسات وقرارات المجلس.")
+    return redirect('core_dashboard')
+
+
+def _legacy_council_governance_dashboard_unused(request):
     if not (request.user.is_board or request.user.is_council or request.user.is_staff or request.user.is_minister or request.user.is_prime_minister):
         messages.error(request, "غير مصرح لك بالوصول إلى لوحة حوكمة جلسات وقرارات المجلس.")
         return redirect('core_dashboard')

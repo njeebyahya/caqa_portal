@@ -303,6 +303,116 @@
                     </div>
                     {% endif %}
                     {% endwith %}
+                {% elif row.panel_proposal and row.panel_analytics %}
+                    {% with prop=row.panel_proposal pa=row.panel_analytics %}
+                    <!-- External Review Panel Per-Member Voting Summary Banner -->
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 rounded mb-3 border"
+                         style="background: {% if pa.headline_ok %}#f0fdf4; border-color: #86efac !important;{% else %}#fff7ed; border-color: #fdba74 !important;{% endif %}">
+                        <div>
+                            <div class="small text-muted fw-bold">
+                                نتيجة التصويت الفردي على مقترح فريق التقييم الخارجي ({{ prop.proposal_number }}) — {{ prop.application.institution.name }}:
+                            </div>
+                            <div class="fs-5 fw-bold {% if pa.headline_ok %}text-success{% else %}text-danger{% endif %}">
+                                {{ pa.headline_result_ar }}
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge bg-dark py-2 px-3">حالة المقترح: {{ prop.get_status_display }}</span>
+                            <span class="badge bg-primary py-2 px-3">
+                                المشاركون بالتصويت: {{ pa.unique_voters_count }} من {{ pa.eligible_voters_count }} ({{ pa.turnout_pct_str }}%)
+                            </span>
+                            <span class="badge bg-success py-2 px-3">
+                                موافقة بالأغلبية: {{ pa.approved_projected_count }} / {{ pa.total_members }} مرشح
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Detailed Per-Member External Panel Votes Table -->
+                    <div class="table-responsive mb-3">
+                        <table class="table table-bordered table-sm align-middle text-center mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-start">المرشح</th>
+                                    <th style="width: 110px;">الصفة المقترحة</th>
+                                    <th style="width: 120px;">موافق</th>
+                                    <th style="width: 120px;">معترض</th>
+                                    <th style="width: 24%;">نسبة الموافقة</th>
+                                    <th style="width: 160px;">نتيجة الفرز</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for pm in pa.members %}
+                                <tr class="{% if pm.verdict_code == 'APPROVED' %}table-success{% elif pm.verdict_code == 'REJECTED' %}table-danger{% endif %}">
+                                    <td class="text-start">
+                                        <strong>{{ pm.name }}</strong>
+                                        {% if pm.specialization_note %}
+                                        <div class="small text-muted">{{ pm.specialization_note }}</div>
+                                        {% endif %}
+                                        {% if pm.objection_reasons %}
+                                        <div class="small text-danger mt-1">
+                                            <strong>مبررات الاعتراض:</strong> {{ pm.objection_reasons|join:"؛ " }}
+                                        </div>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="badge {% if pm.member.is_chair %}bg-dark{% else %}bg-secondary{% endif %}">{{ pm.role_label }}</span>
+                                    </td>
+                                    <td class="fw-bold text-success font-monospace">{{ pm.approves }} ({{ pm.approve_pct_str }}%)</td>
+                                    <td class="fw-bold text-danger font-monospace">{{ pm.objects }} ({{ pm.object_pct_str }}%)</td>
+                                    <td>
+                                        <div class="progress" style="height: 12px;">
+                                            <div class="progress-bar bg-success" role="progressbar" style="width: {{ pm.approve_pct_str }}%;"></div>
+                                            {% if pm.object_pct > 0 %}
+                                            <div class="progress-bar bg-danger" role="progressbar" style="width: {{ pm.object_pct_str }}%;"></div>
+                                            {% endif %}
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="badge {% if pm.verdict_code == 'APPROVED' %}bg-success{% elif pm.verdict_code == 'REJECTED' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                                            {{ pm.verdict_label }}
+                                        </span>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                            <tfoot class="table-light fw-bold small">
+                                <tr>
+                                    <td colspan="2" class="text-start">الإجمالي ({{ pa.total_members }} مرشحين)</td>
+                                    <td colspan="2">موافق عليهم بالأغلبية: {{ pa.approved_projected_count }} | معترض عليهم: {{ pa.rejected_projected_count }}</td>
+                                    <td colspan="2">لم يُصوّت عليهم بعد: {{ pa.unvoted_members_count }}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+
+                    {% if prop.decision_summary %}
+                    <div class="alert alert-success small mb-3" style="white-space: pre-line;">
+                        <strong><i class="fa-solid fa-stamp me-1"></i> قرار مجلس الإدارة المعتمد للمقترح ({{ prop.proposal_number }}):</strong>
+{{ prop.decision_summary }}
+                    </div>
+                    {% endif %}
+
+                    {% if can_issue_decisions and pa.can_finalize_now %}
+                    <div class="p-3 rounded border border-primary bg-light d-print-none d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <div class="fw-bold text-primary"><i class="fa-solid fa-flag-checkered me-1"></i> اعتماد نتيجة التصويت على فريق التقييم الخارجي وإرسالها لمدير عام الاعتماد:</div>
+                            <div class="small text-muted">سيؤدي الاعتماد إلى تثبيت قرار المجلس على المرشحين ومزامنة الفريق والانتقال لإخطار الجامعة وخطابات التكليف (COI).</div>
+                        </div>
+                        <div class="d-flex gap-2 flex-wrap">
+                            <form method="POST" action="{% url 'accreditation:phase3_chairman_finalize_voting' prop.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="from_report" value="1">
+                                <button type="submit" class="btn btn-success btn-sm fw-bold px-4 shadow-sm">
+                                    <i class="fa-solid fa-stamp me-1"></i> اعتماد النتيجة النهائية للفريق وإرسالها لمدير عام الاعتماد
+                                </button>
+                            </form>
+                            <a href="{% url 'accreditation:caqa_phase3_console' prop.application.pk %}" class="btn btn-outline-dark btn-sm fw-bold">
+                                <i class="fa-solid fa-users-gear me-1"></i> فتح شاشة المرحلة 3
+                            </a>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% endwith %}
                 {% else %}
                 <div class="text-muted small">لم يُفتح أو يُفرز اقتراع لهذا البند بعد.</div>
                 {% endif %}

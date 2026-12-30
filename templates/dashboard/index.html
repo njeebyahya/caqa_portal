@@ -59,7 +59,7 @@
                         <i class="fa-solid fa-sliders text-warning me-2"></i> غرفة المتابعة الفنية المركزية للأمانة العامة
                     {% elif user_role == 'DG_ACCREDITATION' %}
                         <i class="fa-solid fa-certificate text-warning me-2"></i> مساحة الإدارة العامة للاعتماد والتراخيص
-                    {% elif user_role == 'DG_EVALUATION' %}
+                    {% elif user_role == 'DG_ACCREDITATION' %}
                         <i class="fa-solid fa-user-check text-warning me-2"></i> مساحة الإدارة العامة للتقييم والمراجعة الخارجية
                     {% elif user_role == 'DG_FINANCE_ADMIN' %}
                         <i class="fa-solid fa-file-invoice-dollar text-warning me-2"></i> مساحة الإدارة العامة للشؤون المالية والإدارية
@@ -149,7 +149,7 @@
                         <div class="fs-3 fw-bold text-white">{{ directorate_data.accepted_desk_reviews }}</div>
                     </div>
                 </div>
-            {% elif user_role == 'DG_EVALUATION' %}
+            {% elif user_role == 'DG_ACCREDITATION' %}
                 <div class="col-md-4">
                     <div class="p-3 bg-white bg-opacity-10 rounded">
                         <div class="text-white-50 small">ملفات بانتظار تشكيل فرق المراجعين</div>

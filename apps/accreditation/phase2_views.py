@@ -71,9 +71,10 @@ def get_council_secretary_users():
 
 
 def get_dg_evaluation_users():
+    """تم دمج مهام التقييم والمراجعة الخارجية ضمن مدير عام الاعتماد والترخيص (DG_ACCREDITATION)."""
     return _dedupe_users(
         User.objects.filter(
-            role=User.Roles.DG_EVALUATION,
+            role=User.Roles.DG_ACCREDITATION,
             is_active=True,
             approval_status=User.ApprovalStatus.APPROVED,
         )
@@ -85,7 +86,8 @@ def is_authorized_council_secretary(user):
 
 
 def is_authorized_dg_evaluation(user):
-    return bool(user and user.is_authenticated and (user.role == User.Roles.DG_EVALUATION or user.is_superuser))
+    """تم دمج صلاحيات التقييم والمراجعة الخارجية ضمن مدير عام الاعتماد والترخيص (DG_ACCREDITATION)."""
+    return bool(user and user.is_authenticated and (user.role == User.Roles.DG_ACCREDITATION or user.is_superuser))
 
 
 def is_assigned_chairperson(user, application):
@@ -173,6 +175,9 @@ def dg_accreditation_refer_to_evaluation(request, pk):
         return HttpResponseForbidden(
             "غير مصرح لك: إرسال تقرير الطلب والتقييم الذاتي والشواهد إلى مدير عام التقييم والمراجعة الخارجية مخصص حصراً لمدير عام الاعتماد والتراخيص."
         )
+
+    messages.info(request, "تم دمج مهام التقييم الخارجي داخل الإدارة العامة للاعتماد والترخيص ضمن المرحلة الثالثة الموحّدة (فحص الجاهزية وتشكيل الفريق).")
+    return redirect('accreditation:caqa_phase3_console', pk=pk)
 
     allowed_statuses = [
         ApplicationStatus.SELF_EVALUATION_SUBMITTED,
@@ -274,6 +279,14 @@ def dg_evaluation_dispatch_visit_plan(request, pk):
         return HttpResponseForbidden(
             "غير مصرح لك: إنشاء وتحديد خطة الزيارة وإرسال التقييم الذاتي والشواهد لفريق التقييم الخارجي مخصص حصراً لمدير عام التقييم والمراجعة الخارجية."
         )
+
+    from .views import _is_rebuilt_6phase_application
+    if _is_rebuilt_6phase_application(application):
+        messages.info(
+            request,
+            "يتم إعداد وإرسال خطة الزيارة الميدانية بعد استيفاء الدفعة الثانية (40%) عبر الشاشة الموحّدة للمرحلة (ج)."
+        )
+        return redirect('accreditation:caqa_phase4_5_console', pk=pk)
 
     team = getattr(application, 'review_team', None)
     if not team:

@@ -81,6 +81,45 @@
         </div>
     </div>
 
+    <!-- Phase 2 & 3 (2023 Guide): Live Summary Card for Intro Tables, Weighted Scoring, Veto & Capacity -->
+    <div class="card border-0 shadow-sm mb-4 border-start border-5 {% if eval_2023_summary.critical_faculty_veto_triggered %}border-danger{% elif eval_2023_summary.passed_80_threshold %}border-success{% else %}border-primary{% endif %}">
+        <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <span class="badge bg-primary"><i class="fa-solid fa-graduation-cap me-1"></i> دليل استحداث البرامج 2023م</span>
+                        <h6 class="fw-bold mb-0 text-dark">مركز التقييم الموزون (8 معايير / 100%) والجداول التمهيدية والأدلة الـ 190</h6>
+                        <span class="badge bg-{{ eval_2023_summary.verdict_badge }}">{{ eval_2023_summary.verdict_label }}</span>
+                    </div>
+                    <div class="small text-muted d-flex flex-wrap gap-3 mt-1">
+                        <span>النتيجة الموزونة: <strong class="{% if eval_2023_summary.passed_80_threshold %}text-success{% else %}text-primary{% endif %} font-monospace">{{ eval_2023_summary.weighted_total_score }}%</strong> (عتبة التوصية ≥ 80%)</span>
+                        <span>مؤشرات مقيّمة: <strong>{{ eval_2023_summary.scored_indicators_count }}/{{ eval_2023_summary.total_indicators_count }}</strong></span>
+                        <span>الأدلة المتوفرة/المطابقة: <strong>{{ eval_2023_summary.evidences_available }}</strong> متوفر / <strong class="text-success">{{ eval_2023_summary.evidences_matched }} ✓</strong> من {{ eval_2023_summary.evidences_total }}</span>
+                        <span>اكتمال الجداول الـ 4: <strong class="text-primary">{{ intro_tables_ctx.completion_percent }}%</strong></span>
+                        <span>السعة الاسترشادية: <strong class="text-dark">{{ eval_2023_summary.capacity.recommended_cap }} مقعداً</strong> (ابتدائية: {{ eval_2023_summary.capacity.initial_cohort_cap }})</span>
+                    </div>
+                    {% if eval_2023_summary.critical_faculty_veto_triggered %}
+                    <div class="alert alert-danger py-2 px-3 small mt-2 mb-0">
+                        <i class="fa-solid fa-ban me-1"></i> <strong>فيتو حرج مانع للافتتاح نهائياً (المعيار 4 — أعضاء هيئة التدريس):</strong>
+                        {{ eval_2023_summary.all_veto_reasons.0 }}
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="{% url 'institutions:opening_tables_2023' req.pk %}" class="btn btn-outline-primary btn-sm fw-bold px-3">
+                        <i class="fa-solid fa-table-list me-1"></i> الجداول التمهيدية والإحصائية (4 جداول)
+                    </a>
+                    <a href="{% url 'institutions:opening_evaluation_2023' req.pk %}" class="btn btn-success btn-sm fw-bold px-3">
+                        <i class="fa-solid fa-calculator me-1"></i> استمارة التقييم المزدوجة والأدلة (8 معايير)
+                    </a>
+                    <a href="{% url 'institutions:opening_report_2023' req.pk %}" target="_blank" class="btn btn-dark btn-sm fw-bold px-3">
+                        <i class="fa-solid fa-print me-1"></i> التقرير الرسمي A4 (دليل 2023م)
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Ministerial Final License Banner (if Licensed) -->
     {% if req.stage == 'STAGE_6_LICENSED' %}
     <div class="alert {% if req.license_status == 'REVOKED' %}alert-danger{% elif req.license_status == 'ADMISSIONS_SUSPENDED' %}alert-warning{% else %}alert-success{% endif %} shadow-sm mb-4">
@@ -143,7 +182,7 @@
                 <div class="col-md-4">
                     <div class="p-2 rounded border bg-light h-100">
                         <div class="fw-bold text-primary">1. إعداد ملف الطلب والمؤشرات</div>
-                        <div class="text-muted">المعدّ: {{ req.submitted_by.get_full_name|default:req.submitted_by.username|default:"—" }}</div>
+                        <div class="text-muted">المعدّ: {% if req.submitted_by %}{{ req.submitted_by.get_full_name|default:req.submitted_by.username }}{% else %}—{% endif %}</div>
                     </div>
                 </div>
                 <div class="col-md-4">
@@ -423,7 +462,7 @@
         </div>
         <div class="card-body">
             <p class="small text-muted mb-3">
-                بعد إكمال تجهيز المباني والمعامل والكادر الأكاديمي وتحديث مؤشرات الجاهزية والشواهد أدناه، ارفع ملف استكمال التجهيزات لإحالته إلى سكرتارية مجلس الاعتماد الأكاديمي لإجراء التقييم الفني والميداني وإصدار الترخيص النهائي.
+                بعد إكمال تجهيز المباني والمعامل والكادر الأكاديمي وتحديث مؤشرات الجاهزية والشواهد أدناه، ارفع ملف استكمال التجهيزات لإحالته إلى مجلس الاعتماد الأكاديمي (الشؤون المالية ومدير عام الاعتماد والترخيص) لإجراء التقييم الفني والميداني وإصدار الترخيص النهائي.
             </p>
             <form method="post" action="{% url 'institutions:opening_submit_preparation' req.pk %}" enctype="multipart/form-data" class="row g-2">
                 {% csrf_token %}
@@ -441,7 +480,7 @@
                 </div>
                 <div class="col-12 mt-2">
                     <button type="submit" class="btn btn-success fw-bold px-4">
-                        <i class="fa-solid fa-paper-plane me-1"></i> إعلان استكمال التجهيزات وإرسال الملف إلى سكرتارية مجلس الاعتماد (المرحلة 3)
+                        <i class="fa-solid fa-paper-plane me-1"></i> إعلان استكمال التجهيزات وإرسال الملف إلى مجلس الاعتماد (المرحلة 3)
                     </button>
                 </div>
             </form>
@@ -539,7 +578,7 @@
         </div>
         <div class="card-body">
             <div class="alert alert-success py-2 small mb-3 d-flex flex-wrap justify-content-between align-items-center">
-                <span><i class="fa-solid fa-circle-check me-1"></i> <strong>الإبراء المالي معتمد</strong> بواسطة: {{ req.fee_verified_by.get_full_name|default:req.fee_verified_by.username|default:"الشؤون المالية" }}</span>
+                <span><i class="fa-solid fa-circle-check me-1"></i> <strong>الإبراء المالي معتمد</strong> بواسطة: {% if req.fee_verified_by %}{{ req.fee_verified_by.get_full_name|default:req.fee_verified_by.username }}{% else %}الشؤون المالية{% endif %}</span>
                 {% if req.fee_receipt_file %}
                 <a href="{% url 'institutions:opening_core_doc' req.pk 'fee_receipt_file' %}" target="_blank" class="btn btn-sm btn-outline-success py-0">عرض سند السداد</a>
                 {% endif %}
@@ -589,7 +628,7 @@
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
                     <button type="submit" name="desk_action" value="PASS_TO_SITE_VISIT" class="btn btn-success fw-bold">
-                        <i class="fa-solid fa-check-double me-1"></i> استيفاء الفحص المكتبي والإحالة لمدير عام التقييم لتشكيل اللجنة الميدانية (المرحلة 4)
+                        <i class="fa-solid fa-check-double me-1"></i> استيفاء الفحص المكتبي والانتقال لتشكيل اللجنة الفنية (المرحلة 4أ)
                     </button>
                     <button type="submit" name="desk_action" value="DEFICIENCY" class="btn btn-outline-warning text-dark fw-bold">
                         <i class="fa-solid fa-rotate-left me-1"></i> وجود نقص — إرسال إشعار استكمال نواقص للجامعة
@@ -600,54 +639,236 @@
     </div>
     {% endif %}
 
-    <!-- STAGE 4: TECHNICAL COMMITTEE ASSIGNMENT (DG EVALUATION) + COI + FIELD CAPACITY + INDICATOR VERIFICATION -->
-    {% if req.stage == 'STAGE_4_SITE_VISIT' %}
+    <!-- STAGE 4 (A): COMMITTEE FORMATION & CHAIR DESIGNATION — STRICTLY DG_ACCREDITATION -->
+    {% if req.stage == 'STAGE_4_COMMITTEE_ASSIGNMENT' %}
     <div class="card border-dark shadow-sm mb-4">
         <div class="card-header bg-dark text-white fw-bold">
-            <i class="fa-solid fa-people-group me-2 text-warning"></i> المرحلة (4): تشكيل اللجنة الفنية (إدارة التقييم) وإقرار النزاهة وحساب السعة الميدانية
+            <i class="fa-solid fa-people-group me-2 text-warning"></i> المرحلة (4أ): تشكيل اللجنة الفنية الميدانية وتعيين رئيسها (مدير عام الاعتماد والترخيص)
         </div>
         <div class="card-body">
-            {% if is_committee_assigner and not req.visit_date %}
-            <form method="post" action="{% url 'institutions:opening_assign_committee' req.pk %}" class="row g-2">
+            {% if req.committee_coi_decline_notes %}
+            <div class="alert alert-warning small mb-3">
+                <strong><i class="fa-solid fa-triangle-exclamation me-1"></i> اعتذارات سابقة لتضارب المصالح (COI):</strong>
+                <ul class="mb-0 mt-1">
+                    {% for uid, rec in req.committee_coi_decline_notes.items %}
+                    <li><strong>{{ rec.name }}:</strong> {{ rec.reason }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+            {% if is_committee_assigner %}
+            <p class="small text-muted mb-3">
+                يُشكّل مدير عام الاعتماد والترخيص اللجنة الفنية المستقلة ويعيّن رئيسها أولاً (تم استبعاد منتسبي نفس الجامعة تلقائياً). لن تُنشأ خطة الزيارة إلا بعد توقيع جميع الأعضاء على <strong>إقرار النزاهة (COI)</strong>.
+            </p>
+            <form method="post" action="{% url 'institutions:opening_assign_committee' req.pk %}" class="row g-3">
                 {% csrf_token %}
-                <div class="col-md-4">
-                    <label class="form-label small fw-bold">موعد الزيارة الميدانية</label>
-                    <input type="date" name="visit_date" class="form-control" required>
-                </div>
-                <div class="col-md-8">
-                    <label class="form-label small fw-bold">تشكيل اللجنة الفنية من الخبراء المستقلين (يُستبعد منتمو نفس الجامعة تلقائياً)</label>
-                    <select name="expert_ids" multiple class="form-select" size="4" required>
+                <div class="col-md-7">
+                    <label class="form-label small fw-bold">اختيار أعضاء اللجنة الفنية المستقلين (اضغط Ctrl لاختيار عدة أعضاء) <span class="text-danger">*</span></label>
+                    <select name="expert_ids" multiple class="form-select" size="5" required>
                         {% for exp in available_experts %}
-                        <option value="{{ exp.pk }}">{{ exp.get_full_name|default:exp.username }} ({{ exp.specialization|default:exp.get_role_display }})</option>
+                        <option value="{{ exp.pk }}" {% if exp in req.technical_committee.all %}selected{% endif %}>{{ exp.get_full_name|default:exp.username }} ({{ exp.specialization|default:exp.get_role_display }})</option>
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-12">
-                    <label class="form-label small fw-bold">جدول الزيارة وتكليف اللجنة الفنية</label>
-                    <textarea name="visit_schedule_notes" rows="2" class="form-control"></textarea>
+                <div class="col-md-5">
+                    <label class="form-label small fw-bold">تعيين رئيس اللجنة الفنية الميدانية <span class="text-danger">*</span></label>
+                    <select name="chair_id" class="form-select" required>
+                        <option value="">— اختر رئيس اللجنة من بين الأعضاء —</option>
+                        {% for exp in available_experts %}
+                        <option value="{{ exp.pk }}" {% if req.committee_chair_id == exp.pk %}selected{% endif %}>{{ exp.get_full_name|default:exp.username }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="form-text small">رئيس اللجنة هو المخوّل حصراً برفع التقرير الميداني النهائي بعد اكتمال التقييم.</div>
                 </div>
                 <div class="col-12">
-                    <button type="submit" class="btn btn-primary fw-bold">إصدار تكليف اللجنة الفنية وإشعار الخبراء والجامعة</button>
+                    <button type="submit" class="btn btn-primary fw-bold px-4">
+                        <i class="fa-solid fa-user-check me-1"></i> اعتماد تشكيل اللجنة وإرسال طلبات توقيع إقرار النزاهة (المرحلة 4ب)
+                    </button>
                 </div>
             </form>
-            {% elif req.visit_date %}
+            {% else %}
+            <div class="small text-muted">بانتظار قيام <strong>مدير عام الاعتماد والترخيص</strong> بتشكيل اللجنة الفنية المستقلة وتعيين رئيسها.</div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- STAGE 4 (B): MANDATORY CONFLICT-OF-INTEREST (COI) GATE -->
+    {% if req.stage == 'STAGE_4_COI_PENDING' %}
+    <div class="card border-warning shadow-sm mb-4">
+        <div class="card-header bg-warning text-dark fw-bold">
+            <i class="fa-solid fa-scale-balanced me-2"></i> المرحلة (4ب): بوابة توقيع إقرار النزاهة وعدم تضارب المصالح (COI)
+        </div>
+        <div class="card-body">
             <div class="alert alert-info small mb-3">
-                <strong>موعد الزيارة الميدانية:</strong> {{ req.visit_date }} | <strong>الجدول:</strong> {{ req.visit_schedule_notes }}
+                <i class="fa-solid fa-lock me-1"></i>
+                <strong>بوابة النزاهة الإلزامية:</strong> لا يمكن لمدير عام الاعتماد والترخيص إنشاء خطة الزيارة، ولا تُفتح شاشات التقييم الميداني لأي عضو، إلا بعد توقيع جميع أعضاء اللجنة الفنية على إقرار النزاهة.
             </div>
-            {% if is_committee_member %}
+            <div class="mb-3">
+                <h6 class="fw-bold small text-dark mb-2">حالة توقيعات أعضاء اللجنة الفنية المكلّفة:</h6>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for item in committee_members_status %}
+                    <span class="badge {% if item.signed_coi %}bg-success{% else %}bg-secondary{% endif %} px-3 py-2">
+                        {% if item.is_chair %}<i class="fa-solid fa-crown text-warning me-1"></i> (رئيس اللجنة){% endif %}
+                        {{ item.member.get_full_name|default:item.member.username }} —
+                        {% if item.signed_coi %}وقّع النزاهة ✓{% else %}بانتظار التوقيع{% endif %}
+                    </span>
+                    {% endfor %}
+                </div>
+            </div>
+
+            {% if is_committee_member and not user_signed_coi %}
+            <form method="post" action="{% url 'institutions:opening_committee_coi' req.pk %}" class="border rounded p-3 bg-light mb-3">
+                {% csrf_token %}
+                <div class="form-check fw-bold mb-3">
+                    <input type="checkbox" name="coi_declared" value="1" id="openingCoiGateChk" class="form-check-input">
+                    <label class="form-check-label small" for="openingCoiGateChk">
+                        أقرّ أمام مجلس الاعتماد الأكاديمي بعدم وجود أي علاقة وظيفية أو استشارية أو قرابة أو مصلحة شخصية تربطني بالمؤسسة محل التقييم ({{ req.institution.name }})، وألتزم بالموضوعية والسرية التامة.
+                    </label>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small text-muted">سبب الاعتذار (يُعبّأ فقط في حال وجود تضارب مصالح والاعتذار عن اللجنة)</label>
+                    <input type="text" name="decline_reason" class="form-control form-control-sm" placeholder="مثال: سبق لي العمل كمتعاون أو مستشار لدى نفس الكلية...">
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                    <button type="submit" name="coi_action" value="SIGN_COI" class="btn btn-success fw-bold px-4">
+                        <i class="fa-solid fa-file-signature me-1"></i> توقيع إقرار النزاهة وقبول التكليف
+                    </button>
+                    <button type="submit" name="coi_action" value="DECLINE_COI" class="btn btn-outline-danger fw-bold">
+                        <i class="fa-solid fa-user-xmark me-1"></i> الإفصاح عن تضارب مصالح والاعتذار
+                    </button>
+                </div>
+            </form>
+            {% elif is_committee_member and user_signed_coi %}
+            <div class="alert alert-success small mb-3">
+                <i class="fa-solid fa-circle-check me-1"></i> لقد وقّعت إقرار النزاهة بنجاح! بانتظار استكمال توقيع بقية أعضاء اللجنة لفتح خطة الزيارة الميدانية.
+            </div>
+            {% endif %}
+
+            {% if is_committee_assigner %}
+            <details class="border rounded p-2 bg-white small">
+                <summary class="fw-bold text-primary" style="cursor:pointer;"><i class="fa-solid fa-user-pen me-1"></i> تعديل تشكيل اللجنة أو استبدال عضو (مدير عام الاعتماد والترخيص)</summary>
+                <form method="post" action="{% url 'institutions:opening_assign_committee' req.pk %}" class="row g-2 mt-2">
+                    {% csrf_token %}
+                    <div class="col-md-7">
+                        <select name="expert_ids" multiple class="form-select form-select-sm" size="4" required>
+                            {% for exp in available_experts %}
+                            <option value="{{ exp.pk }}" {% if exp in req.technical_committee.all %}selected{% endif %}>{{ exp.get_full_name|default:exp.username }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <select name="chair_id" class="form-select form-select-sm mb-2" required>
+                            {% for exp in available_experts %}
+                            <option value="{{ exp.pk }}" {% if req.committee_chair_id == exp.pk %}selected{% endif %}>{{ exp.get_full_name|default:exp.username }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-primary w-100 fw-bold">تحديث التشكيل</button>
+                    </div>
+                </form>
+            </details>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- STAGE 4 (C): OFFICIAL SITE VISIT PLAN CREATION — STRICTLY DG_ACCREDITATION (AFTER COI) -->
+    {% if req.stage == 'STAGE_4_VISIT_PLAN' %}
+    <div class="card border-primary shadow-sm mb-4">
+        <div class="card-header bg-primary text-white fw-bold">
+            <i class="fa-solid fa-calendar-check me-2"></i> المرحلة (4ج): إنشاء واعتماد خطة الزيارة الميدانية (مدير عام الاعتماد والترخيص)
+        </div>
+        <div class="card-body">
+            <div class="alert alert-success small mb-3">
+                <i class="fa-solid fa-shield-check me-1"></i>
+                <strong>اكتملت جميع إقرارات النزاهة (COI) بنجاح!</strong>
+                رئيس اللجنة: <strong>{% if req.committee_chair %}{{ req.committee_chair.get_full_name|default:req.committee_chair.username }}{% else %}—{% endif %}</strong>
+                (إجمالي الأعضاء الموقّعين: {{ committee_members_status|length }}).
+            </div>
+            {% if is_committee_assigner %}
+            <form method="post" action="{% url 'institutions:opening_create_visit_plan' req.pk %}" enctype="multipart/form-data" class="row g-3">
+                {% csrf_token %}
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold">تاريخ بداية الزيارة الميدانية <span class="text-danger">*</span></label>
+                    <input type="date" name="visit_date" value="{{ today_date|date:'Y-m-d' }}" class="form-control" required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold">تاريخ نهاية الزيارة الميدانية</label>
+                    <input type="date" name="visit_end_date" value="{{ today_date|date:'Y-m-d' }}" class="form-control">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold">مرفق خطة الزيارة الرسمية (PDF اختياري)</label>
+                    <input type="file" name="visit_plan_file" class="form-control" accept=".pdf,.doc,.docx,.png,.jpg">
+                </div>
+                <div class="col-12">
+                    <label class="form-label small fw-bold">البرنامج والجدول الزمني للزيارة الميدانية <span class="text-danger">*</span></label>
+                    <textarea name="visit_schedule_notes" rows="2" class="form-control" required placeholder="اليوم الأول: الجلسة الافتتاحية وفحص الوثائق والمناهج... اليوم الثاني: معاينة القاعات والمعامل ومقابلة الكادر..."></textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">المرافق والقاعات والمعامل المستهدفة بالفحص</label>
+                    <textarea name="visit_plan_facilities_targets" rows="2" class="form-control" placeholder="القاعات الدراسية، المعامل التخصصية، المكتبة، مكاتب أعضاء هيئة التدريس..."></textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">المقابلات المستهدفة خلال الزيارة</label>
+                    <textarea name="visit_plan_interviews_targets" rows="2" class="form-control" placeholder="رئيس الجامعة، عميد الكلية، رئيس القسم، أعضاء هيئة التدريس المتفرغين..."></textarea>
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-success fw-bold px-4">
+                        <i class="fa-solid fa-paper-plane me-1"></i> اعتماد خطة الزيارة الميدانية وإرسالها للجنة والجامعة (فتح التنفيذ الميداني — 4د)
+                    </button>
+                </div>
+            </form>
+            {% else %}
+            <div class="small text-muted">بانتظار قيام <strong>مدير عام الاعتماد والترخيص</strong> بإعداد واعتماد خطة الزيارة الميدانية لفتح مرحلة التنفيذ والتقييم.</div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- STAGE 4 (D): SITE VISIT EXECUTION & CHAIR FINAL FIELD REPORT -->
+    {% if req.stage == 'STAGE_4_SITE_VISIT' %}
+    <div class="card border-dark shadow-sm mb-4">
+        <div class="card-header bg-dark text-white fw-bold">
+            <i class="fa-solid fa-clipboard-check me-2 text-warning"></i> المرحلة (4د): تنفيذ الزيارة الميدانية وتقييم المؤشرات ورفع التقرير النهائي
+        </div>
+        <div class="card-body">
+            <div class="alert alert-info small mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <strong>فترة الزيارة المعتمدة:</strong> {{ req.visit_date }}{% if req.visit_end_date %} إلى {{ req.visit_end_date }}{% endif %}
+                        | <strong>رئيس اللجنة:</strong> {% if req.committee_chair %}{{ req.committee_chair.get_full_name|default:req.committee_chair.username }}{% else %}—{% endif %}
+                    </div>
+                    {% if req.visit_plan_file %}
+                    <a href="{% url 'institutions:opening_core_doc' req.pk 'visit_plan_file' %}" target="_blank" class="btn btn-sm btn-outline-primary py-0">
+                        <i class="fa-solid fa-file-pdf me-1"></i> عرض خطة الزيارة المعتمدة
+                    </a>
+                    {% endif %}
+                </div>
+                <div class="mt-1"><strong>البرنامج الزمني:</strong> {{ req.visit_schedule_notes }}</div>
+                {% if req.visit_plan_facilities_targets %}<div class="mt-1"><strong>المرافق المستهدفة:</strong> {{ req.visit_plan_facilities_targets }}</div>{% endif %}
+                {% if req.visit_plan_interviews_targets %}<div class="mt-1"><strong>المقابلات المستهدفة:</strong> {{ req.visit_plan_interviews_targets }}</div>{% endif %}
+            </div>
+
+            {% if req.dg_technical_review_notes %}
+            <div class="alert alert-warning small mb-3">
+                <strong><i class="fa-solid fa-rotate-left me-1"></i> ملاحظات إعادة الاستكمال من مدير عام الاعتماد والترخيص:</strong> {{ req.dg_technical_review_notes }}
+            </div>
+            {% endif %}
+
+            {% if can_committee_edit_field %}
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <a href="{% url 'institutions:opening_evaluation_2023' req.pk %}" class="btn btn-primary btn-sm fw-bold">
+                    <i class="fa-solid fa-calculator me-1"></i> 1. فتح استمارة التقييم الرقمي (126 مؤشراً + 190 شاهداً)
+                </a>
+                <a href="{% url 'institutions:opening_tables_2023' req.pk %}" class="btn btn-outline-dark btn-sm fw-bold">
+                    <i class="fa-solid fa-table me-1"></i> 2. إضافة ملاحظات اللجنة على الجداول التمهيدية
+                </a>
+            </div>
+            {% endif %}
+
+            {% if is_committee_chair and can_committee_edit_field %}
             <form method="post" action="{% url 'institutions:opening_field_report' req.pk %}">
                 {% csrf_token %}
-                <!-- Mandatory COI Gate -->
-                <div class="alert alert-warning border-warning small mb-3">
-                    <div class="form-check fw-bold">
-                        <input type="checkbox" name="coi_declared" value="1" id="openingCoiChk" class="form-check-input" {% if user_signed_coi %}checked{% endif %} required>
-                        <label class="form-check-label" for="openingCoiChk">
-                            <i class="fa-solid fa-scale-balanced text-danger me-1"></i>
-                            إقرار الحياد وعدم تضارب المصالح (COI): أقرّ بعدم وجود أي علاقة وظيفية أو استشارية أو مصلحة شخصية تربطني بالمؤسسة محل التقييم، وألتزم بالموضوعية التامة.
-                        </label>
-                    </div>
-                </div>
-
                 <!-- Field Seat Capacity & Core Findings -->
                 <div class="row g-2 mb-3">
                     <div class="col-md-4">
@@ -705,91 +926,86 @@
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label small fw-bold">تقرير جاهزية الافتتاح الميداني الشامل <span class="text-danger">*</span></label>
+                    <label class="form-label small fw-bold">تقرير جاهزية الافتتاح الميداني الشامل (يُرفع من رئيس اللجنة) <span class="text-danger">*</span></label>
                     <textarea name="field_readiness_report" rows="3" class="form-control" required>{{ req.field_readiness_report }}</textarea>
                 </div>
                 <button type="submit" class="btn btn-success fw-bold">
-                    <i class="fa-solid fa-paper-plane me-1"></i> توقيع COI ورفع التقرير الميداني والسعة المقترحة إلى سكرتارية الأمانة العامة (المرحلة 5)
+                    <i class="fa-solid fa-paper-plane me-1"></i> رفع التقرير الميداني النهائي إلى مدير عام الاعتماد والترخيص للمراجعة الفنية (المرحلة 4هـ)
                 </button>
             </form>
-            {% endif %}
+            {% elif is_committee_member %}
+            <div class="alert alert-light border small mb-0">
+                <i class="fa-solid fa-info-circle text-primary me-1"></i>
+                أنت عضو في اللجنة الفنية الميدانية: يمكنك إدخال التقييم الرقمي في <strong>استمارة التقييم 2023</strong> وملاحظات <strong>الجداول التمهيدية</strong> أعلاه، بينما يتولى <strong>رئيس اللجنة ({% if req.committee_chair %}{{ req.committee_chair.get_full_name|default:req.committee_chair.username }}{% else %}—{% endif %})</strong> الرفع النهائي للتقرير الميداني.
+            </div>
             {% else %}
-            <div class="small text-muted">بانتظار قيام مدير عام التقييم والمراجعة الخارجية بتشكيل اللجنة الفنية وجدولة الزيارة الميدانية.</div>
+            <div class="small text-muted">اللجنة الفنية الميدانية بصدد تنفيذ الزيارة وتعبئة تقييم المؤشرات ورفع التقرير النهائي.</div>
             {% endif %}
         </div>
     </div>
     {% endif %}
 
-    <!-- STAGE 5 (A): CENTRAL SECRETARIAT HUB FINAL MEMO -> SECRETARY GENERAL -->
-    {% if is_central_secretariat and req.stage == 'STAGE_5_SECRETARIAT_MEMO' %}
-    <div class="card border-primary shadow-sm mb-4">
-        <div class="card-header bg-primary text-white fw-bold">
-            <i class="fa-solid fa-file-signature me-2"></i> المرحلة (5أ): تجميع ومذكرة سكرتارية الأمانة العامة (الوسيط المركزي) والرفع للأمين العام
+    <!-- STAGE 4 (E): QUICK TECHNICAL REVIEW & DIRECT ELEVATION TO CHAIRMAN — STRICTLY DG_ACCREDITATION -->
+    {% if req.stage == 'STAGE_4_DG_TECHNICAL_REVIEW' %}
+    <div class="card border-info shadow-sm mb-4">
+        <div class="card-header bg-info text-dark fw-bold">
+            <i class="fa-solid fa-clipboard-list me-2"></i> المرحلة (4هـ): المراجعة الفنية السريعة وتجميع الملف الجامع (مدير عام الاعتماد والترخيص)
         </div>
         <div class="card-body">
             <div class="alert alert-light border small mb-3">
-                <div><strong>تقرير اللجنة الفنية الميداني:</strong> {{ req.field_readiness_report }}</div>
-                <div class="mt-1"><strong>الطاقة الاستيعابية المقترحة ميدانياً:</strong> <span class="badge bg-primary">{{ req.field_recommended_capacity|default:req.proposed_capacity }} مقعداً</span> {% if req.field_capacity_justification %}— {{ req.field_capacity_justification }}{% endif %}</div>
-            </div>
-            <form method="post" action="{% url 'institutions:opening_secretariat_memo' req.pk %}">
-                {% csrf_token %}
-                <div class="mb-3">
-                    <label class="form-label small fw-bold">مذكرة التقييم الفني النهائي للجاهزية المرفوعة لأمين عام المجلس <span class="text-danger">*</span></label>
-                    <textarea name="secretariat_final_memo" rows="3" class="form-control" required>{{ req.secretariat_final_memo }}</textarea>
+                <div><strong>تقرير رئيس اللجنة الميداني:</strong> {{ req.field_readiness_report }}</div>
+                <div class="mt-2 d-flex flex-wrap gap-2">
+                    <span class="badge bg-primary">السعة المقترحة ميدانياً: {{ req.field_recommended_capacity|default:req.proposed_capacity }} مقعداً</span>
+                    <span class="badge {% if eval_2023_summary.passed_80_threshold %}bg-success{% else %}bg-warning text-dark{% endif %}">النتيجة الموزونة: {{ eval_2023_summary.weighted_total_score }}%</span>
+                    <span class="badge {% if eval_2023_summary.critical_faculty_veto_triggered %}bg-danger{% else %}bg-success{% endif %}">فيتو الكادر: {% if eval_2023_summary.critical_faculty_veto_triggered %}مفعّل!{% else %}مستوفٍ{% endif %}</span>
                 </div>
-                <button type="submit" class="btn btn-primary fw-bold">رفع الملف المتكامل والمذكرة الفنية إلى أمين عام المجلس (المرحلة 5ب)</button>
-            </form>
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- STAGE 5 (B): SECRETARY-GENERAL REVIEW & ELEVATION TO COUNCIL BOARD -->
-    {% if is_secgen and req.stage == 'STAGE_5_SECGEN_REVIEW' %}
-    <div class="card border-primary shadow-sm mb-4">
-        <div class="card-header bg-dark text-white fw-bold">
-            <i class="fa-solid fa-user-tie text-warning me-2"></i> المرحلة (5ب): مراجعة واعتماد أمين عام المجلس للرفع إلى مجلس الإدارة
-        </div>
-        <div class="card-body">
-            <div class="alert alert-light border small mb-3">
-                <div><strong>مذكرة سكرتارية الأمانة العامة:</strong> {{ req.secretariat_final_memo }}</div>
-                <div class="mt-1"><strong>السعة المقترحة ميدانياً:</strong> <span class="badge bg-primary">{{ req.field_recommended_capacity|default:req.proposed_capacity }} مقعداً</span></div>
             </div>
-            <form method="post" action="{% url 'institutions:opening_secgen_elevate' req.pk %}">
+            {% if is_desk_reviewer %}
+            <form method="post" action="{% url 'institutions:opening_dg_technical_review' req.pk %}">
                 {% csrf_token %}
                 <div class="mb-3">
-                    <label class="form-label small fw-bold">توصية وملاحظات أمين عام المجلس</label>
-                    <textarea name="secgen_endorsement_notes" rows="2" class="form-control"></textarea>
+                    <label class="form-label small fw-bold">مذكرة ومراجعة مدير عام الاعتماد والترخيص المرفوعة لرئيس ومجلس الإدارة <span class="text-danger">*</span></label>
+                    <textarea name="dg_technical_review_notes" rows="3" class="form-control" required placeholder="تمت مراجعة تقرير اللجنة الميدانية والنتيجة الموزونة وحالة الفيتو والسعة الاستيعابية، والملف مكتمل ومؤهل للعرض على مجلس الإدارة...">{{ req.dg_technical_review_notes }}</textarea>
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
-                    <button type="submit" name="secgen_action" value="ELEVATE_TO_BOARD" class="btn btn-success fw-bold">
-                        <i class="fa-solid fa-arrow-up-from-bracket me-1"></i> اعتماد ورفع الملف المتكامل إلى رئيس ومجلس الإدارة (المرحلة 5ج)
+                    <button type="submit" name="dg_action" value="APPROVE_AND_ELEVATE" class="btn btn-success fw-bold px-4">
+                        <i class="fa-solid fa-arrow-up-from-bracket me-1"></i> اعتماد المراجعة ورفع الملف الجامع مباشرةً إلى رئيس المجلس (المرحلة 5)
                     </button>
-                    <button type="submit" name="secgen_action" value="RETURN_TO_SECRETARIAT" class="btn btn-outline-warning text-dark fw-bold">
-                        <i class="fa-solid fa-rotate-left me-1"></i> إعادة لسكرتارية الأمانة للاستكمال
+                    <button type="submit" name="dg_action" value="RETURN_TO_COMMITTEE" class="btn btn-outline-warning text-dark fw-bold">
+                        <i class="fa-solid fa-rotate-left me-1"></i> إعادة التقرير للجنة الفنية للاستكمال
                     </button>
                 </div>
             </form>
+            {% else %}
+            <div class="small text-muted">بانتظار إتمام المراجعة الفنية السريعة من <strong>مدير عام الاعتماد والترخيص</strong> ورفع الملف الجامع مباشرةً إلى رئيس مجلس الإدارة.</div>
+            {% endif %}
         </div>
     </div>
     {% endif %}
 
-    <!-- STAGE 5 (C): COUNCIL BOARD COLLECTIVE MEETING & SECRET VOTING + TECHNICAL RECOMMENDATION -->
+    <!-- STAGE 5: COUNCIL BOARD COLLECTIVE MEETING & SECRET VOTING + TECHNICAL RECOMMENDATION (COUNCIL CHAIRMAN) -->
     {% if is_chairman and req.stage == 'STAGE_5_BOARD_RECOMMENDATION' %}
     <div class="card border-success shadow-sm mb-4">
         <div class="card-header bg-success text-white fw-bold">
-            <i class="fa-solid fa-gavel me-2"></i> المرحلة (5ج): مداولة وتصويت مجلس الإدارة وإصدار التوصية الفنية
+            <i class="fa-solid fa-gavel me-2"></i> المرحلة (5): مداولة وتصويت مجلس الإدارة وإصدار التوصية الفنية (رئيس ومجلس الإدارة)
         </div>
         <div class="card-body">
             <div class="alert alert-light border small mb-3">
-                <div><strong>مذكرة سكرتارية الأمانة:</strong> {{ req.secretariat_final_memo }}</div>
-                {% if req.secgen_endorsement_notes %}<div class="mt-1"><strong>توصية الأمين العام:</strong> {{ req.secgen_endorsement_notes }}</div>{% endif %}
-                <div class="mt-1"><strong>السعة المقترحة ميدانياً:</strong> <span class="badge bg-primary">{{ req.field_recommended_capacity|default:req.proposed_capacity }} مقعداً</span></div>
+                {% if req.dg_technical_review_notes %}<div><strong>مراجعة مدير عام الاعتماد والترخيص:</strong> {{ req.dg_technical_review_notes }}</div>{% endif %}
+                {% if req.secretariat_final_memo %}<div class="mt-1"><strong>مذكرة الأمانة:</strong> {{ req.secretariat_final_memo }}</div>{% endif %}
+                <div class="mt-1"><strong>السعة المقترحة ميدانياً:</strong> <span class="badge bg-primary">{{ req.field_recommended_capacity|default:req.proposed_capacity }} مقعداً</span> | <strong>النتيجة الموزونة:</strong> <span class="badge bg-success">{{ eval_2023_summary.weighted_total_score }}%</span></div>
             </div>
 
             {% if not req.docketed_meeting %}
             <div class="alert alert-warning small mb-3">
                 <i class="fa-solid fa-users-viewfinder me-1"></i>
                 <strong>بوابة الحوكمة الجماعية:</strong> يجب أولاً إدراج طلب الافتتاح في جلسة رسمية لمجلس الإدارة وفتح الاقتراع السري للأعضاء قبل إصدار قرار التوصية الفنية.
+            </div>
+            <div class="alert alert-primary d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 mb-3">
+                <span class="small fw-bold"><i class="fa-solid fa-people-roof me-1"></i> المسار الموحّد المعتمد: يُدرَج هذا الطلب من قسم «إدارة الجلسات والتصويت والقرارات — الملفات الواصلة».</span>
+                <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=1&scope=ESTABLISHMENT" class="btn btn-sm btn-primary fw-bold">
+                    <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> فتح في منظومة الجلسات الموحّدة
+                </a>
             </div>
             <form method="post" action="{% url 'institutions:opening_docket_board' req.pk %}" class="row g-2">
                 {% csrf_token %}
@@ -811,7 +1027,7 @@
                 </div>
                 <div class="col-12 mt-2">
                     <button type="submit" class="btn btn-primary fw-bold px-4">
-                        <i class="fa-solid fa-box-ballot me-1"></i> إنشاء جلسة مجلس الإدارة وفتح الاقتراع السري للأعضاء
+                        <i class="fa-solid fa-box-ballot me-1"></i> إنشاء جلسة مجلس الإدارة وإرسال الدعوات للأعضاء
                     </button>
                 </div>
             </form>
@@ -819,8 +1035,9 @@
             <div class="alert alert-info small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-0">
                 <div>
                     <strong>الجلسة المدرج فيها الطلب:</strong> {{ req.docketed_meeting.meeting_number }} ({{ req.docketed_meeting.get_status_display }}) —
-                    <strong>حالة التصويت السري:</strong> {{ req.docketed_ballot.get_status_display }}
-                    <div class="text-muted mt-1">أكمل التصويت وأنهِ الجلسة وافرز الأصوات لفتح زر إصدار التوصية الفنية.</div>
+                    <strong>حالة التصويت السري:</strong>
+                    {% if req.docketed_ballot %}{{ req.docketed_ballot.get_status_display }}{% else %}بانتظار اكتمال النصاب وبدء الجلسة من قاعة الجلسة{% endif %}
+                    <div class="text-muted mt-1">أكمل انعقاد الجلسة والتصويت وافرز الأصوات لفتح زر إصدار التوصية الفنية.</div>
                 </div>
                 <a href="{% url 'decisions:phase3_meeting_room' req.docketed_meeting.pk %}" class="btn btn-primary fw-bold btn-sm">
                     <i class="fa-solid fa-door-open me-1"></i> الدخول لقاعة الجلسة والتصويت
@@ -919,7 +1136,7 @@
                 </div>
             </form>
             {% else %}
-            <div class="small text-muted">بانتظار التحقق الفني من استيفاء الشروط من قِبل سكرتارية الأمانة / إدارة الاعتماد.</div>
+            <div class="small text-muted">بانتظار التحقق الفني من استيفاء الشروط من قِبل مدير عام الاعتماد والترخيص.</div>
             {% endif %}
         </div>
     </div>
@@ -1214,7 +1431,7 @@
                     </button>
                     <button type="submit" name="submit_action" value="submit" class="btn btn-success fw-bold px-4">
                         <i class="fa-solid fa-paper-plane me-1"></i>
-                        {% if req.stage == 'STAGE_3_DEFICIENCY' %}إرسال النواقص المستكملة لسكرتارية الأمانة العامة
+                        {% if req.stage == 'STAGE_3_DEFICIENCY' %}إرسال النواقص المستكملة لمدير عام الاعتماد والترخيص
                         {% elif req.stage == 'STAGE_2_INITIAL_LICENSED_PREPARATION' %}إرسال التجهيزات المكتملة لمجلس الاعتماد (المرحلة 3)
                         {% elif req.requires_dean_approval %}رفع ملف الطلب إلى عميد الكلية للتوقيع (المرحلة 1ب)
                         {% else %}رفع ملف الطلب إلى رئيس الجامعة للتوقيع والاعتماد (المرحلة 1ج){% endif %}
@@ -1302,20 +1519,27 @@
                     {% include 'includes/user_signature_stamp.html' with signer=req.desk_reviewed_by role_label="7. مدير عام الاعتماد والتراخيص (الفحص المكتبي)" signed_at=req.desk_reviewed_at compact=True %}
                 </div>
 
-                <!-- المرحلة 4: الزيارة الميدانية -->
+                <!-- المرحلة 4: خطة الزيارة، التقرير الميداني، والمراجعة الفنية لمدير عام الاعتماد -->
+                {% if req.visit_plan_created_by %}
                 <div class="col-md-4 col-sm-6">
-                    {% include 'includes/user_signature_stamp.html' with signer=req.field_report_submitted_by role_label="8. رئيس اللجنة الفنية للزيارة الميدانية" signed_at=req.field_report_submitted_at compact=True %}
+                    {% include 'includes/user_signature_stamp.html' with signer=req.visit_plan_created_by role_label="8. مدير عام الاعتماد (اعتماد خطة الزيارة)" signed_at=req.visit_plan_created_at compact=True %}
+                </div>
+                {% endif %}
+                <div class="col-md-4 col-sm-6">
+                    {% include 'includes/user_signature_stamp.html' with signer=req.field_report_submitted_by role_label="9. رئيس اللجنة الفنية (التقرير الميداني)" signed_at=req.field_report_submitted_at compact=True %}
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    {% include 'includes/user_signature_stamp.html' with signer=req.dg_technical_reviewed_by role_label="10. مدير عام الاعتماد والترخيص (المراجعة والرفع للمجلس)" signed_at=req.dg_technical_reviewed_at compact=True %}
                 </div>
 
-                <!-- المرحلة 5: سكرتارية الأمانة، الأمين العام، ومجلس الإدارة -->
+                <!-- المرحلة 5: رئيس ومجلس الإدارة (قرار التوصية الفنية) -->
+                {% if req.secretariat_memo_by %}
                 <div class="col-md-4 col-sm-6">
-                    {% include 'includes/user_signature_stamp.html' with signer=req.secretariat_memo_by role_label="9. سكرتارية الأمانة العامة (المذكرة الفنية)" signed_at=req.secretariat_memo_at compact=True %}
+                    {% include 'includes/user_signature_stamp.html' with signer=req.secretariat_memo_by role_label="أرشيف: سكرتارية الأمانة العامة" signed_at=req.secretariat_memo_at compact=True %}
                 </div>
+                {% endif %}
                 <div class="col-md-4 col-sm-6">
-                    {% include 'includes/user_signature_stamp.html' with signer=req.secgen_endorsed_by role_label="10. الأمين العام لمجلس الاعتماد الأكاديمي" signed_at=req.secgen_endorsed_at compact=True %}
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    {% include 'includes/user_signature_stamp.html' with signer=req.board_decided_by role_label="11. مجلس الإدارة (قرار التوصية)" signed_at=req.board_decided_at ref_code=req.board_decree_number compact=True %}
+                    {% include 'includes/user_signature_stamp.html' with signer=req.board_decided_by role_label="11. رئيس ومجلس الإدارة (قرار التوصية الفنية)" signed_at=req.board_decided_at ref_code=req.board_decree_ref compact=True %}
                 </div>
                 {% if req.conditions_verified_by %}
                 <div class="col-md-4 col-sm-6">
@@ -1326,7 +1550,7 @@
                 <!-- المرحلة 6: المجلس الأعلى، معالي الوزير (الترخيص النهائي)، وبوابة القبول الموحد -->
                 {% if req.requires_supreme_council_approval or req.supreme_council_decided_by %}
                 <div class="col-md-4 col-sm-6">
-                    {% include 'includes/user_signature_stamp.html' with signer=req.supreme_council_decided_by role_label="12. المجلس الأعلى للتعليم العالي (المادة 10)" signed_at=req.supreme_council_decided_at ref_code=req.supreme_council_decree_number compact=True %}
+                    {% include 'includes/user_signature_stamp.html' with signer=req.supreme_council_decided_by role_label="12. المجلس الأعلى للتعليم العالي (المادة 10)" signed_at=req.supreme_council_decided_at ref_code=req.supreme_council_decree_ref compact=True %}
                 </div>
                 {% endif %}
                 <div class="col-md-4 col-sm-6">

@@ -1,0 +1,224 @@
+{% if uni_tracks %}
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2"
+         style="background: linear-gradient(90deg, #0f4c5c, #1d6f8a);">
+        <span>
+            <i class="fa-solid fa-diagram-project me-2 text-warning"></i>
+            أقسام ومسارات دورة الاعتماد والجودة للجامعة (أ–خ + الدعم الفني + قناة المنسّق + الجودة الداخلية)
+        </span>
+        {% if uni_tracks.urgent_count > 0 %}
+        <span class="badge bg-warning text-dark">{{ uni_tracks.urgent_count }} إجراء عاجل بانتظار مؤسستكم</span>
+        {% else %}
+        <span class="badge bg-white text-dark">دليل 2022م الموحّد</span>
+        {% endif %}
+    </div>
+    <div class="card-body small">
+        <ul class="nav nav-pills nav-fill gap-1 mb-3 p-1 bg-light rounded border" id="uniTracksTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active py-1 px-2 small fw-bold" id="ut-tab-1" data-bs-toggle="pill" data-bs-target="#ut-pane-1" type="button" role="tab">
+                    <i class="fa-solid fa-file-contract me-1"></i> 1. الاتفاقيات (أ)
+                    <span class="badge bg-secondary ms-1">{{ uni_tracks.agreements|length }}</span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link py-1 px-2 small fw-bold" id="ut-tab-2" data-bs-toggle="pill" data-bs-target="#ut-pane-2" type="button" role="tab">
+                    <i class="fa-solid fa-hands-helping me-1"></i> 2. الدعم الفني الاختياري
+                    <span class="badge bg-success ms-1">{{ uni_tracks.tech_supports|length }}</span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link py-1 px-2 small fw-bold" id="ut-tab-3" data-bs-toggle="pill" data-bs-target="#ut-pane-3" type="button" role="tab">
+                    <i class="fa-solid fa-handshake me-1"></i> 3. قناة منسّق المجلس (ت)
+                    {% if uni_tracks.pending_clarifications_count > 0 %}
+                    <span class="badge bg-danger ms-1">{{ uni_tracks.pending_clarifications_count }}</span>
+                    {% else %}
+                    <span class="badge bg-secondary ms-1">{{ uni_tracks.clarifications|length }}</span>
+                    {% endif %}
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link py-1 px-2 small fw-bold" id="ut-tab-4" data-bs-toggle="pill" data-bs-target="#ut-pane-4" type="button" role="tab">
+                    <i class="fa-solid fa-user-shield me-1"></i> 4. إخطار الفرق والاعتراض 7ي (ث)
+                    {% if uni_tracks.pending_panel_notices_count > 0 %}
+                    <span class="badge bg-danger ms-1">{{ uni_tracks.pending_panel_notices_count }}</span>
+                    {% else %}
+                    <span class="badge bg-secondary ms-1">{{ uni_tracks.panel_notices|length }}</span>
+                    {% endif %}
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link py-1 px-2 small fw-bold" id="ut-tab-5" data-bs-toggle="pill" data-bs-target="#ut-pane-5" type="button" role="tab">
+                    <i class="fa-solid fa-building-shield me-1"></i> 5. الجودة الداخلية والشكاوى
+                    {% if uni_tracks.pending_complaints_count > 0 %}
+                    <span class="badge bg-danger ms-1">{{ uni_tracks.pending_complaints_count }}</span>
+                    {% endif %}
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content" id="uniTracksContent">
+            <!-- 1. الاتفاقيات والتأهل (أ) -->
+            <div class="tab-pane fade show active" id="ut-pane-1" role="tabpanel">
+                {% if uni_tracks.agreements %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>رقم الاتفاقية</th><th>رقم الطلب / البرنامج</th><th>المدة والانتهاء</th><th>الحالة</th><th>الإجراء والطباعة</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for ag in uni_tracks.agreements %}
+                            <tr>
+                                <td class="font-monospace fw-bold">{{ ag.agreement_number }}</td>
+                                <td><span class="font-monospace">{{ ag.application.application_number }}</span>{% if ag.application.program %} — {{ ag.application.program.name }}{% endif %}</td>
+                                <td class="font-monospace">{{ ag.duration_months }} أشهر{% if ag.expires_at %} (حتى {{ ag.expires_at|date:"Y-m-d" }}){% endif %}</td>
+                                <td><span class="badge {% if ag.status == 'FULLY_EXECUTED' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ ag.get_status_display }}</span></td>
+                                <td>
+                                    <a href="{% url 'accreditation:caqa_phase1_console' ag.application.pk %}" class="btn btn-xs btn-primary py-0 px-2 fw-bold">إدارة الاتفاقية</a>
+                                    <a href="{% url 'accreditation:phase1_agreement_document' ag.application.pk %}" target="_blank" class="btn btn-xs btn-outline-dark py-0 px-2">A4</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-muted py-2">لا توجد اتفاقيات اعتماد مبرمة أو قيد التوقيع حالياً.</div>
+                {% endif %}
+            </div>
+
+            <!-- 2. الدعم الفني الاختياري (COI) -->
+            <div class="tab-pane fade" id="ut-pane-2" role="tabpanel">
+                {% if uni_tracks.tech_supports %}
+                <div class="table-responsive mb-2">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>رقم الملف</th><th>رقم الطلب</th><th>رئيس فريق الدعم</th><th>حالة السداد</th><th>الحالة</th><th>فتح</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for ts in uni_tracks.tech_supports %}
+                            <tr>
+                                <td class="font-monospace fw-bold">{{ ts.engagement_number }}</td>
+                                <td class="font-monospace">{{ ts.application.application_number }}</td>
+                                <td>{% if ts.team_chair %}{{ ts.team_chair.get_full_name|default:ts.team_chair.username }}{% else %}بانتظار التشكيل{% endif %}</td>
+                                <td>{% if ts.fee_cleared %}<span class="badge bg-success">مسدد ومطابق ✓</span>{% else %}<span class="badge bg-warning text-dark">بانتظار السداد/المطابقة</span>{% endif %}</td>
+                                <td><span class="badge bg-info text-dark">{{ ts.get_status_display }}</span></td>
+                                <td><a href="{% url 'accreditation:technical_support_console' ts.application.pk %}" class="btn btn-xs btn-success py-0 px-2 fw-bold">إدارة الدعم الفني</a></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-muted mb-2">لا توجد اتفاقيات دعم فني اختياري مسجلة حالياً.</div>
+                {% endif %}
+
+                {% if uni_tracks.ts_eligible_apps %}
+                <div class="border-top pt-2 mt-2">
+                    <span class="fw-bold text-success me-2">طلبات مؤهلة لطلب الدعم الفني الاختياري الآن:</span>
+                    {% for app in uni_tracks.ts_eligible_apps %}
+                    <a href="{% url 'accreditation:technical_support_console' app.pk %}" class="btn btn-sm btn-outline-success py-0 px-2 me-1 mb-1 fw-bold">
+                        + دعم فني لـ {{ app.application_number }}
+                    </a>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- 3. قناة منسّق المجلس لطلبات الشواهد (المرحلة ت) -->
+            <div class="tab-pane fade" id="ut-pane-3" role="tabpanel">
+                {% if uni_tracks.clarifications %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>رقم الطلب</th><th>موضوع الشاهد المطلوب</th><th>المهلة</th><th>الحالة</th><th>الرد والإرفاق</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for cr in uni_tracks.clarifications %}
+                            <tr>
+                                <td class="font-monospace fw-bold">{{ cr.application.application_number }}</td>
+                                <td><strong>{{ cr.document_name }}</strong><div class="text-muted">{{ cr.inquiry_text|truncatechars:90 }}</div></td>
+                                <td class="font-monospace">{{ cr.deadline|date:"Y-m-d"|default:"—" }}</td>
+                                <td>
+                                    {% if cr.status == 'FORWARDED_TO_INSTITUTION' %}
+                                    <span class="badge bg-danger">مطلوب الرد وإرفاق الشاهد</span>
+                                    {% elif cr.status == 'REPLIED' %}
+                                    <span class="badge bg-info text-dark">تم الرد — قيد التسليم للفريق</span>
+                                    {% elif cr.status == 'SATISFIED' %}
+                                    <span class="badge bg-success">مُستوفى ومُغلق ✓</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary">{{ cr.get_status_display }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <a href="{% url 'accreditation:caqa_phase4_5_console' cr.application.pk %}#coordinatorBox" class="btn btn-xs {% if cr.status == 'FORWARDED_TO_INSTITUTION' %}btn-danger{% else %}btn-outline-primary{% endif %} py-0 px-2 fw-bold">
+                                        {% if cr.status == 'FORWARDED_TO_INSTITUTION' %}الرد عبر منسّق المجلس{% else %}عرض{% endif %}
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-muted py-2">لا توجد طلبات شواهد إضافية محالة من منسّق المجلس حالياً.</div>
+                {% endif %}
+            </div>
+
+            <!-- 4. إخطار الفرق الخارجية ونافذة الاعتراض 7 أيام (المرحلة ث) -->
+            <div class="tab-pane fade" id="ut-pane-4" role="tabpanel">
+                {% if uni_tracks.panel_notices %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>رقم المقترح</th><th>الطلب</th><th>مهلة الاعتراض (7 أيام)</th><th>حالة رد الجامعة</th><th>الإجراء</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for p in uni_tracks.panel_notices %}
+                            <tr>
+                                <td class="font-monospace fw-bold">{{ p.proposal_number }}</td>
+                                <td class="font-monospace">{{ p.application.application_number }}</td>
+                                <td class="font-monospace">{{ p.university_objection_deadline|date:"Y-m-d"|default:"—" }}</td>
+                                <td><span class="badge {% if p.university_response_status == 'PENDING' %}bg-warning text-dark{% elif p.university_response_status == 'OBJECTED' %}bg-danger{% else %}bg-success{% endif %}">{{ p.get_university_response_status_display }}</span></td>
+                                <td>
+                                    <a href="{% url 'accreditation:caqa_phase3_console' p.application.pk %}" class="btn btn-xs {% if p.university_response_status == 'PENDING' %}btn-warning text-dark{% else %}btn-outline-primary{% endif %} py-0 px-2 fw-bold">
+                                        {% if p.university_response_status == 'PENDING' %}الموافقة أو تقديم اعتراض مسبب{% else %}عرض{% endif %}
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-muted py-2">لا توجد إخطارات فرق مراجعة خارجية بانتظار رد الجامعة حالياً.</div>
+                {% endif %}
+            </div>
+
+            <!-- 5. نظام ضمان الجودة الداخلي والشكاوى (ص64) -->
+            <div class="tab-pane fade" id="ut-pane-5" role="tabpanel">
+                <div class="row g-2 align-items-center mb-2">
+                    <div class="col-md-3"><div class="p-2 bg-light border rounded text-center"><div class="fw-bold fs-5 text-primary">{{ uni_tracks.qa_active_units }} / 5</div><div class="text-muted">وحدات مركز الجودة (16/2020)</div></div></div>
+                    <div class="col-md-3"><div class="p-2 bg-light border rounded text-center"><div class="fw-bold fs-5 text-success">{{ uni_tracks.pilos_count }}</div><div class="text-muted">مخرجات التعلم (PILOs)</div></div></div>
+                    <div class="col-md-3"><div class="p-2 bg-light border rounded text-center"><div class="fw-bold fs-5 text-info">{{ uni_tracks.improvement_items_count }}</div><div class="text-muted">بنود خطة التحسين (7 أعمدة)</div></div></div>
+                    <div class="col-md-3 text-center">
+                        <a href="{% url 'institutions:internal_qa_hub' institution.pk %}" class="btn btn-primary btn-sm fw-bold w-100">
+                            <i class="fa-solid fa-building-shield me-1"></i> فتح بوابة الجودة الداخلية
+                        </a>
+                    </div>
+                </div>
+                {% if uni_tracks.complaints %}
+                <div class="border-top pt-2 mt-2">
+                    <div class="fw-bold text-danger mb-1">الشكاوى الرسمية الواردة من المجلس (مهلة رد رئيس الجامعة 14 يوماً — ص64):</div>
+                    {% for comp in uni_tracks.complaints %}
+                    <div class="bg-light border rounded p-2 mb-1 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <span><strong class="font-monospace text-danger">{{ comp.complaint_number }}</strong> — {{ comp.subject|truncatechars:70 }}</span>
+                        <a href="{% url 'grievances:complaint_detail' comp.pk %}" class="btn btn-xs btn-danger py-0 px-2 fw-bold">عرض والرد</a>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}

@@ -13,6 +13,16 @@ class CouncilMeeting(models.Model):
         ORDINARY = 'ORDINARY', 'جلسة دورية عادية'
         EXTRAORDINARY = 'EXTRAORDINARY', 'جلسة طارئة / استثنائية'
 
+    class SessionScope(models.TextChoices):
+        ACCREDITATION = 'ACCREDITATION', 'جلسة الاعتماد المؤسسي / البرامجي'
+        ESTABLISHMENT = 'ESTABLISHMENT', 'جلسة استحداث وافتتاح البرامج (دليل 2023م)'
+        EXTERNAL_PANEL = 'EXTERNAL_PANEL', 'جلسة اعتماد فرق التقييم الخارجي (م3)'
+        GRIEVANCE = 'GRIEVANCE', 'جلسة التظلمات والطعون الرسمية'
+        COMPLAINT = 'COMPLAINT', 'جلسة الشكاوى الرسمية ضد المؤسسات (ص64–65)'
+        IMPROVEMENT = 'IMPROVEMENT', 'جلسة خطط التحسين والمتابعة وتعديل/سحب الشهادة'
+        POLICIES_STANDARDS = 'POLICIES_STANDARDS', 'جلسة اللوائح والسياسات وأدلة المعايير'
+        MIXED = 'MIXED', 'جلسة عامة / متعددة البنود'
+
     class MeetingStatus(models.TextChoices):
         DRAFT = 'DRAFT', 'مسودة دعوة'
         UNDER_PREPARATION = 'UNDER_PREPARATION', 'قيد الإعداد والتجهيز'
@@ -37,6 +47,14 @@ class CouncilMeeting(models.Model):
     }
 
     meeting_number = models.CharField(max_length=50, verbose_name='رقم الجلسة / الاجتماع')
+    title = models.CharField(max_length=200, blank=True, default='', verbose_name='اسم / عنوان الجلسة')
+    session_scope = models.CharField(
+        max_length=30,
+        choices=SessionScope.choices,
+        default=SessionScope.MIXED,
+        db_index=True,
+        verbose_name='التصنيف التخصصي للجلسة'
+    )
     meeting_type = models.CharField(
         max_length=30,
         choices=MeetingType.choices,
@@ -86,7 +104,7 @@ class CouncilMeeting(models.Model):
         default=False,
         verbose_name='احتساب النصاب ديناميكياً وفق أغلبية الأعضاء الفعليين (المادة 6)'
     )
-    meeting_agenda = models.TextField(verbose_name='جدول أعمال الجلسة')
+    meeting_agenda = models.TextField(blank=True, default='', verbose_name='جدول أعمال الجلسة')
     minutes_summary = models.TextField(blank=True, verbose_name='محضر وخلاصة مداولات الجلسة')
     cancellation_reason = models.TextField(blank=True, verbose_name='سبب الإلغاء أو التعليق المؤقت')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -98,6 +116,29 @@ class CouncilMeeting(models.Model):
 
     def __str__(self):
         return f"{self.meeting_number} بتاريخ ({self.meeting_date}) - {self.get_meeting_type_display()}"
+
+    @property
+    def display_name(self):
+        if self.title:
+            return f"{self.title} ({self.meeting_number})"
+        return self.meeting_number
+
+    def accepts_file_scope(self, file_scope):
+        """Returns True if this session accepts files of the given SessionScope."""
+        return self.session_scope == self.SessionScope.MIXED or self.session_scope == file_scope
+
+    def sync_draft_readiness_status(self):
+        """
+        Automatically transitions between DRAFT (Subsection 2: saved empty) and
+        UNDER_PREPARATION (Subsection 3: ready with docketed files) as files are added/removed.
+        """
+        has_items = self.agenda_items.exists()
+        if self.status == self.MeetingStatus.DRAFT and has_items:
+            self.status = self.MeetingStatus.UNDER_PREPARATION
+            self.save(update_fields=['status'])
+        elif self.status == self.MeetingStatus.UNDER_PREPARATION and not has_items:
+            self.status = self.MeetingStatus.DRAFT
+            self.save(update_fields=['status'])
 
     def can_transition_to(self, new_status):
         if new_status == self.status:
@@ -283,6 +324,7 @@ class CouncilAgendaItem(models.Model):
         FINANCIAL_ADMIN_REPORT = 'FINANCIAL_ADMIN_REPORT', '8. التقارير المالية والإدارية'
         GRIEVANCE_APPEAL = 'GRIEVANCE_APPEAL', '9. التظلمات والطعون'
         COMMITTEE_FORMATION = 'COMMITTEE_FORMATION', '10. تعيين وتشكيل اللجان'
+        EXTERNAL_PANEL_APPROVAL = 'EXTERNAL_PANEL_APPROVAL', '10أ. اعتماد فريق التقييم (المراجعين) الخارجي'
         SURVEILLANCE_FOLLOWUP = 'SURVEILLANCE_FOLLOWUP', '11. تقارير الرقابة والمتابعة الدورية'
         OTHER_TOPIC = 'OTHER_TOPIC', '12. موضوعات أخرى ضمن اختصاص المجلس'
 
@@ -389,6 +431,14 @@ class CouncilAgendaItem(models.Model):
         related_name='meeting_agenda_items',
         verbose_name='ملف التظلم الرسمي المرتبط (سجل التظلمات)'
     )
+    complaint = models.ForeignKey(
+        'grievances.InstitutionComplaint',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='meeting_agenda_items',
+        verbose_name='الشكوى الرسمية المرتبطة (ص64–65)'
+    )
     standard_version = models.ForeignKey(
         'standards.StandardVersion',
         on_delete=models.SET_NULL,
@@ -396,6 +446,22 @@ class CouncilAgendaItem(models.Model):
         blank=True,
         related_name='agenda_items',
         verbose_name='دليل المعايير المرتبط'
+    )
+    panel_proposal = models.ForeignKey(
+        'accreditation.ExternalPanelProposal',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='agenda_items',
+        verbose_name='مقترح تشكيل فريق التقييم الخارجي المرتبط'
+    )
+    improvement_plan = models.ForeignKey(
+        'surveillance.ContinuousImprovementPlan',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='meeting_agenda_items',
+        verbose_name='خطة التحسين المستمر المرتبطة'
     )
     attachment = models.FileField(
         upload_to='meetings/agenda/%Y/',
@@ -538,10 +604,11 @@ class CouncilAgendaDiscussion(models.Model):
 
 
 class AccreditationTier(models.TextChoices):
-    GOLD = 'GOLD', 'اعتماد ذهبي (الدرجة الذهبية)'
-    SILVER = 'SILVER', 'اعتماد فضي (الدرجة الفضية)'
-    BRONZE = 'BRONZE', 'اعتماد برونزي (الدرجة البرونزية)'
-    GOOD = 'GOOD', 'اعتماد بدرجة جيد'
+    DIAMOND = 'DIAMOND', 'اعتماد ماسي كامل (≥85% — 7 سنوات)'
+    GOLD = 'GOLD', 'اعتماد ذهبي كامل (70% إلى <85% — 7 سنوات)'
+    SILVER = 'SILVER', 'اعتماد فضي مشروط (55% إلى <70% — 4 سنوات)'
+    BRONZE = 'BRONZE', 'اعتماد برونزي مشروط (40% إلى <55% — سنتان)'
+    GOOD = 'GOOD', 'اعتماد بدرجة جيد (توافق عكسي)'
 
 
 class CouncilBallot(models.Model):
@@ -562,7 +629,7 @@ class CouncilBallot(models.Model):
 
     class BallotScheme(models.TextChoices):
         STANDARD = 'STANDARD', 'تصويت قياسي (موافقة / مشروط / رفض / امتناع)'
-        TIERED_ACCREDITATION = 'TIERED_ACCREDITATION', 'تصويت متدرج لدورات التقييم (ذهبي / فضي / برونزي / جيد / لا يوافق)'
+        TIERED_ACCREDITATION = 'TIERED_ACCREDITATION', 'تصويت متدرج لدورات التقييم (ماسي / ذهبي / فضي / برونزي / لا يوافق)'
 
     meeting = models.ForeignKey(
         CouncilMeeting,
@@ -637,9 +704,10 @@ class CouncilBallot(models.Model):
     votes_conditional_count = models.PositiveIntegerField(default=0, verbose_name='أصوات الاعتماد المشروط')
     votes_denied_count = models.PositiveIntegerField(default=0, verbose_name='أصوات رفض الاعتماد / لا يوافق')
     votes_abstain_count = models.PositiveIntegerField(default=0, verbose_name='أصوات الامتناع')
-    votes_gold_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت الذهبي')
-    votes_silver_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت الفضي')
-    votes_bronze_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت البرونزي')
+    votes_diamond_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت الماسي (≥85%)')
+    votes_gold_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت الذهبي (70%–<85%)')
+    votes_silver_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت الفضي المشروط (55%–<70%)')
+    votes_bronze_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت البرونزي المشروط (40%–<55%)')
     votes_good_count = models.PositiveIntegerField(default=0, verbose_name='أصوات التصويت بدرجة جيد')
     winning_tier = models.CharField(
         max_length=15,
@@ -684,7 +752,7 @@ class CouncilBallot(models.Model):
         if self.ballot_scheme == self.BallotScheme.TIERED_ACCREDITATION:
             return True
         return bool(
-            self.votes_gold_count or self.votes_silver_count
+            self.votes_diamond_count or self.votes_gold_count or self.votes_silver_count
             or self.votes_bronze_count or self.votes_good_count
         )
 
@@ -700,6 +768,22 @@ class CouncilBallot(models.Model):
         target_app = self.application or (self.agenda_item.application if self.agenda_item else None)
         if target_app and user.institution_id and user.institution_id == target_app.institution_id:
             return True
+        if self.agenda_item and user.institution_id:
+            if self.agenda_item.complaint_id and self.agenda_item.complaint.institution_id == user.institution_id:
+                return True
+            if self.agenda_item.registry_grievance_id and self.agenda_item.registry_grievance.institution_id == user.institution_id:
+                return True
+            if self.agenda_item.opening_requests.filter(institution_id=user.institution_id).exists():
+                return True
+            if hasattr(self.agenda_item, 'surveillance_cycles') and self.agenda_item.surveillance_cycles.filter(
+                decision__application__institution_id=user.institution_id
+            ).exists():
+                return True
+            if (
+                self.agenda_item.improvement_plan_id
+                and self.agenda_item.improvement_plan.decision.application.institution_id == user.institution_id
+            ):
+                return True
         if target_app:
             from apps.accreditation.models import ConflictOfInterestDeclaration
             if ConflictOfInterestDeclaration.objects.filter(
@@ -723,19 +807,20 @@ class CouncilBallot(models.Model):
                 count += 1
         return count
 
-    def _compute_winning_tier(self, gold_c, silver_c, bronze_c, good_c, chairperson_tie_break=None):
+    def _compute_winning_tier(self, diamond_c, gold_c, silver_c, bronze_c, good_c=0, chairperson_tie_break=None):
         """
         Determines the winning Accreditation Tier among positive tiered votes:
-          1. Unique plurality winner among (GOLD, SILVER, BRONZE, GOOD).
+          1. Unique plurality winner among (DIAMOND, GOLD, SILVER, BRONZE, GOOD).
           2. On tie between top tiers:
              - Uses chairperson_tie_break if explicitly provided as one of the tied tiers.
              - In PUBLIC mode, uses Chairperson's voted tier if among the tied tiers (Article 6).
-             - Otherwise computes weighted quality average (GOLD=4, SILVER=3, BRONZE=2, GOOD=1)
+             - Otherwise computes weighted quality average (DIAMOND=5, GOLD=4, SILVER=3, BRONZE=2, GOOD=1)
                and selects the tied tier closest to the weighted average (higher rank on exact midpoint).
         """
         from .tier_utils import TIER_ORDER, TIER_WEIGHTS
 
         counts = {
+            'DIAMOND': diamond_c,
             'GOLD': gold_c,
             'SILVER': silver_c,
             'BRONZE': bronze_c,
@@ -763,7 +848,6 @@ class CouncilBallot(models.Model):
                 return chair_vote.vote_choice
 
         weighted_avg = sum(counts[t] * TIER_WEIGHTS[t] for t in TIER_ORDER) / total_tiered
-        # Pick tied tier closest to weighted average; on exact distance tie, prefer higher rank (earlier in TIER_ORDER)
         return min(top_tiers, key=lambda t: (abs(TIER_WEIGHTS[t] - weighted_avg), TIER_ORDER.index(t)))
 
     def tally_results(self, chairperson_tie_break=None):
@@ -771,7 +855,7 @@ class CouncilBallot(models.Model):
         Calculates voting results according to Article 6 of the Council establishment decree:
         - Decisions, recommendations, and proposals are adopted by a majority of the votes of members present.
         - In the event of a tie, the side supported by the Council Chairperson prevails.
-        - Supports both STANDARD and TIERED_ACCREDITATION (Gold / Silver / Bronze / Good / Denied) schemes.
+        - Supports both STANDARD and TIERED_ACCREDITATION (Diamond / Gold / Silver / Bronze / Denied) schemes.
         - Preserves full anonymity in SECRET mode and full attribution in PUBLIC mode.
         """
         present_count = self.meeting.confirmed_attendance_count()
@@ -782,6 +866,7 @@ class CouncilBallot(models.Model):
         else:
             qs = self.secret_votes.all()
 
+        diamond_c = qs.filter(vote_choice='DIAMOND').count()
         gold_c = qs.filter(vote_choice='GOLD').count()
         silver_c = qs.filter(vote_choice='SILVER').count()
         bronze_c = qs.filter(vote_choice='BRONZE').count()
@@ -793,7 +878,7 @@ class CouncilBallot(models.Model):
         reject_std_c = qs.filter(vote_choice='REJECT').count()
         abstain_c = qs.filter(vote_choice='ABSTAIN').count()
 
-        tiered_approve = gold_c + silver_c + bronze_c + good_c
+        tiered_approve = diamond_c + gold_c + silver_c + bronze_c + good_c
         if tiered_approve > 0 and self.ballot_scheme != self.BallotScheme.TIERED_ACCREDITATION:
             self.ballot_scheme = self.BallotScheme.TIERED_ACCREDITATION
 
@@ -805,6 +890,7 @@ class CouncilBallot(models.Model):
         self.eligible_voters_snapshot = max(eligible_count, total_cast)
         self.non_voting_count = max(0, self.eligible_voters_snapshot - total_cast)
 
+        self.votes_diamond_count = diamond_c
         self.votes_gold_count = gold_c
         self.votes_silver_count = silver_c
         self.votes_bronze_count = bronze_c
@@ -824,32 +910,33 @@ class CouncilBallot(models.Model):
         self.tie_broken_by_chairperson = False
         self.chairperson_tie_break_side = ''
 
+        positive_tier_choices = ('DIAMOND', 'GOLD', 'SILVER', 'BRONZE', 'GOOD')
+
         if self.tie_occurred:
             resolved_side = chairperson_tie_break
             if not resolved_side and self.voting_mode == self.VotingMode.PUBLIC:
-                # Automatically determine which side the Council Chairperson supported
                 from apps.accounts.models import User
                 chair_vote = self.public_votes.filter(
                     models.Q(voter=self.meeting.chairperson_user) |
                     models.Q(voter__role=User.Roles.COUNCIL_CHAIRMAN)
                 ).first()
                 if chair_vote:
-                    if chair_vote.vote_choice in ['APPROVE', 'FULL', 'CONDITIONAL', 'GOLD', 'SILVER', 'BRONZE', 'GOOD']:
-                        resolved_side = chair_vote.vote_choice if chair_vote.vote_choice in ['GOLD', 'SILVER', 'BRONZE', 'GOOD'] else 'APPROVE'
-                    elif chair_vote.vote_choice in ['REJECT', 'DENIED']:
+                    if chair_vote.vote_choice in ('APPROVE', 'FULL', 'CONDITIONAL') + positive_tier_choices:
+                        resolved_side = chair_vote.vote_choice if chair_vote.vote_choice in positive_tier_choices else 'APPROVE'
+                    elif chair_vote.vote_choice in ('REJECT', 'DENIED'):
                         resolved_side = 'REJECT'
 
-            if resolved_side in ['APPROVE', 'FULL', 'GOLD', 'SILVER', 'BRONZE', 'GOOD']:
+            if resolved_side in ('APPROVE', 'FULL') + positive_tier_choices:
                 self.tie_broken_by_chairperson = True
                 self.chairperson_tie_break_side = 'APPROVE'
                 self.majority_achieved = True
                 self.final_result = 'APPROVED_BY_CHAIR_TIEBREAK'
                 if tiered_approve > 0:
                     self.winning_tier = self._compute_winning_tier(
-                        gold_c, silver_c, bronze_c, good_c,
-                        chairperson_tie_break=resolved_side if resolved_side in ['GOLD', 'SILVER', 'BRONZE', 'GOOD'] else None,
+                        diamond_c, gold_c, silver_c, bronze_c, good_c,
+                        chairperson_tie_break=resolved_side if resolved_side in positive_tier_choices else None,
                     )
-            elif resolved_side in ['REJECT', 'DENIED']:
+            elif resolved_side in ('REJECT', 'DENIED'):
                 self.tie_broken_by_chairperson = True
                 self.chairperson_tie_break_side = 'REJECT'
                 self.majority_achieved = False
@@ -862,7 +949,7 @@ class CouncilBallot(models.Model):
                 self.majority_achieved = True
                 if tiered_approve > 0:
                     self.winning_tier = self._compute_winning_tier(
-                        gold_c, silver_c, bronze_c, good_c,
+                        diamond_c, gold_c, silver_c, bronze_c, good_c,
                         chairperson_tie_break=chairperson_tie_break,
                     )
                     self.final_result = f'TIER_{self.winning_tier}_APPROVED'
@@ -888,9 +975,10 @@ class CouncilBallot(models.Model):
     def get_final_result_display_ar(self):
         """Human-readable Arabic summary of final_result including winning accreditation tier."""
         mapping = {
-            'TIER_GOLD_APPROVED': 'موافقة المجلس — منح الاعتماد بالدرجة الذهبية',
-            'TIER_SILVER_APPROVED': 'موافقة المجلس — منح الاعتماد بالدرجة الفضية',
-            'TIER_BRONZE_APPROVED': 'موافقة المجلس — منح الاعتماد بالدرجة البرونزية',
+            'TIER_DIAMOND_APPROVED': 'موافقة المجلس — منح الاعتماد الكامل بالدرجة الماسية (7 سنوات)',
+            'TIER_GOLD_APPROVED': 'موافقة المجلس — منح الاعتماد الكامل بالدرجة الذهبية (7 سنوات)',
+            'TIER_SILVER_APPROVED': 'موافقة المجلس — منح الاعتماد المشروط بالدرجة الفضية (4 سنوات)',
+            'TIER_BRONZE_APPROVED': 'موافقة المجلس — منح الاعتماد المشروط بالدرجة البرونزية (سنتان)',
             'TIER_GOOD_APPROVED': 'موافقة المجلس — منح الاعتماد بدرجة جيد',
             'APPROVED': 'موافقة الأغلبية — منح الاعتماد الكامل',
             'CONDITIONAL_APPROVED': 'موافقة الأغلبية — منح الاعتماد المشروط',
@@ -898,12 +986,16 @@ class CouncilBallot(models.Model):
                 f'موافقة بترجيح رئيس المجلس ({self.get_winning_tier_display()})'
                 if self.winning_tier else 'موافقة بترجيح صوت رئيس المجلس (المادة 6)'
             ),
-            'REJECTED': 'رفض الأغلبية — عدم الموافقة على منح الاعتماد',
+            'REJECTED': 'رفض الأغلبية — عدم الموافقة على منح الاعتماد (إحالة للوزير وحظر التقدم عاماً)',
             'REJECTED_BY_CHAIR_TIEBREAK': 'رفض بترجيح صوت رئيس المجلس (المادة 6)',
             'TIE_PENDING_CHAIRPERSON': 'تعادل في الأصوات — بانتظار ترجيح رئيس المجلس',
             'NO_DECISION': 'لم تُسجل أصوات مرجّحة',
         }
         return mapping.get(self.final_result, self.final_result or self.get_status_display())
+
+    def tiered_breakdown(self):
+        """Alias for get_tier_analytics() for backwards compatibility."""
+        return self.get_tier_analytics()
 
     def get_tier_analytics(self):
         """
@@ -921,8 +1013,17 @@ class CouncilBallot(models.Model):
 
         tiers = [
             {
+                'code': 'DIAMOND',
+                'label': 'تصويت ماسي (اعتماد كامل ≥85% — 7 سنوات)',
+                'short_label': 'ماسي',
+                'count': self.votes_diamond_count,
+                'percentage': pct(self.votes_diamond_count),
+                'percentage_str': f"{pct(self.votes_diamond_count):.1f}",
+                'meta': get_tier_meta('DIAMOND'),
+            },
+            {
                 'code': 'GOLD',
-                'label': 'تصويت ذهبي (الدرجة الذهبية)',
+                'label': 'تصويت ذهبي (اعتماد كامل 70%–<85% — 7 سنوات)',
                 'short_label': 'ذهبي',
                 'count': self.votes_gold_count,
                 'percentage': pct(self.votes_gold_count),
@@ -931,7 +1032,7 @@ class CouncilBallot(models.Model):
             },
             {
                 'code': 'SILVER',
-                'label': 'تصويت فضي (الدرجة الفضية)',
+                'label': 'تصويت فضي (اعتماد مشروط 55%–<70% — 4 سنوات)',
                 'short_label': 'فضي',
                 'count': self.votes_silver_count,
                 'percentage': pct(self.votes_silver_count),
@@ -940,14 +1041,16 @@ class CouncilBallot(models.Model):
             },
             {
                 'code': 'BRONZE',
-                'label': 'تصويت برونزي (الدرجة البرونزية)',
+                'label': 'تصويت برونزي (اعتماد مشروط 40%–<55% — سنتان)',
                 'short_label': 'برونزي',
                 'count': self.votes_bronze_count,
                 'percentage': pct(self.votes_bronze_count),
                 'percentage_str': f"{pct(self.votes_bronze_count):.1f}",
                 'meta': get_tier_meta('BRONZE'),
             },
-            {
+        ]
+        if self.votes_good_count:
+            tiers.append({
                 'code': 'GOOD',
                 'label': 'تصويت بدرجة جيد',
                 'short_label': 'جيد',
@@ -955,10 +1058,10 @@ class CouncilBallot(models.Model):
                 'percentage': pct(self.votes_good_count),
                 'percentage_str': f"{pct(self.votes_good_count):.1f}",
                 'meta': get_tier_meta('GOOD'),
-            },
-            {
+            })
+        tiers.append({
                 'code': 'DENIED',
-                'label': 'لا يوافق / مرفوض',
+                'label': 'لا يوافق / رفض الاعتماد (<40%)',
                 'short_label': 'مرفوض',
                 'count': self.votes_denied_count,
                 'percentage': pct(self.votes_denied_count),
@@ -973,8 +1076,7 @@ class CouncilBallot(models.Model):
                     'progress_bg': '#DC2626',
                     'badge_style': 'background-color: #dc2626; color: #ffffff;',
                 },
-            },
-        ]
+            })
 
         # Collect observations & recommendations (strictly anonymized in SECRET mode)
         member_notes = []
@@ -1007,12 +1109,17 @@ class CouncilBallot(models.Model):
                         })
 
         suggested_decision_type = 'DENIED'
+        suggested_validity_years = 0
         if self.majority_achieved:
-            suggested_decision_type = (
-                'CONDITIONAL_ACCREDITATION'
-                if self.final_result == 'CONDITIONAL_APPROVED'
-                else 'FULL_ACCREDITATION'
-            )
+            if (
+                self.final_result in ('CONDITIONAL_APPROVED', 'TIER_SILVER_APPROVED', 'TIER_BRONZE_APPROVED')
+                or self.winning_tier in ('SILVER', 'BRONZE')
+            ):
+                suggested_decision_type = 'CONDITIONAL_ACCREDITATION'
+                suggested_validity_years = 4 if self.winning_tier == 'SILVER' else (2 if self.winning_tier == 'BRONZE' else 4)
+            else:
+                suggested_decision_type = 'FULL_ACCREDITATION'
+                suggested_validity_years = 7
 
         eligible = self.eligible_voters_snapshot or self.eligible_voters_count_live()
         turnout_pct = min(100.0, round((total_cast * 100.0) / eligible, 1) if eligible > 0 else 0.0)
@@ -1042,6 +1149,7 @@ class CouncilBallot(models.Model):
             'winning_tier_meta': get_tier_meta(self.winning_tier) if self.winning_tier else None,
             'final_result_ar': self.get_final_result_display_ar(),
             'suggested_decision_type': suggested_decision_type,
+            'suggested_validity_years': suggested_validity_years,
             'member_notes': member_notes,
         }
 
@@ -1082,9 +1190,10 @@ class CouncilSecretVote(models.Model):
     Immutable once created.
     """
     class VoteChoice(models.TextChoices):
-        GOLD = 'GOLD', 'تصويت ذهبي (اعتماد بالدرجة الذهبية)'
-        SILVER = 'SILVER', 'تصويت فضي (اعتماد بالدرجة الفضية)'
-        BRONZE = 'BRONZE', 'تصويت برونزي (اعتماد بالدرجة البرونزية)'
+        DIAMOND = 'DIAMOND', 'تصويت ماسي (اعتماد كامل ≥85% — 7 سنوات)'
+        GOLD = 'GOLD', 'تصويت ذهبي (اعتماد كامل 70%–<85% — 7 سنوات)'
+        SILVER = 'SILVER', 'تصويت فضي (اعتماد مشروط 55%–<70% — 4 سنوات)'
+        BRONZE = 'BRONZE', 'تصويت برونزي (اعتماد مشروط 40%–<55% — سنتان)'
         GOOD = 'GOOD', 'تصويت جيد (اعتماد بدرجة جيد)'
         APPROVE = 'APPROVE', 'موافقة'
         REJECT = 'REJECT', 'رفض / عدم موافقة'
@@ -1360,6 +1469,11 @@ class AccreditationDecision(models.Model):
         POSTPONED = 'POSTPONED', 'تأجيل البت لاستكمال متطلبات'
         DENIED = 'DENIED', 'رفض منح الاعتماد'
 
+    class DeficitSeverity(models.TextChoices):
+        NONE = '', 'لا ينطبق (تم منح الاعتماد)'
+        MODERATE = 'MODERATE', 'عجز متوسط في استيفاء المعايير'
+        SEVERE = 'SEVERE', 'عجز شديد في استيفاء المعايير'
+
     meeting = models.ForeignKey(
         CouncilMeeting,
         on_delete=models.CASCADE,
@@ -1382,13 +1496,13 @@ class AccreditationDecision(models.Model):
         choices=AccreditationTier.choices,
         blank=True,
         default='',
-        verbose_name='درجة شهادة الاعتماد (ذهبي / فضي / برونزي / جيد)'
+        verbose_name='درجة شهادة الاعتماد (ماسي / ذهبي / فضي / برونزي)'
     )
     decree_number = models.CharField(max_length=100, unique=True, verbose_name='رقم القرار الوزاري / قرار المجلس')
     decision_date = models.DateField(verbose_name='تاريخ صدور القرار')
     validity_years = models.PositiveIntegerField(
-        default=5,
-        verbose_name='مدة سريان وثيقة الاعتماد (بالسنوات)'
+        default=7,
+        verbose_name='مدة سريان وثيقة الاعتماد (بالسنوات — دليل 2022: 7 كامل / 4 فضي / 2 برونزي)'
     )
     start_date = models.DateField(null=True, blank=True, verbose_name='تاريخ بدء السريان')
     expiry_date = models.DateField(null=True, blank=True, verbose_name='تاريخ انتهاء السريان')
@@ -1396,6 +1510,32 @@ class AccreditationDecision(models.Model):
     corrective_requirements = models.TextField(
         blank=True,
         verbose_name='الاشتراطات وخطة التحسين الواجب تنفيذها (خاصة للاعتماد المشروط)'
+    )
+    # ضوابط إحالة الرفض للوزير وحظر إعادة التقدم عاماً كاملاً (دليل أبريل 2022 — ص 63)
+    deficit_severity = models.CharField(
+        max_length=20,
+        choices=DeficitSeverity.choices,
+        blank=True,
+        default='',
+        verbose_name='درجة العجز في استيفاء المعايير (شديد / متوسط — عند الرفض)'
+    )
+    unmet_standards_summary = models.TextField(
+        blank=True,
+        verbose_name='المعايير التي لم تطبقها المؤسسة (تُرفع للوزير عند الرفض)'
+    )
+    required_actions_for_accreditation = models.TextField(
+        blank=True,
+        verbose_name='ما يجب على المؤسسة القيام به للحصول على شهادة الاعتماد'
+    )
+    referred_to_minister_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ إحالة قرار الرفض إلى معالي وزير التعليم العالي'
+    )
+    reapplication_blocked_until = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ انتهاء حظر إعادة التقدم للاعتماد (عام كامل من قرار الرفض — ص63)'
     )
     votes_in_favor = models.PositiveIntegerField(default=7, verbose_name='عدد الأصوات المؤيدة')
     votes_against = models.PositiveIntegerField(default=0, verbose_name='عدد الأصوات المعارضة')
@@ -1414,6 +1554,35 @@ class AccreditationDecision(models.Model):
     def tier_meta(self):
         from .tier_utils import get_tier_meta
         return get_tier_meta(self.accreditation_tier)
+
+    @property
+    def conditional_half_duration_date(self):
+        """تاريخ بلوغ منتصف مدة الاعتماد المشروط (دليل أبريل 2022 ص63: لا يُقبل طلب رفع المشروط قبل تجاوز نصف المدة)."""
+        if self.decision_type != self.DecisionType.CONDITIONAL_ACCREDITATION or not self.decision_date:
+            return None
+        from datetime import timedelta
+        half_days = int(((self.validity_years or 2) * 365) / 2)
+        return self.decision_date + timedelta(days=half_days)
+
+    @property
+    def is_eligible_for_conditional_lift(self):
+        """هل تجاوزت المؤسسة نصف مدة الاعتماد المشروط للتقدم بطلب رفعه (ص63)؟"""
+        half_dt = self.conditional_half_duration_date
+        if not half_dt:
+            return False
+        return timezone.localdate() >= half_dt
+
+    def compute_cumulative_remaining_years_for_upgrade(self, upgrade_date=None) -> int:
+        """
+        الاحتساب التراكمي لمدة الاعتماد عند رفع المشروط إلى كامل (دليل أبريل 2022 ص63–64):
+        تُحسب الفترة المنقضية من الاعتماد المشروط ضمن مدة الـ 7 سنوات الكاملة.
+        """
+        ref_date = upgrade_date or timezone.localdate()
+        if not self.decision_date:
+            return 7
+        elapsed_days = max(0, (ref_date - self.decision_date).days)
+        elapsed_years = elapsed_days // 365
+        return max(1, 7 - elapsed_years)
 
 
 class AccreditationCertificate(models.Model):
@@ -1494,6 +1663,9 @@ class AccreditationCertificate(models.Model):
     class Meta:
         verbose_name = 'شهادة اعتماد رسمية'
         verbose_name_plural = 'شهادات الاعتماد الصادرة'
+        indexes = [
+            models.Index(fields=['is_published_in_registry', 'status'], name='idx_cert_pub_stat'),
+        ]
 
     def __str__(self):
         return f"شهادة اعتماد رقم ({self.national_registry_code}) - {self.get_status_display()}"
@@ -1506,6 +1678,32 @@ class AccreditationCertificate(models.Model):
     def tier_meta(self):
         from .tier_utils import get_tier_meta
         return get_tier_meta(self.accreditation_tier)
+
+    @property
+    def expiry_date(self):
+        """تاريخ انتهاء سريان شهادة الاعتماد وفق المدة المعتمدة في القرار (7/4/2 سنوات)."""
+        if not self.issue_date:
+            return None
+        from datetime import timedelta
+        years = getattr(self.decision, 'validity_years', 7) or 7
+        return self.issue_date + timedelta(days=365 * years)
+
+    @property
+    def renewal_window_start_date(self):
+        """بداية نافذة التقدم بطلب تجديد الاعتماد (الشهر الأول من السنة الأخيرة — السنة السابعة للاعتماد الكامل — ص66)."""
+        if not self.issue_date:
+            return None
+        from datetime import timedelta
+        years = getattr(self.decision, 'validity_years', 7) or 7
+        return self.issue_date + timedelta(days=365 * max(0, years - 1))
+
+    @property
+    def is_in_renewal_window(self):
+        """هل الشهادة سارية ودخلت السنة الأخيرة المؤهلة لتقديم طلب التجديد (ص66)؟"""
+        if self.status != self.CertificateStatus.ACTIVE:
+            return False
+        start_dt = self.renewal_window_start_date
+        return bool(start_dt and timezone.localdate() >= start_dt)
 
     @property
     def is_ministry_notified(self):
@@ -2097,6 +2295,10 @@ class SovereignTransaction(models.Model):
         verbose_name = 'معاملة ومراسلة سيادية موحدة'
         verbose_name_plural = 'سجل المعاملات والمراسلات السيادية الموحدة'
         ordering = ['-submission_date', '-created_at']
+        indexes = [
+            models.Index(fields=['status', '-created_at'], name='idx_sov_stat_dt'),
+            models.Index(fields=['transaction_type', 'status'], name='idx_sov_type_stat'),
+        ]
 
     def __str__(self):
         return f"{self.reference_number}: {self.subject} ({self.get_status_display()})"

@@ -1,0 +1,325 @@
+<!-- ====================================================================== -->
+<!-- القسم الرئيسي لعضو مجلس الإدارة: «الجلسات» (3 أقسام فرعية موحّدة)     -->
+<!-- ====================================================================== -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2 py-3"
+         style="background: linear-gradient(90deg, #102a43 0%, #243b53 60%, #1d4e89 100%);">
+        <div>
+            <h5 class="fw-bold mb-0">
+                <i class="fa-solid fa-people-roof text-warning me-2"></i>
+                الجلسات (الدعوات، الجلسات التي بدأت والتصويت، وقرارات الجلسات)
+            </h5>
+            <div class="small text-white-50 mt-1">
+                استقبل دعوات الجلسات وادرس ملفاتها وأكّد حضورك، وشارك في التصويت السري للجلسات المنعقدة، واطلع على القرارات والمحاضر.
+            </div>
+        </div>
+        <div class="d-flex gap-2 small">
+            <span class="badge bg-white text-dark py-2 px-3">إجمالي أصواتي السرية: <strong>{{ my_votes_count }}</strong></span>
+            <span class="badge bg-warning text-dark py-2 px-3">أصواتي على فرق م3: <strong>{{ my_panel_votes_count }}</strong></span>
+        </div>
+    </div>
+
+    <!-- شريط الأقسام الفرعية الثلاثة للعضو -->
+    <div class="card-header bg-light border-bottom p-2">
+        <ul class="nav nav-pills nav-fill gap-1 small">
+            {% for tab in bm_session_sub_tabs %}
+            <li class="nav-item">
+                <a href="{% url 'decisions:board_member_hub' %}?section=1&sub={{ tab.num }}"
+                   class="nav-link py-2 px-2 d-flex justify-content-center align-items-center gap-1 fw-bold {% if active_sub == tab.num %}active shadow-sm{% else %}bg-white border text-dark{% endif %}"
+                   {% if active_sub == tab.num %}style="background-color:#102a43; color:#fff;"{% endif %}>
+                    <i class="fa-solid {{ tab.icon }}"></i>
+                    <span>{{ tab.title }}</span>
+                    {% if tab.badge > 0 %}
+                    <span class="badge rounded-pill {% if active_sub == tab.num %}bg-warning text-dark{% else %}{{ tab.badge_cls }}{% endif %}">{{ tab.badge }} معلّق</span>
+                    {% else %}
+                    <span class="badge rounded-pill {% if active_sub == tab.num %}bg-white text-dark{% else %}bg-light text-dark border{% endif %}">{{ tab.total }}</span>
+                    {% endif %}
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <div class="card-body small">
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 1: دعوات الجلسات وتأكيد الحضور (عرض الجلسة + قبول الدعوة)  -->
+        <!-- ================================================================== -->
+        {% if active_sub == 1 %}
+        {% if bm_invited_sessions %}
+        {% for entry in bm_invited_sessions %}
+        {% with m=entry.meeting att=entry.att %}
+        <div class="card border-primary border-opacity-50 mb-3 shadow-sm">
+            <div class="card-header bg-light d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="badge bg-dark font-monospace">{{ m.meeting_number }}</span>
+                    <strong>{{ m.title|default:m.meeting_number }}</strong>
+                    <span class="badge {{ entry.scope_meta.badge_cls }}">{{ m.get_session_scope_display }}</span>
+                    <span class="badge bg-info text-dark">{{ m.get_status_display }}</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge {% if entry.quorum_met %}bg-success{% else %}bg-warning text-dark{% endif %}">
+                        النصاب: {{ entry.confirmed_count }} / {{ entry.quorum_required }}
+                    </span>
+                    <span class="badge {% if att.status == 'CONFIRMED' or att.status == 'ATTENDED' %}bg-success{% elif att.status == 'APOLOGIZED' %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                        حالتك: {{ att.get_status_display }}
+                    </span>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="text-muted mb-2">
+                    <i class="fa-solid fa-calendar me-1 text-primary"></i> <strong>التاريخ:</strong> {{ m.meeting_date }} {% if m.meeting_time %}({{ m.meeting_time }}){% endif %}
+                    | <i class="fa-solid fa-location-dot me-1 text-primary"></i> <strong>المكان:</strong> {{ m.location }}
+                </div>
+
+                {% if entry.agenda_items %}
+                <div class="mb-3 d-flex flex-wrap gap-1 align-items-center">
+                    <strong class="me-1">الملفات المدرجة ({{ entry.agenda_items|length }}):</strong>
+                    {% for ag in entry.agenda_items %}
+                        {% if ag.evaluation_dossier_id %}
+                        <a href="{% url 'decisions:phase3_dossier_detail' ag.evaluation_dossier.application.pk %}" target="_blank" class="badge bg-primary text-decoration-none">تقييم: {{ ag.evaluation_dossier.dossier_number }}</a>
+                        {% elif ag.panel_proposal_id %}
+                        <a href="{% url 'accreditation:caqa_phase3_console' ag.panel_proposal.application.pk %}" target="_blank" class="badge bg-info text-dark text-decoration-none">فريق م3: {{ ag.panel_proposal.proposal_number }}</a>
+                        {% elif ag.complaint_id %}
+                        <a href="{% url 'grievances:complaint_detail' ag.complaint.pk %}" target="_blank" class="badge bg-dark text-decoration-none">شكوى: {{ ag.complaint.complaint_number }}</a>
+                        {% elif ag.registry_grievance_id %}
+                        <a href="{% url 'grievances:detail' ag.registry_grievance.pk %}" target="_blank" class="badge bg-danger text-decoration-none">تظلم: {{ ag.registry_grievance.grievance_number }}</a>
+                        {% elif ag.policy_id %}
+                        <span class="badge bg-secondary">لائحة: {{ ag.policy.title|truncatechars:28 }}</span>
+                        {% elif ag.standard_version_id %}
+                        <span class="badge bg-secondary">معايير: {{ ag.standard_version.title|truncatechars:28 }}</span>
+                        {% else %}
+                        <span class="badge bg-success">{{ ag.title|truncatechars:38 }}</span>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="d-flex gap-2 flex-wrap align-items-center">
+                    <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-sm btn-outline-primary fw-bold">
+                        <i class="fa-solid fa-eye me-1"></i> عرض الجلسة ودراسة الملفات
+                    </a>
+                    {% if m.status == 'INVITATIONS_SENT' %}
+                        {% if att.status == 'INVITED' or att.status == 'APOLOGIZED' %}
+                        <form method="POST" action="{% url 'decisions:phase3_accept_invite' m.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="from_hub" value="1">
+                            <button type="submit" class="btn btn-sm btn-success fw-bold shadow-sm">
+                                <i class="fa-solid fa-circle-check me-1"></i> قبول الدعوة وتأكيد الحضور (احتساب النصاب)
+                            </button>
+                        </form>
+                        {% endif %}
+                        {% if att.status != 'APOLOGIZED' %}
+                        <form method="POST" action="{% url 'decisions:phase3_apologize_invite' m.pk %}" class="d-flex gap-1 align-items-center">
+                            {% csrf_token %}
+                            <input type="hidden" name="from_hub" value="1">
+                            <input type="text" name="apology_reason" class="form-control form-control-sm" style="max-width:190px;" placeholder="سبب الاعتذار (اختياري)...">
+                            <button type="submit" class="btn btn-sm btn-outline-danger fw-bold">
+                                <i class="fa-solid fa-user-xmark me-1"></i> اعتذار
+                            </button>
+                        </form>
+                        {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% else %}
+        <div class="alert alert-light border text-center py-5 text-muted mb-0">
+            <i class="fa-solid fa-envelope-open-text fs-2 mb-2 d-block opacity-50"></i>
+            لا توجد دعوات جلسات قادمة موجهة إليك حالياً.
+        </div>
+        {% endif %}
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 2: الجلسات التي بدأت (قيد التصويت السري + فرق التقييم م3)   -->
+        <!-- ================================================================== -->
+        {% elif active_sub == 2 %}
+        <!-- 2-أ: الجلسات المنعقدة حالياً -->
+        <h6 class="fw-bold text-success mb-2">
+            <i class="fa-solid fa-tower-broadcast me-1 text-danger"></i>
+            أ) الجلسات المنعقدة حالياً ({{ bm_active_sessions|length }})
+        </h6>
+        {% if bm_active_sessions %}
+        {% for entry in bm_active_sessions %}
+        {% with m=entry.meeting att=entry.att %}
+        <div class="card border-success border-2 mb-3 shadow-sm">
+            <div class="card-header bg-success text-white d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div>
+                    <span class="badge bg-warning text-dark font-monospace">{{ m.meeting_number }}</span>
+                    <strong class="ms-2">{{ m.title|default:m.meeting_number }}</strong>
+                    <span class="badge bg-white text-dark ms-1">{{ m.get_session_scope_display }}</span>
+                </div>
+                <span class="badge bg-dark">منعقدة حالياً — حالتك: {{ att.get_status_display }}</span>
+            </div>
+            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="text-muted">
+                    <strong>البنود المدرجة:</strong> {{ entry.agenda_items|length }} | <strong>المكان:</strong> {{ m.location }}
+                </div>
+                <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-sm btn-success fw-bold shadow-sm px-3">
+                    <i class="fa-solid fa-door-open me-1"></i> دخول قاعة الجلسة والتصويت السري
+                </a>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% endif %}
+
+        <!-- 2-ب: بطاقات التصويت السري المفتوحة مباشرة -->
+        {% if my_ballots %}
+        <h6 class="fw-bold text-primary mt-3 mb-2">
+            <i class="fa-solid fa-check-to-slot me-1"></i>
+            ب) صناديق الاقتراع السري المفتوحة الآن ({{ my_ballots|length }})
+        </h6>
+        {% for item in my_ballots %}
+        {% with b=item.ballot %}
+        <div class="card border-primary mb-3 shadow-sm">
+            <div class="card-header bg-light d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div>
+                    <span class="badge bg-dark font-monospace">{{ b.meeting.meeting_number }}</span>
+                    <strong class="ms-2">{{ b.title }}</strong>
+                </div>
+                <a href="{% url 'decisions:phase3_meeting_room' b.meeting.pk %}" class="btn btn-xs btn-outline-primary py-0 px-2 fw-bold">عرض الملفات بقاعة الجلسة</a>
+            </div>
+            <div class="card-body">
+                {% if item.conflicted %}
+                <div class="alert alert-danger py-2 mb-0"><i class="fa-solid fa-shield-halved me-1"></i> حظر تضارب المصالح (COI): أنت محجوب نظامياً عن التصويت على هذا البند.</div>
+                {% elif item.has_voted %}
+                <div class="alert alert-success py-2 mb-0"><i class="fa-solid fa-lock me-1"></i> تم تسجيل صوتك السري المشفّر بنجاح في هذا البند.</div>
+                {% elif not item.eligible %}
+                <div class="alert alert-warning py-2 mb-0">التصويت مقتصر على الأعضاء المؤكِّدين لحضور الجلسة.</div>
+                {% else %}
+                <form method="POST" action="{% url 'decisions:phase3_cast_vote' b.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="from_hub" value="1">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <select name="vote_choice" class="form-select form-select-sm fw-bold" required>
+                                {% if b.is_tiered %}
+                                    {% for code, label in tiered_vote_choices %}
+                                    <option value="{{ code }}">{{ label }}</option>
+                                    {% endfor %}
+                                {% else %}
+                                    {% for code, label in vote_choices %}
+                                    <option value="{{ code }}">{{ label }}</option>
+                                    {% endfor %}
+                                {% endif %}
+                            </select>
+                        </div>
+                        <div class="col-md-3"><input type="text" name="abstain_justification" class="form-control form-control-sm" placeholder="ملاحظة العضو (اختياري)..."></div>
+                        <div class="col-md-3"><input type="text" name="voter_recommendations" class="form-control form-control-sm" placeholder="توصيات العضو (اختياري)..."></div>
+                        <div class="col-md-2"><button type="submit" class="btn btn-sm btn-success w-100 fw-bold">اعتماد صوتي</button></div>
+                    </div>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% endif %}
+
+        <!-- 2-ج: التصويت الفردي على مقترحات فرق التقييم الخارجي (المرحلة 3) -->
+        {% if bm_panel_proposals %}
+        <h6 class="fw-bold text-info-emphasis border-top pt-3 mt-3 mb-2">
+            <i class="fa-solid fa-users-gear me-1 text-info"></i>
+            ج) التصويت الفردي المفتوح على مرشحي فرق التقييم الخارجي — المرحلة 3 ({{ bm_panel_proposals|length }})
+        </h6>
+        {% for item in bm_panel_proposals %}
+        {% with p=item.proposal %}
+        <div class="card border-info mb-2 shadow-sm">
+            <div class="card-body py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <span class="badge bg-dark font-monospace">{{ p.proposal_number }}</span>
+                    <strong class="ms-2">{{ p.application.institution.name }}</strong>
+                    <span class="badge bg-light text-dark border ms-1">{{ p.get_voting_mode_display }}</span>
+                    <div class="text-muted mt-1">
+                        صوّتّ على <strong>{{ item.voted_count }}</strong> من <strong>{{ item.proposed_count }}</strong> مرشحين
+                        {% if item.pending_for_me > 0 %}— <span class="text-danger fw-bold">متبقّي ({{ item.pending_for_me }}) بانتظار صوتك</span>{% else %}— <span class="text-success fw-bold">اكتمل تصويتك ✓</span>{% endif %}
+                    </div>
+                </div>
+                <a href="{% url 'accreditation:caqa_phase3_console' p.application.pk %}" class="btn btn-sm btn-info text-dark fw-bold">
+                    <i class="fa-solid fa-check-to-slot me-1"></i> فتح بطاقة التصويت الفردي (م3)
+                </a>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% endif %}
+
+        {% if not bm_active_sessions and not my_ballots and not bm_panel_proposals %}
+        <div class="alert alert-light border text-center py-5 text-muted mb-0">
+            <i class="fa-solid fa-check-to-slot fs-2 mb-2 d-block opacity-50"></i>
+            لا توجد جلسات منعقدة حالياً أو تصويتات مفتوحة في هذه اللحظة.
+        </div>
+        {% endif %}
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 3: قرارات وتقارير الجلسات المنتهية                         -->
+        <!-- ================================================================== -->
+        {% elif active_sub == 3 %}
+        <h6 class="fw-bold text-dark mb-2">
+            <i class="fa-solid fa-landmark me-1 text-primary"></i>
+            أ) سجل الجلسات المنتهية التي شاركت بها وتقاريرها ومحاضرها ({{ bm_concluded_sessions|length }})
+        </h6>
+        {% if bm_concluded_sessions %}
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr><th>رقم واسم الجلسة</th><th>التصنيف</th><th>التاريخ</th><th>الحالة</th><th>التقارير والمحضر</th></tr>
+                </thead>
+                <tbody>
+                    {% for entry in bm_concluded_sessions %}
+                    {% with m=entry.meeting %}
+                    <tr>
+                        <td><span class="font-monospace fw-bold">{{ m.meeting_number }}</span> {% if m.title %}<div class="text-muted small">{{ m.title }}</div>{% endif %}</td>
+                        <td><span class="badge {{ entry.scope_meta.badge_cls }}">{{ m.get_session_scope_display }}</span></td>
+                        <td class="font-monospace">{{ m.meeting_date }}</td>
+                        <td><span class="badge {% if m.status == 'CANCELLED' %}bg-danger{% else %}bg-dark{% endif %}">{{ m.get_status_display }}</span></td>
+                        <td>
+                            <div class="btn-group btn-group-sm">
+                                <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-outline-primary">القاعة</a>
+                                {% if m.status != 'CANCELLED' %}
+                                <a href="{% url 'decisions:phase3_session_results_report' m.pk %}" target="_blank" class="btn btn-outline-success">تقرير النتائج</a>
+                                <a href="{% url 'decisions:meeting_minutes_print' m.pk %}" target="_blank" class="btn btn-outline-dark">المحضر</a>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endwith %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-light border text-muted mb-4">لا توجد جلسات منتهية مسجلة لك بعد.</div>
+        {% endif %}
+
+        <h6 class="fw-bold text-success border-top pt-3 mb-2">
+            <i class="fa-solid fa-award me-1"></i>
+            ب) قرارات الاعتماد الصادرة عن جلساتك ({{ my_meetings_decisions|length }})
+        </h6>
+        {% if my_meetings_decisions %}
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered align-middle mb-0">
+                <thead class="table-light"><tr><th>رقم القرار</th><th>المؤسسة</th><th>الجلسة</th><th>القرار والدرجة</th><th>الشهادة</th></tr></thead>
+                <tbody>
+                    {% for dec in my_meetings_decisions %}
+                    <tr>
+                        <td class="font-monospace fw-bold">{{ dec.decree_number }}</td>
+                        <td>{{ dec.application.institution.name }}</td>
+                        <td class="font-monospace">{% if dec.meeting %}{{ dec.meeting.meeting_number }}{% else %}—{% endif %}</td>
+                        <td><span class="badge bg-success">{{ dec.get_decision_type_display }}</span> {% if dec.accreditation_tier %}<span class="badge bg-warning text-dark">{{ dec.get_accreditation_tier_display }}</span>{% endif %}</td>
+                        <td>{% if dec.certificate %}<a href="{% url 'decisions:certificate_detail' dec.certificate.pk %}" class="btn btn-xs btn-outline-success py-0 px-2">عرض الشهادة</a>{% else %}—{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="text-muted">لا توجد قرارات اعتماد صادرة عن جلساتك بعد.</div>
+        {% endif %}
+        {% endif %}
+
+    </div>
+</div>

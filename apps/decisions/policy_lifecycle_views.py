@@ -42,7 +42,6 @@ from .models import (
 
 POLICY_DRAFT_CREATOR_ROLES = {
     User.Roles.DG_ACCREDITATION,
-    User.Roles.DG_EVALUATION,
     User.Roles.DG_FINANCE_ADMIN,
     User.Roles.DG_QUALITY,
     User.Roles.LEGAL_DIRECTOR,
@@ -84,7 +83,6 @@ UNIVERSITY_ROLES = {
 
 INTERNAL_DIRECTORATE_ROLES = {
     User.Roles.DG_ACCREDITATION,
-    User.Roles.DG_EVALUATION,
     User.Roles.DG_FINANCE_ADMIN,
     User.Roles.DG_QUALITY,
     User.Roles.LEGAL_DIRECTOR,
@@ -122,7 +120,7 @@ def get_audience_roles(target_audience):
     if target_audience == CouncilPolicy.TargetAudience.INTERNAL_DIRECTORATES:
         return INTERNAL_DIRECTORATE_ROLES | COUNCIL_GOVERNANCE_ROLES
     if target_audience == CouncilPolicy.TargetAudience.EXTERNAL_REVIEWERS:
-        return {User.Roles.EXTERNAL_REVIEWER, User.Roles.DG_EVALUATION} | COUNCIL_GOVERNANCE_ROLES
+        return {User.Roles.EXTERNAL_REVIEWER, User.Roles.DG_ACCREDITATION} | COUNCIL_GOVERNANCE_ROLES
     if target_audience == CouncilPolicy.TargetAudience.COUNCIL_GOVERNANCE:
         return COUNCIL_GOVERNANCE_ROLES | {User.Roles.LEGAL_DIRECTOR}
     # ALL_STAKEHOLDERS
@@ -626,7 +624,7 @@ def publish_and_enforce_policy(request, policy_pk):
                     )
             elif policy.policy_type == CouncilPolicy.PolicyType.ACCREDITATION_STANDARDS:
                 for ev in User.objects.filter(
-                    role__in=[User.Roles.DG_EVALUATION, User.Roles.DG_ACCREDITATION],
+                    role__in=[User.Roles.DG_ACCREDITATION, User.Roles.DG_ACCREDITATION],
                     is_active=True,
                     approval_status=User.ApprovalStatus.APPROVED,
                 ):

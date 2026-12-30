@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from .models import User, AuditLog, Notification
+from .models import User, AuditLog, Notification, UserProfileDocument
 
 @admin.register(User)
 class CustomUserAdmin(UserAdmin):
@@ -26,7 +26,29 @@ class CustomUserAdmin(UserAdmin):
                 'evaluator_certificate_number',
             )
         }),
+        ('الملف الشخصي والصورة والسيرة الذاتية', {
+            'fields': (
+                'profile_photo',
+                'job_title',
+                'highest_degree',
+                'years_of_experience',
+                'city',
+                'bio',
+                'academic_profile_url',
+                'cv_file',
+                'cv_visibility',
+                'cv_updated_at',
+                'profile_updated_at',
+            )
+        }),
     )
+
+
+@admin.register(UserProfileDocument)
+class UserProfileDocumentAdmin(admin.ModelAdmin):
+    list_display = ('user', 'category', 'title', 'visibility', 'is_verified', 'uploaded_at')
+    list_filter = ('category', 'visibility', 'is_verified', 'uploaded_at')
+    search_fields = ('user__username', 'user__first_name', 'user__last_name', 'title', 'issuing_authority')
 
 @admin.register(Notification)
 class NotificationAdmin(admin.ModelAdmin):

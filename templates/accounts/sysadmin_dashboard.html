@@ -112,6 +112,72 @@
             </div>
         </div>
     </div>
+
+    {% if modern_stats %}
+    <!-- Modern Platform Pillars Row -->
+    <hr class="my-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h6 class="fw-bold text-success mb-0">
+            <i class="fa-solid fa-layer-group me-1"></i>
+            مؤشرات المنظومات الحديثة والتكامل مع الوزارة والذكاء الاصطناعي والهويات
+        </h6>
+        <div class="d-flex gap-2 flex-wrap">
+            {% if modern_stats.maintenance_mode %}
+            <span class="badge bg-danger"><i class="fa-solid fa-screwdriver-wrench me-1"></i> وضع الصيانة مفعّل حالياً</span>
+            {% else %}
+            <span class="badge bg-success"><i class="fa-solid fa-globe me-1"></i> البوابة متاحة للعمل الطبيعي</span>
+            {% endif %}
+            <span class="badge {% if modern_stats.demo_panel_unlocked %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                <i class="fa-solid {% if modern_stats.demo_panel_unlocked %}fa-lock-open{% else %}fa-lock{% endif %} me-1"></i>
+                قائمة الدخول التجريبية: {% if modern_stats.demo_panel_unlocked %}مفتوحة{% else %}مقفلة{% endif %}
+            </span>
+        </div>
+    </div>
+    <div class="row g-3">
+        <div class="col-6 col-md-4 col-lg-3">
+            <div class="p-3 border rounded bg-white h-100 border-start border-4 border-primary">
+                <div class="text-muted small fw-bold">الافتتاح والتراخيص (الوزارة والمجلس)</div>
+                <div class="fs-4 fw-bold text-primary">{{ modern_stats.opening_requests_total }} طلب افتتاح</div>
+                <div class="small text-muted mt-1">تراخيص نشطة: <strong>{{ modern_stats.active_licenses_count }}</strong></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-3">
+            <div class="p-3 border rounded bg-white h-100 border-start border-4 border-danger">
+                <div class="text-muted small fw-bold">دورة التظلمات المستقلة</div>
+                <div class="fs-4 fw-bold text-danger">{{ modern_stats.grievances_total }} تظلم</div>
+                <div class="small mt-1"><span class="badge bg-warning text-dark">قيد النظر: {{ modern_stats.grievances_open }}</span></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-3">
+            <div class="p-3 border rounded bg-white h-100 border-start border-4 border-success">
+                <div class="text-muted small fw-bold">التحسين (6 مراحل) والأوامر المشتركة</div>
+                <div class="fs-4 fw-bold text-success">{{ modern_stats.improvement_cycles_total }} دورة تحسين</div>
+                <div class="small text-muted mt-1">أوامر مشتركة: <strong>{{ modern_stats.joint_orders_total }}</strong> (معلقة: {{ modern_stats.joint_orders_pending }})</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-3">
+            <div class="p-3 border rounded bg-white h-100 border-start border-4 border-info">
+                <div class="text-muted small fw-bold">المساعد الذكي (CAQA AI) والإعلام</div>
+                <div class="fs-4 fw-bold text-info">{{ modern_stats.assistant_kb_articles }} مقال معرفي</div>
+                <div class="small mt-1">
+                    <span class="badge bg-primary">محادثات: {{ modern_stats.assistant_conversations }}</span>
+                    <span class="badge {% if modern_stats.assistant_unresolved_gaps > 0 %}bg-warning text-dark{% else %}bg-success{% endif %}">فجوات: {{ modern_stats.assistant_unresolved_gaps }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="col-12">
+            <div class="p-3 border rounded bg-light d-flex flex-wrap justify-content-between align-items-center gap-3 small">
+                <div><i class="fa-solid fa-id-card text-primary me-1"></i> <strong>جاهزية الملفات الشخصية والهويات:</strong></div>
+                <div>صور شخصية: <span class="badge bg-primary">{{ modern_stats.users_with_avatar }}</span></div>
+                <div>سير ذاتية (CV): <span class="badge bg-success">{{ modern_stats.users_with_cv }}</span></div>
+                <div>وثائق شخصية: <span class="badge bg-info text-dark">{{ modern_stats.profile_documents_total }}</span></div>
+                <div>تواقيع معتمدة: <span class="badge bg-dark">{{ modern_stats.users_with_signature }}</span></div>
+                <div>منشورات إعلامية: <span class="badge bg-secondary">{{ modern_stats.media_posts_count }}</span> • شريط الأخبار: <span class="badge bg-warning text-dark">{{ modern_stats.active_ticker_items }}</span></div>
+                <div>تقارير جودة وطنية (مادة 41): <span class="badge bg-success">{{ modern_stats.quality_reports_total }}</span></div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 </div>
 
 <!-- ========================================================================= -->

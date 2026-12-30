@@ -73,7 +73,7 @@
                 <div class="small text-muted mb-2">تأكيد الحضور والاعتذار، الاطلاع على الملفات الكاملة للبنود، تسجيل المداخلات والتحفظات، والتصويت:</div>
                 {% for inv in my_invitations|slice:":4" %}
                 <div class="d-flex justify-content-between align-items-center border-bottom py-1 small">
-                    <a href="{% url 'decisions:meeting_detail' inv.meeting.pk %}" class="fw-bold text-decoration-none">{{ inv.meeting.meeting_number }}</a>
+                    <a href="{% url 'decisions:phase3_meeting_room' inv.meeting.pk %}" class="fw-bold text-decoration-none">{{ inv.meeting.meeting_number }}</a>
                     <span class="badge bg-secondary">{{ inv.get_status_display }}</span>
                 </div>
                 {% empty %}
@@ -91,7 +91,11 @@
                 <div class="small text-muted mb-2">توجيه الدعوات، رصد الحضور والانسحاب، تدوين المداخلات والتحفظات، وإعداد إصدارات المحاضر:</div>
                 {% for m in meetings|slice:":4" %}
                 <div class="d-flex justify-content-between align-items-center border-bottom py-1 small">
-                    <a href="{% url 'decisions:meeting_detail' m.pk %}" class="fw-bold text-decoration-none">{{ m.meeting_number }} ({{ m.meeting_date }})</a>
+                    {% if user.is_superuser or user.role == 'COUNCIL_CHAIRMAN' or user.role == 'COUNCIL_BOARD_MEMBER' or user.role == 'COUNCIL_VICE_CHAIRMAN' %}
+                    <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="fw-bold text-decoration-none">{{ m.meeting_number }} ({{ m.meeting_date }})</a>
+                    {% else %}
+                    <a href="{% url 'decisions:meeting_minutes_print' m.pk %}" target="_blank" class="fw-bold text-decoration-none">{{ m.meeting_number }} ({{ m.meeting_date }})</a>
+                    {% endif %}
                     <span class="badge bg-dark">{{ m.get_status_display }}</span>
                 </div>
                 {% endfor %}

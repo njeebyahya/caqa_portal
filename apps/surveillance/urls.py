@@ -19,6 +19,7 @@ urlpatterns = [
     path('cycle/<int:cycle_pk>/stage5/closure-report/', cycle_views.cycle_submit_closure_report, name='cycle_submit_closure_report'),
     path('cycle/<int:cycle_pk>/stage6/docket-board/', cycle_views.cycle_docket_in_board_meeting, name='cycle_docket_board'),
     path('cycle/<int:cycle_pk>/stage6/final-decision/', cycle_views.cycle_issue_final_board_decision, name='cycle_final_decision'),
+    path('cycle/<int:decision_pk>/request-conditional-lift/', cycle_views.cycle_request_conditional_lift, name='cycle_request_conditional_lift'),
     
     # Continuous Improvement Plan Workflow
     path('plan/<int:plan_pk>/submit/', views.plan_submit, name='plan_submit'),

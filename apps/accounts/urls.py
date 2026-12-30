@@ -2,7 +2,9 @@ from django.urls import path
 from . import views
 from . import sysadmin_views
 from . import branding_views
+from . import profile_views
 from . import it_director_hub_views
+from . import autofill_views
 
 app_name = 'accounts'
 
@@ -13,6 +15,19 @@ urlpatterns = [
     path('select-role/', views.select_role_view, name='select_role'),
     path('pending-approval/', views.pending_approval_view, name='pending_approval'),
     path('profile/', branding_views.profile_view, name='profile'),
+    path('profile/update-info/', profile_views.profile_update_info, name='profile_update_info'),
+    path('profile/avatar/upload/', profile_views.profile_upload_avatar, name='profile_upload_avatar'),
+    path('profile/avatar/delete/', profile_views.profile_delete_avatar, name='profile_delete_avatar'),
+    path('profile/cv/upload/', profile_views.profile_upload_cv, name='profile_upload_cv'),
+    path('profile/cv/visibility/', profile_views.profile_update_cv_visibility, name='profile_update_cv_visibility'),
+    path('profile/cv/delete/', profile_views.profile_delete_cv, name='profile_delete_cv'),
+    path('profile/cv/print/', profile_views.profile_printable_cv_view, name='profile_printable_cv'),
+    path('profile/documents/upload/', profile_views.profile_upload_document, name='profile_upload_document'),
+    path('profile/documents/<int:doc_id>/visibility/', profile_views.profile_toggle_document_visibility, name='profile_toggle_document_visibility'),
+    path('profile/documents/<int:doc_id>/delete/', profile_views.profile_delete_document, name='profile_delete_document'),
+    path('profile/password/change/', profile_views.profile_change_password, name='profile_change_password'),
+    path('users/<int:user_id>/dossier/', profile_views.user_official_dossier_view, name='user_official_dossier'),
+    path('users/<int:user_id>/cv/print/', profile_views.profile_printable_cv_view, name='user_printable_cv'),
     path('profile/signature/save/', branding_views.profile_save_signature, name='profile_save_signature'),
     path('profile/signature/delete/', branding_views.profile_delete_signature, name='profile_delete_signature'),
     path('profile/stamp/save/', branding_views.profile_save_stamp, name='profile_save_stamp'),
@@ -34,7 +49,11 @@ urlpatterns = [
     path('sysadmin/workflow-monitor/', sysadmin_views.sysadmin_workflow_monitor_view, name='sysadmin_workflow_monitor'),
     path('sysadmin/security-center/', sysadmin_views.sysadmin_security_center_view, name='sysadmin_security_center'),
     path('sysadmin/audit-logs/', sysadmin_views.sysadmin_audit_logs_view, name='sysadmin_audit_logs'),
+    path('sysadmin/audit-logs/export-csv/', sysadmin_views.sysadmin_export_audit_logs_csv_view, name='sysadmin_export_audit_logs_csv'),
+    path('sysadmin/users/export-csv/', sysadmin_views.sysadmin_export_users_csv_view, name='sysadmin_export_users_csv'),
+    path('sysadmin/sessions/', sysadmin_views.sysadmin_sessions_view, name='sysadmin_sessions'),
     path('sysadmin/backups/', sysadmin_views.sysadmin_backups_view, name='sysadmin_backups'),
+    path('sysadmin/backups/<int:backup_id>/download/', sysadmin_views.sysadmin_download_backup_view, name='sysadmin_download_backup'),
     path('sysadmin/health/', sysadmin_views.sysadmin_system_health_view, name='sysadmin_system_health'),
 
     # Admin & Council Board Member User Role Management
@@ -76,4 +95,6 @@ urlpatterns = [
     path('library/<int:doc_id>/download/', views.library_download_view, name='library_download'),
     # Institutional Vault (مستودع التقارير واللوائح والسياسات والترشيحات والشهادات)
     path('institutional-documents/', views.institutional_documents_hub, name='institutional_documents_hub'),
+    # Smart Auto-Fill Assistant Live Context API (Phase 1 Core)
+    path('api/autofill-context/', autofill_views.api_autofill_context, name='api_autofill_context'),
 ]

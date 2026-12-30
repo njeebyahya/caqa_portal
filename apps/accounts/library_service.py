@@ -100,7 +100,6 @@ def get_authorized_recipients(sender):
     # STRICT Hub & Spoke: Inter-directorate + Secretariat + Secretary General + Chairman + Admin (NO direct University/Reviewer bypass).
     directorates = [
         User.Roles.DG_ACCREDITATION,
-        User.Roles.DG_EVALUATION,
         User.Roles.DG_QUALITY,
         User.Roles.DG_FINANCE_ADMIN,
         User.Roles.IT_DIRECTOR,
@@ -215,7 +214,6 @@ def sync_system_assets_to_library(user=None):
             User.Roles.COUNCIL_CHAIRMAN,
             User.Roles.COUNCIL_VICE_CHAIRMAN,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
-            User.Roles.DG_EVALUATION,
             User.Roles.DG_ACCREDITATION,
         ],
         is_active=True
@@ -319,7 +317,6 @@ def sync_system_assets_to_library(user=None):
                 role__in=[
                     User.Roles.COUNCIL_SECRETARY_GENERAL,
                     User.Roles.DG_ACCREDITATION,
-                    User.Roles.DG_EVALUATION,
                     User.Roles.DG_QUALITY,
                 ],
                 is_active=True
@@ -354,7 +351,7 @@ def sync_system_assets_to_library(user=None):
             leader_member = app.review_team.members.filter(role_in_team__in=['TEAM_LEADER', 'LEAD_REVIEWER', 'CHAIR']).first() or app.review_team.members.first()
             if leader_member:
                 team_leader = leader_member.user
-        dg_eval = User.objects.filter(role=User.Roles.DG_EVALUATION, is_active=True).first()
+        dg_eval = User.objects.filter(role=User.Roles.DG_ACCREDITATION, is_active=True).first()
         owner = team_leader or dg_eval or sec_gen or chairman
         title = f"تقرير التقييم والمراجعة الميدانية الخارجية - {inst.name} [{app.application_number}]"
 
@@ -387,7 +384,6 @@ def sync_system_assets_to_library(user=None):
         council_leaders = User.objects.filter(
             role__in=[
                 User.Roles.COUNCIL_SECRETARY_GENERAL,
-                User.Roles.DG_EVALUATION,
                 User.Roles.DG_ACCREDITATION,
                 User.Roles.COUNCIL_CHAIRMAN,
             ],
@@ -493,7 +489,6 @@ def sync_system_assets_to_library(user=None):
         # Share evidence with DG_EVALUATION, DG_ACCREDITATION, and Board when in evaluation or council review
         ev_recipients = User.objects.filter(
             role__in=[
-                User.Roles.DG_EVALUATION,
                 User.Roles.DG_ACCREDITATION,
                 User.Roles.COUNCIL_SECRETARY_GENERAL,
                 User.Roles.COUNCIL_CHAIRMAN,
@@ -770,7 +765,6 @@ def sync_system_assets_to_library(user=None):
             Q(role__in=[
                 User.Roles.COUNCIL_SECRETARY,
                 User.Roles.DG_ACCREDITATION,
-                User.Roles.DG_EVALUATION,
                 User.Roles.DG_FINANCE_ADMIN,
                 User.Roles.COUNCIL_SECRETARY_GENERAL,
             ]),
@@ -824,7 +818,6 @@ def sync_system_assets_to_library(user=None):
             Q(role__in=[
                 User.Roles.DG_FINANCE_ADMIN,
                 User.Roles.DG_ACCREDITATION,
-                User.Roles.DG_EVALUATION,
                 User.Roles.COUNCIL_SECRETARY_GENERAL,
                 User.Roles.COUNCIL_SECRETARY,
             ]),

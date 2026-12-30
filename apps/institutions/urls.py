@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, opening_views, license_vault_views, university_mgmt_views
+from . import views, opening_views, license_vault_views, university_mgmt_views, internal_qa_views
 
 app_name = 'institutions'
 
@@ -29,6 +29,10 @@ urlpatterns = [
     path('opening/', opening_views.opening_requests_dashboard, name='opening_dashboard'),
     path('opening/create/', opening_views.opening_request_create, name='opening_create'),
     path('opening/<int:pk>/', opening_views.opening_request_detail, name='opening_detail'),
+    path('opening/<int:pk>/tables-2023/', opening_views.opening_tables_2023, name='opening_tables_2023'),
+    path('opening/<int:pk>/evaluation-2023/', opening_views.opening_evaluation_2023, name='opening_evaluation_2023'),
+    path('opening/<int:pk>/report-2023/', opening_views.opening_report_2023, name='opening_report_2023'),
+    path('opening/req-evidence/<int:ev_resp_pk>/', opening_views.opening_req_evidence_file_view, name='opening_req_evidence_file'),
     path('opening/<int:pk>/stage1/save-submit/', opening_views.opening_save_indicators_and_submit, name='opening_save_submit'),
     path('opening/<int:pk>/stage1/dean-endorse/', opening_views.opening_dean_endorse, name='opening_dean_endorse'),
     path('opening/<int:pk>/stage1/president-endorse/', opening_views.opening_president_endorse, name='opening_president_endorse'),
@@ -40,7 +44,10 @@ urlpatterns = [
     path('opening/<int:pk>/stage3/verify-fee/', opening_views.opening_verify_fee_payment, name='opening_verify_fee'),
     path('opening/<int:pk>/stage3/desk-review/', opening_views.opening_desk_review, name='opening_desk_review'),
     path('opening/<int:pk>/stage4/assign-committee/', opening_views.opening_assign_committee, name='opening_assign_committee'),
+    path('opening/<int:pk>/stage4/coi/', opening_views.opening_committee_coi_action, name='opening_committee_coi'),
+    path('opening/<int:pk>/stage4/visit-plan/', opening_views.opening_create_visit_plan, name='opening_create_visit_plan'),
     path('opening/<int:pk>/stage4/field-report/', opening_views.opening_submit_field_report, name='opening_field_report'),
+    path('opening/<int:pk>/stage4/dg-review/', opening_views.opening_dg_technical_review, name='opening_dg_technical_review'),
     path('opening/<int:pk>/stage5/secretariat-memo/', opening_views.opening_secretariat_memo, name='opening_secretariat_memo'),
     path('opening/<int:pk>/stage5/secgen-elevate/', opening_views.opening_secgen_elevate, name='opening_secgen_elevate'),
     path('opening/<int:pk>/stage5/docket-board/', opening_views.opening_docket_board_meeting, name='opening_docket_board'),
@@ -62,4 +69,10 @@ urlpatterns = [
     path('licenses-vault/<int:pk>/document/', license_vault_views.license_document_download, name='license_document_download'),
     path('licenses-vault/api/usable/', license_vault_views.api_usable_licenses, name='api_usable_licenses'),
     path('verify-license/<uuid:verification_uuid>/', license_vault_views.license_public_verify, name='license_public_verify'),
+
+    # أدوات نظام الجودة الداخلي للجامعات (قرار 16/2020 + مصفوفة PILOs ص41 + خطة التحسين 7 أعمدة ص51)
+    path('<int:inst_pk>/internal-qa/', internal_qa_views.internal_qa_hub, name='internal_qa_hub'),
+    path('<int:inst_pk>/internal-qa/qa-center/save/', internal_qa_views.save_qa_center_profile, name='save_qa_center_profile'),
+    path('<int:inst_pk>/internal-qa/pilo/add/', internal_qa_views.add_program_pilo, name='add_program_pilo'),
+    path('<int:inst_pk>/internal-qa/improvement-item/add/', internal_qa_views.add_internal_improvement_item, name='add_internal_improvement_item'),
 ]

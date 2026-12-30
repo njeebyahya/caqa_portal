@@ -104,17 +104,83 @@
     </div>
     {% endif %}
 
-    <!-- 4. Council Chairman ONLY: Create Meeting & Embed this Comprehensive Dossier -->
+    <!-- 4. Council Chairman ONLY: Unified Sessions Pipeline Action -->
     {% if can_chairman_create_meeting %}
     <div class="card border-dark border-2 shadow-sm mb-4 bg-light">
         <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
             <div>
-                <h5 class="fw-bold text-dark mb-1"><i class="fa-solid fa-gavel text-primary me-2"></i> إجراء رئيس مجلس الاعتماد: إنشاء جلسة وإدراج هذا الملف الجامع</h5>
-                <div class="small text-muted">يمكنك إنشاء جلسة جديدة وتحديد نصابها وإدراج هذا الملف الجامع (وأي تظلمات أو تقارير أخرى) ثم دعوة أعضاء المجلس.</div>
+                <h5 class="fw-bold text-dark mb-1"><i class="fa-solid fa-gavel text-primary me-2"></i> إجراء رئيس مجلس الاعتماد: إدراج الملف الجامع (7 مكونات) في جلسة تصويت</h5>
+                <div class="small text-muted">يمكنك إدراج هذا الملف الجامع في جلسة عبر منظومة إدارة الجلسات الموحّدة أو إنشاء جلسة جديدة ودعوة الأعضاء للتصويت السري المشفّر.</div>
             </div>
-            <a href="{% url 'decisions:phase3_meeting_create' %}?dossier_id={{ dossier.pk }}" class="btn btn-primary fw-bold px-4 py-2 shadow-sm">
-                <i class="fa-solid fa-calendar-plus me-1"></i> إنشاء جلسة وإدراج الملف الجامع فيها
-            </a>
+            <div class="d-flex gap-2 flex-wrap">
+                <a href="/decisions/chairman-hub/?section=1" class="btn btn-primary fw-bold px-4 py-2 shadow-sm">
+                    <i class="fa-solid fa-people-roof me-1"></i> فتح منظومة الجلسات الموحّدة
+                </a>
+                <a href="{% url 'accreditation:caqa_phase6_console' app.pk %}" class="btn btn-outline-dark fw-bold px-3 py-2">
+                    <i class="fa-solid fa-award me-1"></i> شاشة المرحلة (خ)
+                </a>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- ========================================================================= -->
+    <!-- المكونات السبعة الرسمية للملف الجامع (دليل أبريل 2022م: مخرجات أ–ح)       -->
+    <!-- ========================================================================= -->
+    {% if seven_components %}
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span><i class="fa-solid fa-layer-group text-warning me-2"></i> مكونات الملف الجامع السبعة الرسمية (مخرجات المراحل أ – ح)</span>
+            <span class="badge bg-warning text-dark">7 مكونات معتمدة</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:6%;">#</th>
+                            <th style="width:38%;">المكون الرسمي</th>
+                            <th style="width:14%;">الجاهزية</th>
+                            <th>التفاصيل والمرجع</th>
+                            <th style="width:12%;">الوثيقة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for comp in seven_components %}
+                        <tr>
+                            <td class="fw-bold text-center"><span class="badge {% if comp.ready %}bg-success{% else %}bg-secondary{% endif %}">{{ comp.num }}</span></td>
+                            <td class="fw-bold text-dark">{{ comp.title }}</td>
+                            <td>
+                                {% if comp.ready %}<span class="badge bg-success">مكتمل ومرفق ✓</span>
+                                {% else %}<span class="badge bg-warning text-dark">قيد الاستكمال</span>{% endif %}
+                            </td>
+                            <td class="text-muted">{{ comp.detail }}</td>
+                            <td>
+                                <a href="{{ comp.url }}" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold">عرض</a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if tech_review_committee %}
+    <div class="card border-info shadow-sm mb-4">
+        <div class="card-header bg-info-subtle fw-bold d-flex justify-content-between align-items-center">
+            <span><i class="fa-solid fa-clipboard-check text-primary me-1"></i> خلاصة لجنة المراجعة الفنية والمحضر المشترك (المكون #7 — ص61–62)</span>
+            <span class="badge {% if tech_review_committee.status == 'JOINT_MINUTES_READY' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ tech_review_committee.get_status_display }}</span>
+        </div>
+        <div class="card-body small">
+            <div><strong>رئيس اللجنة:</strong> {% if tech_review_committee.chair_member %}{{ tech_review_committee.chair_member.get_full_name|default:tech_review_committee.chair_member.username }}{% else %}—{% endif %}</div>
+            {% if tech_review_committee.joint_discussion_minutes %}
+            <div class="mt-2 p-2 bg-light rounded border" style="white-space: pre-line;"><strong>المحضر المشترك المعتمد:</strong> {{ tech_review_committee.joint_discussion_minutes }}</div>
+            {% endif %}
+            {% if final_report and final_report.uni_recommendations_reply_text %}
+            <div class="mt-2 p-2 bg-success bg-opacity-10 rounded border border-success" style="white-space: pre-line;"><strong>رد الجامعة الرسمي على توصيات المجلس:</strong> {{ final_report.uni_recommendations_reply_text }}</div>
+            {% endif %}
         </div>
     </div>
     {% endif %}

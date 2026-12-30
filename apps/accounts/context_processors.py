@@ -54,13 +54,19 @@ def branding_context(request):
         can_manage_logos = bool(request.user.is_superuser or request.user.role in LOGO_HUB_ALLOWED_ROLES)
     try:
         from apps.accounts.models import SystemConfiguration
-        cfg = SystemConfiguration.objects.only('council_logo', 'mohe_logo', 'portal_name_ar').first()
+        cfg = SystemConfiguration.objects.only(
+            'council_logo', 'mohe_logo', 'portal_name_ar', 'portal_name_en',
+            'ministry_name_ar', 'ministry_name_en', 'enable_smart_autofill',
+        ).first()
         if cfg:
             return {
                 'council_logo_url': cfg.council_logo_url,
                 'mohe_logo_url': cfg.mohe_logo_url,
                 'portal_branding_config': cfg,
+                'official_ministry_name_ar': cfg.ministry_name_ar,
+                'official_council_name_ar': cfg.portal_name_ar,
                 'can_manage_branding_logos': can_manage_logos,
+                'smart_autofill_enabled': bool(cfg.enable_smart_autofill),
             }
     except Exception:
         pass
@@ -69,4 +75,5 @@ def branding_context(request):
         'mohe_logo_url': '',
         'portal_branding_config': None,
         'can_manage_branding_logos': can_manage_logos,
+        'smart_autofill_enabled': True,
     }

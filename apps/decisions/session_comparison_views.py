@@ -459,6 +459,8 @@ def discover_meeting_comparable_files(meeting):
         # B. Opening Readiness Dossier (if OpeningRequest docketed)
         # ------------------------------------------------------------------
         if opening_req:
+            from apps.institutions.establishment_2023_engine import compute_program_establishment_2023_summary
+            ev23 = compute_program_establishment_2023_summary(opening_req, persist=False)
             k_op = f"opening_dossier:{item.pk}"
             f_op = {
                 'key': k_op,
@@ -466,19 +468,19 @@ def discover_meeting_comparable_files(meeting):
                 'agenda_item_id': item.pk,
                 'application_id': None,
                 'app': None,
-                'title': f"ملف جاهزية الافتتاح ({opening_req.request_number}): {opening_req.proposed_name}",
-                'short_title': f"جاهزية افتتاح {opening_req.proposed_name}",
+                'title': f"ملف استحداث البرنامج ({opening_req.request_number}): {opening_req.proposed_name}",
+                'short_title': f"استحداث {opening_req.proposed_name}",
                 'subtitle': f"{opening_req.institution.name} — {opening_req.get_entity_type_display()}",
-                'category_badge': 'دورة الافتتاح',
+                'category_badge': 'دورة استحداث البرامج 2023م',
                 'icon': 'fa-door-open',
-                'source_authority': "اللجنة الميدانية + سكرتارية الأمانة + الأمين العام",
-                'metric_label': 'الطاقة الاستيعابية المقترحة',
-                'metric_value': f"{opening_req.field_recommended_capacity or opening_req.proposed_capacity} مقعداً",
-                'metric_pct': None,
-                'recommendation': opening_req.get_stage_display(),
-                'strengths': _truncate(opening_req.field_readiness_report or opening_req.secretariat_final_memo or '—'),
-                'gaps': _truncate(opening_req.secgen_endorsement_notes or '—'),
-                'summary': _truncate(opening_req.secretariat_final_memo or opening_req.field_readiness_report),
+                'source_authority': "اللجنة الميدانية + مدير عام الاعتماد والترخيص (دليل 2023م)",
+                'metric_label': 'النتيجة الموزونة (2023م) / السعة',
+                'metric_value': f"{ev23['weighted_total_score']}% | {opening_req.field_recommended_capacity or opening_req.proposed_capacity} مقعداً",
+                'metric_pct': float(ev23['weighted_total_score']),
+                'recommendation': ev23['verdict_label'],
+                'strengths': _truncate(opening_req.field_readiness_report or opening_req.dg_technical_review_notes or '—'),
+                'gaps': _truncate(opening_req.dg_technical_review_notes or opening_req.secgen_endorsement_notes or '—'),
+                'summary': _truncate(opening_req.dg_technical_review_notes or opening_req.field_readiness_report or opening_req.secretariat_final_memo),
                 'date_display': str(opening_req.updated_at.date()),
             }
             item_files.append(f_op)

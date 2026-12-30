@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, pdf_services, minister_views, phase3_views, council_hubs_views, policy_lifecycle_views, sovereign_hubs_views, promulgation_views, admin_cleanup_views, media_center_views, session_comparison_views, mohe_joint_views
+from . import views, pdf_services, minister_views, phase3_views, council_hubs_views, policy_lifecycle_views, sovereign_hubs_views, promulgation_views, admin_cleanup_views, media_center_views, session_comparison_views, mohe_joint_views, session_pipeline_views
 
 app_name = 'decisions'
 
@@ -61,6 +61,16 @@ urlpatterns = [
     path('chairman-hub/policy/<int:policy_pk>/approve/', council_hubs_views.chairman_approve_policy, name='chairman_approve_policy'),
     path('board-member-hub/', council_hubs_views.board_member_hub_dashboard, name='board_member_hub'),
 
+    # Unified Council Sessions, Voting & Decisions Pipeline Endpoints (6 Subsections — Chairman Exclusive)
+    path('pipeline/meetings/create-draft/', session_pipeline_views.pipeline_create_draft_meeting, name='pipeline_create_draft_meeting'),
+    path('pipeline/meetings/<int:meeting_pk>/update/', session_pipeline_views.pipeline_update_meeting, name='pipeline_update_meeting'),
+    path('pipeline/meetings/<int:meeting_pk>/delete-draft/', session_pipeline_views.pipeline_delete_draft_meeting, name='pipeline_delete_draft_meeting'),
+    path('pipeline/attach-file/', session_pipeline_views.pipeline_attach_file, name='pipeline_attach_file'),
+    path('pipeline/meetings/<int:meeting_pk>/detach/<int:item_pk>/', session_pipeline_views.pipeline_detach_item, name='pipeline_detach_item'),
+    path('pipeline/return-file/', session_pipeline_views.pipeline_return_file, name='pipeline_return_file'),
+    path('pipeline/standards/<int:sv_pk>/decide/', session_pipeline_views.pipeline_decide_standard_version, name='pipeline_decide_standard_version'),
+    path('pipeline/decisions/<int:decision_pk>/certificate-action/', session_pipeline_views.pipeline_certificate_tier_decision, name='pipeline_certificate_tier_decision'),
+
     # Phase 3 Strict Council Governance & Decision Cycle Endpoints
     path('phase3/send-final-to-secgen/<int:app_pk>/', phase3_views.dg_eval_send_final_to_secgen, name='phase3_dg_eval_send_secgen'),
     path('phase3/send-acc-to-secgen/<int:app_pk>/', phase3_views.dg_acc_send_reports_to_secgen, name='phase3_dg_acc_send_secgen'),
@@ -70,11 +80,14 @@ urlpatterns = [
     path('phase3/meetings/<int:meeting_pk>/', phase3_views.phase3_meeting_room, name='phase3_meeting_room'),
     path('phase3/meetings/<int:meeting_pk>/invite/', phase3_views.chairman_invite_board_members, name='phase3_invite_members'),
     path('phase3/meetings/<int:meeting_pk>/accept/', phase3_views.board_member_accept_invitation, name='phase3_accept_invite'),
+    path('phase3/meetings/<int:meeting_pk>/apologize/', phase3_views.board_member_apologize_invitation, name='phase3_apologize_invite'),
     path('phase3/meetings/<int:meeting_pk>/start/', phase3_views.chairman_start_session, name='phase3_start_session'),
     path('phase3/meetings/<int:meeting_pk>/end/', phase3_views.chairman_end_session, name='phase3_end_session'),
+    path('phase3/meetings/<int:meeting_pk>/cancel/', phase3_views.chairman_cancel_meeting, name='phase3_cancel_meeting'),
     path('phase3/meetings/<int:meeting_pk>/results-report/', phase3_views.phase3_session_results_report, name='phase3_session_results_report'),
     path('phase3/meetings/<int:meeting_pk>/analytical-comparison/', session_comparison_views.phase3_analytical_comparison, name='phase3_analytical_comparison'),
     path('phase3/ballots/<int:ballot_pk>/vote/', phase3_views.board_member_cast_vote, name='phase3_cast_vote'),
+    path('phase3/ballots/<int:ballot_pk>/resolve-tie/', phase3_views.chairman_resolve_ballot_tie, name='phase3_resolve_tie'),
     path('phase3/issue-decision/<int:app_pk>/', phase3_views.chairman_issue_final_decision, name='phase3_issue_decision'),
 
     path('workspace/', views.council_governance_dashboard, name='council_workspace'),

@@ -1,0 +1,158 @@
+{% comment %}
+بطاقة مخرجات أدوات نظام ضمان الجودة الداخلي للجامعة — قابلة لإعادة الاستخدام في:
+- تقديم طلب الاعتماد (/accreditation/create/)
+- المرحلة 2: التقييم الذاتي (مع زر الاعتماد السريع كشواهد رسمية)
+- المرحلة 3: فحص الجاهزية (2024م)
+- المرحلتان 4 و5: المراجعة المكتبية والزيارة الميدانية
+- المرحلة 6: الملف الجامع واتخاذ القرار النهائي
+{% endcomment %}
+{% if internal_qa_snapshot %}
+<div class="card border-0 shadow-sm mb-4 border-start border-4 {% if internal_qa_snapshot.readiness_level == 'READY' %}border-success{% elif internal_qa_snapshot.readiness_level == 'PARTIAL' %}border-warning{% else %}border-danger{% endif %}">
+    <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+        <div class="fw-bold text-dark">
+            <i class="fa-solid fa-shield-halved text-primary me-1"></i>
+            مخرجات نظام ضمان الجودة الداخلي للمؤسسة (قرار 16/2020 + مصفوفة PILOs ص41 + خطة التحسين 7 أعمدة ص51)
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="badge {{ internal_qa_snapshot.readiness_badge_class }}">
+                الجاهزية الداخلية: {{ internal_qa_snapshot.readiness_score_pct }}%
+            </span>
+            {% if internal_qa_snapshot.synced_checklist_count %}
+            <span class="badge bg-info text-dark">
+                <i class="fa-solid fa-link me-1"></i> {{ internal_qa_snapshot.synced_checklist_count }} شاهد مُدرج آلياً
+            </span>
+            {% endif %}
+            <a href="{{ internal_qa_snapshot.hub_url }}" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold">
+                <i class="fa-solid fa-up-right-from-square me-1"></i> فتح مركز الجودة الداخلي
+            </a>
+        </div>
+    </div>
+    <div class="card-body small py-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div class="text-muted">{{ internal_qa_snapshot.readiness_label }}</div>
+            {% if show_sync_button and app %}
+            <form method="post" action="{% url 'accreditation:phase2_sync_internal_qa' app.pk %}" class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-success btn-sm fw-bold shadow-sm" {% if not internal_qa_snapshot.has_any_syncable_data %}disabled title="أدخل بيانات الجودة الداخلية في المركز أولاً"{% endif %}>
+                    <i class="fa-solid fa-wand-magic-sparkles me-1"></i>
+                    اعتماد وإدراج مخرجات الجودة الداخلية كشواهد رسمية في ملف الطلب
+                </button>
+            </form>
+            {% endif %}
+        </div>
+
+        <div class="progress mb-3" style="height: 7px;">
+            <div class="progress-bar {% if internal_qa_snapshot.readiness_level == 'READY' %}bg-success{% elif internal_qa_snapshot.readiness_level == 'PARTIAL' %}bg-warning{% else %}bg-danger{% endif %}"
+                 role="progressbar"
+                 style="width: {{ internal_qa_snapshot.readiness_score_pct }}%;"></div>
+        </div>
+
+        <div class="row g-2">
+            <!-- 1. QA Center & 5 Mandatory Units (Decree 16/2020 - p.31) -->
+            <div class="col-md-4">
+                <div class="border rounded p-2 h-100 bg-white">
+                    <div class="fw-bold text-primary mb-1">
+                        1. مركز ضمان الجودة والوحدات الـ 5 (ص31)
+                        <span class="badge bg-primary-subtle text-primary float-end">{{ internal_qa_snapshot.active_units_count }}/5</span>
+                    </div>
+                    <div class="text-muted mb-1">
+                        القرار: <strong>{{ internal_qa_snapshot.qa_profile.establishment_decree_number|default:"غير موثّق" }}</strong>
+                        | العميد/المدير: <strong>{{ internal_qa_snapshot.qa_profile.director_name|default:"—" }}</strong>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1">
+                        {% for u in internal_qa_snapshot.units_list %}
+                        <span class="badge {% if u.active and internal_qa_snapshot.profile_saved %}bg-success-subtle text-success border border-success-subtle{% else %}bg-light text-muted border{% endif %}" style="font-size:.72rem;">
+                            {% if u.active and internal_qa_snapshot.profile_saved %}✓{% else %}✗{% endif %} {{ u.name }}
+                        </span>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. PILOs Matrix (p.41) -->
+            <div class="col-md-4">
+                <div class="border rounded p-2 h-100 bg-white">
+                    <div class="fw-bold text-dark mb-1">
+                        2. مصفوفة نواتج التعلم PILOs (ص41)
+                        <span class="badge bg-dark float-end">{{ internal_qa_snapshot.pilos_count }} ناتج</span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-1 mb-1">
+                        <span class="badge bg-light text-dark border">المعرفة: {{ internal_qa_snapshot.pilo_domain_counts.KNOWLEDGE }}</span>
+                        <span class="badge bg-light text-dark border">الذهنية: {{ internal_qa_snapshot.pilo_domain_counts.COGNITIVE }}</span>
+                        <span class="badge bg-light text-dark border">المهنية: {{ internal_qa_snapshot.pilo_domain_counts.PROFESSIONAL }}</span>
+                        <span class="badge bg-light text-dark border">العامة: {{ internal_qa_snapshot.pilo_domain_counts.GENERAL }}</span>
+                    </div>
+                    {% if internal_qa_snapshot.pilos %}
+                    <div class="text-muted" style="font-size:.76rem;">
+                        {% for p in internal_qa_snapshot.pilos|slice:":2" %}
+                        <div class="text-truncate"><strong class="font-monospace">{{ p.code }}</strong>: {{ p.statement }}</div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-muted fst-italic" style="font-size:.76rem;">لا توجد نواتج تعلم موثّقة بعد.</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- 3. 7-Column Internal Improvement Plan (p.51) -->
+            <div class="col-md-4">
+                <div class="border rounded p-2 h-100 bg-white">
+                    <div class="fw-bold text-success mb-1">
+                        3. خطة التحسين الذاتية (7 أعمدة — ص51)
+                        <span class="badge bg-success float-end">{{ internal_qa_snapshot.improvement_count }} بند</span>
+                    </div>
+                    <div class="text-muted mb-1">
+                        مكتمل: <strong>{{ internal_qa_snapshot.improvement_completed }}</strong>
+                        | قيد التنفيذ: <strong>{{ internal_qa_snapshot.improvement_in_progress }}</strong>
+                    </div>
+                    {% if internal_qa_snapshot.improvement_items %}
+                    <div class="text-muted" style="font-size:.76rem;">
+                        {% for imp in internal_qa_snapshot.improvement_items|slice:":2" %}
+                        <div class="text-truncate">• <strong>{{ imp.standard_field }}</strong> ({{ imp.timeframe_display }})</div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-muted fst-italic" style="font-size:.76rem;">لا توجد بنود خطة تحسين ذاتية بعد.</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        {% if not compact_mode and internal_qa_snapshot.improvement_items %}
+        <details class="mt-2">
+            <summary class="text-primary fw-bold" style="cursor:pointer;">
+                <i class="fa-solid fa-table me-1"></i> عرض معاينة جدول خطة التحسين الذاتية (الأعمدة السبعة الرسمية — ص51)
+            </summary>
+            <div class="table-responsive mt-2">
+                <table class="table table-sm table-bordered mb-0" style="font-size:.78rem;">
+                    <thead class="table-light">
+                        <tr>
+                            <th>1. جوانب التحسين</th>
+                            <th>2. مقترحات التحسين</th>
+                            <th>3. آليات التنفيذ</th>
+                            <th>4. مؤشرات التنفيذ</th>
+                            <th>5. فترة التنفيذ</th>
+                            <th>6. الجهة المسؤولة</th>
+                            <th>7. الموارد المطلوبة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in internal_qa_snapshot.improvement_items|slice:":5" %}
+                        <tr>
+                            <td class="fw-bold">{{ row.standard_field }}</td>
+                            <td>{{ row.required_improvement|truncatechars:70 }}</td>
+                            <td>{{ row.implementation_activities|truncatechars:70 }}</td>
+                            <td>{{ row.performance_indicator|truncatechars:60 }}</td>
+                            <td class="text-nowrap">{{ row.timeframe_display }}</td>
+                            <td>{{ row.responsible_party }}</td>
+                            <td>{{ row.required_resources|default:"—" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+        {% endif %}
+    </div>
+</div>
+{% endif %}

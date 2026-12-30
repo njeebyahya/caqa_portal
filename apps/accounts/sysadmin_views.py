@@ -12,25 +12,32 @@ Provides:
 9. Security & Governance Center + Immutable Audit Logs
 10. Backup & Protected Restore Management (SHA-256 Checksum + Pre-Restore Backup)
 """
+import csv
 import hashlib
+import io
 import os
 import platform
 import secrets
 import shutil
+import sqlite3
 import string
 import sys
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import connection, transaction
 from django.db.models import Count, Q, Sum
-from django.http import HttpResponseForbidden
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils._os import safe_join
+
+from apps.accounts.middleware import terminate_user_sessions, validate_password_strength
 
 from apps.accounts.models import (
     AuditLog,
@@ -46,6 +53,7 @@ from apps.accounts.models import (
     User,
     UserDocument,
     UserPermissionOverride,
+    UserProfileDocument,
     record_audit_log,
     send_notification,
 )
@@ -82,6 +90,31 @@ from apps.surveillance.models import AnnualMonitoringReport, ContinuousImproveme
 # ==============================================================================
 # 1. STRICT BACKEND AUTHORIZATION GUARD FOR SYSTEM ADMINISTRATOR
 # ==============================================================================
+
+
+def _safe_int(raw_value, default, min_val=None, max_val=None):
+    """Safely parses an integer parameter without raising ValueError/TypeError."""
+    try:
+        val = int(str(raw_value).strip())
+    except (ValueError, TypeError):
+        return default
+    if min_val is not None:
+        val = max(min_val, val)
+    if max_val is not None:
+        val = min(max_val, val)
+    return val
+
+
+def _safe_date(raw_value):
+    """Safely parses an ISO YYYY-MM-DD date string or returns None."""
+    raw = (raw_value or '').strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
+
 
 SOVEREIGN_PROTECTED_ROLES = {
     User.Roles.ADMIN,
@@ -194,13 +227,46 @@ def detect_permission_conflicts():
     return conflicts
 
 
+def _collect_all_model_referenced_media_paths():
+    """
+    Dynamically scans EVERY FileField / ImageField across all installed project models
+    so the storage analyzer accurately distinguishes truly orphaned disk files from
+    active avatars, CVs, profile docs, signatures, stamps, branding logos, grievances,
+    opening licenses, invoices, council attachments, media center assets, and QR codes.
+    """
+    from django.apps import apps as django_apps
+    from django.db import models as django_models
+
+    referenced = set()
+    scanned_fields_count = 0
+    for model in django_apps.get_models():
+        file_fields = [
+            f.name for f in model._meta.get_fields()
+            if isinstance(f, django_models.FileField)
+        ]
+        if not file_fields:
+            continue
+        scanned_fields_count += len(file_fields)
+        try:
+            for row in model.objects.values_list(*file_fields).iterator():
+                for val in row:
+                    if val:
+                        referenced.add(os.path.normpath(str(val)))
+        except Exception:
+            continue
+    return referenced, scanned_fields_count
+
+
 def calculate_storage_metrics():
     """
-    Calculates real storage usage across EvidenceDocument, UserDocument, and media directory.
+    Calculates real storage usage across EvidenceDocument, UserDocument, UserProfileDocument,
+    User CVs, and the physical media directory.
     """
     ev_bytes = EvidenceDocument.objects.aggregate(total=Sum('file_size_bytes'))['total'] or 0
     lib_bytes = UserDocument.objects.aggregate(total=Sum('file_size_bytes'))['total'] or 0
-    db_recorded_bytes = ev_bytes + lib_bytes
+    pdoc_bytes = UserProfileDocument.objects.aggregate(total=Sum('file_size_bytes'))['total'] or 0
+    cv_bytes = User.objects.aggregate(total=Sum('cv_size_bytes'))['total'] or 0
+    db_recorded_bytes = ev_bytes + lib_bytes + pdoc_bytes + cv_bytes
 
     disk_media_bytes = 0
     disk_files_count = 0
@@ -223,13 +289,16 @@ def calculate_storage_metrics():
     else:
         formatted = f"{total_bytes / (1024 * 1024):.2f} MB"
 
+    pdocs_count = UserProfileDocument.objects.count()
+    cvs_count = User.objects.exclude(cv_file='').exclude(cv_file__isnull=True).count()
     return {
         'total_bytes': total_bytes,
         'formatted': formatted,
         'disk_files_count': disk_files_count,
         'evidences_count': EvidenceDocument.objects.count(),
         'library_docs_count': UserDocument.objects.filter(is_archived=False).count(),
-        'total_documents_count': EvidenceDocument.objects.count() + UserDocument.objects.filter(is_archived=False).count(),
+        'profile_docs_count': pdocs_count + cvs_count,
+        'total_documents_count': EvidenceDocument.objects.count() + UserDocument.objects.filter(is_archived=False).count() + pdocs_count + cvs_count,
     }
 
 
@@ -383,7 +452,9 @@ def sysadmin_dashboard_view(request):
     if action_filter:
         audit_qs = audit_qs.filter(action__icontains=action_filter)
     if date_from:
-        audit_qs = audit_qs.filter(created_at__date__gte=date_from)
+        parsed_from = _safe_date(date_from)
+        if parsed_from:
+            audit_qs = audit_qs.filter(created_at__date__gte=parsed_from)
 
     activity = {
         'recent_registered_users': User.objects.select_related('institution').order_by('-date_joined')[:6],
@@ -406,8 +477,45 @@ def sysadmin_dashboard_view(request):
         'recent_backups': SystemBackupRecord.objects.select_related('created_by').order_by('-created_at')[:5],
     }
 
+    # Modern Platform Pillars Metrics (Opening, Grievances, 6-Stage Improvement, MoHE Joint, AI, Media, Profiles)
+    from apps.accounts.views import is_demo_panel_unlocked
+    from apps.assistant.models import AssistantConversation, AssistantMessage, KnowledgeArticle
+    from apps.decisions.models import JointEnforcementOrder, MediaNewsPost, NationalQualityStatusReport, NewsTickerItem
+    from apps.grievances.models import GrievanceAppeal as IndependentGrievanceAppeal
+    from apps.institutions.models import HigherEducationLicense, OpeningRequest
+    from apps.surveillance.models import ImprovementSurveillanceCycle
+
+    sys_cfg = SystemConfiguration.get_solo()
+    modern_stats = {
+        'opening_requests_total': OpeningRequest.objects.count(),
+        'active_licenses_count': HigherEducationLicense.objects.filter(
+            status=HigherEducationLicense.LicenseStatus.ACTIVE
+        ).count(),
+        'grievances_total': IndependentGrievanceAppeal.objects.count(),
+        'grievances_open': IndependentGrievanceAppeal.objects.filter(is_closed=False).count(),
+        'improvement_cycles_total': ImprovementSurveillanceCycle.objects.count(),
+        'improvement_cycles_active': ImprovementSurveillanceCycle.objects.filter(final_decided_at__isnull=True).count(),
+        'joint_orders_total': JointEnforcementOrder.objects.count(),
+        'joint_orders_pending': JointEnforcementOrder.objects.filter(executed_at__isnull=True).count(),
+        'quality_reports_total': NationalQualityStatusReport.objects.count(),
+        'assistant_conversations': AssistantConversation.objects.count(),
+        'assistant_kb_articles': KnowledgeArticle.objects.filter(is_active=True).count(),
+        'assistant_unresolved_gaps': AssistantMessage.objects.filter(
+            sender='BOT', confidence_score__lt=0.35, gap_resolved=False
+        ).count(),
+        'media_posts_count': MediaNewsPost.objects.filter(is_published=True).count(),
+        'active_ticker_items': NewsTickerItem.objects.filter(is_active=True).count(),
+        'users_with_signature': User.objects.exclude(signature_image='').exclude(signature_image__isnull=True).count(),
+        'users_with_avatar': User.objects.exclude(profile_photo='').exclude(profile_photo__isnull=True).count(),
+        'users_with_cv': User.objects.exclude(cv_file='').exclude(cv_file__isnull=True).count(),
+        'profile_documents_total': UserProfileDocument.objects.count(),
+        'maintenance_mode': sys_cfg.maintenance_mode,
+        'demo_panel_unlocked': is_demo_panel_unlocked(),
+    }
+
     return render(request, 'accounts/sysadmin_dashboard.html', {
         'stats': stats,
+        'modern_stats': modern_stats,
         'activity': activity,
         'health': health,
         'conflicts': detect_permission_conflicts(),
@@ -429,7 +537,7 @@ def admin_create_user_view(request):
     Allows authorized System Administrator to create a new user account safely.
     Never stores plaintext passwords; prevents unauthorized privilege escalation.
     """
-    if not require_sysadmin_access(request, 'can_manage_user_accounts'):
+    if not require_sysadmin_access(request, 'can_manage_user_accounts', allow_it_director=False):
         return HttpResponseForbidden("غير مصرح لك بإنشاء حسابات المستخدمين.")
 
     if request.method != 'POST':
@@ -444,8 +552,13 @@ def admin_create_user_view(request):
     phone = request.POST.get('phone', '').strip()
     academic_title = request.POST.get('academic_title', '').strip()
 
-    if not username or not email or not password or len(password) < 8:
-        messages.error(request, "يرجى إدخال اسم المستخدم والبريد الإلكتروني وكلمة مرور لا تقل عن 8 خانات.")
+    if not username or not email or not password:
+        messages.error(request, "يرجى إدخال اسم المستخدم والبريد الإلكتروني وكلمة المرور.")
+        return redirect('accounts:admin_users_dashboard')
+
+    pwd_ok, pwd_err = validate_password_strength(password)
+    if not pwd_ok:
+        messages.error(request, pwd_err)
         return redirect('accounts:admin_users_dashboard')
 
     if User.objects.filter(username=username).exists():
@@ -519,7 +632,7 @@ def admin_edit_user_view(request, user_id):
     """
     Allows System Administrator to edit permitted account information.
     """
-    if not require_sysadmin_access(request, 'can_manage_user_accounts'):
+    if not require_sysadmin_access(request, 'can_manage_user_accounts', allow_it_director=False):
         return HttpResponseForbidden("غير مصرح لك بتعديل حسابات المستخدمين.")
 
     if request.method != 'POST':
@@ -588,7 +701,7 @@ def admin_toggle_user_active_view(request, user_id):
     Protects critical system accounts (najeebADMIN, self, last active superuser)
     and never deletes accounts referenced by official records.
     """
-    if not require_sysadmin_access(request, 'can_manage_user_accounts'):
+    if not require_sysadmin_access(request, 'can_manage_user_accounts', allow_it_director=False):
         return HttpResponseForbidden("غير مصرح لك بتفعيل أو تعطيل الحسابات.")
 
     if request.method != 'POST':
@@ -617,6 +730,10 @@ def admin_toggle_user_active_view(request, user_id):
     target_user.is_active = not prev_state
     target_user.save(update_fields=['is_active'])
 
+    terminated_sessions = 0
+    if not target_user.is_active:
+        terminated_sessions = terminate_user_sessions(target_user.pk)
+
     action_code = 'USER_ACTIVATED' if target_user.is_active else 'USER_DEACTIVATED'
     state_label = 'تفعيل' if target_user.is_active else 'تعطيل آمن'
     record_audit_log(
@@ -624,7 +741,7 @@ def admin_toggle_user_active_view(request, user_id):
         action=action_code,
         target_model='User',
         target_id=target_user.pk,
-        details=f"{state_label} لحساب المستخدم (@{target_user.username}) مع الحفاظ الكامل على السجلات الرسمية المرتبطة",
+        details=f"{state_label} لحساب المستخدم (@{target_user.username}) (جلسات منتهية فوراً: {terminated_sessions}) مع الحفاظ الكامل على السجلات الرسمية المرتبطة",
         request=request,
     )
     messages.success(request, f"تم {state_label} حساب المستخدم (@{target_user.username}) بنجاح.")
@@ -636,7 +753,7 @@ def admin_toggle_user_lock_view(request, user_id):
     """
     Locks or unlocks a user account for security reasons.
     """
-    if not require_sysadmin_access(request, 'can_manage_user_accounts'):
+    if not require_sysadmin_access(request, 'can_manage_user_accounts', allow_it_director=False):
         return HttpResponseForbidden("غير مصرح لك بقفل أو فك قفل الحسابات.")
 
     if request.method != 'POST':
@@ -672,15 +789,16 @@ def admin_toggle_user_lock_view(request, user_id):
         target_user.locked_at = timezone.now()
         target_user.lock_reason = reason
         target_user.save(update_fields=['is_locked', 'locked_at', 'lock_reason'])
+        terminated_sessions = terminate_user_sessions(target_user.pk)
         record_audit_log(
             user=request.user,
             action='USER_ACCOUNT_LOCKED',
             target_model='User',
             target_id=target_user.pk,
-            details=f"قفل أمني لحساب المستخدم (@{target_user.username}). السبب: {reason}",
+            details=f"قفل أمني لحساب المستخدم (@{target_user.username}) وإنهاء ({terminated_sessions}) جلسة نشطة فوراً. السبب: {reason}",
             request=request,
         )
-        messages.warning(request, f"تم قفل حساب المستخدم (@{target_user.username}) أمنياً.")
+        messages.warning(request, f"تم قفل حساب المستخدم (@{target_user.username}) أمنياً وإنهاء جلساته النشطة فوراً.")
 
     return redirect('accounts:admin_users_dashboard')
 
@@ -689,9 +807,9 @@ def admin_toggle_user_lock_view(request, user_id):
 def admin_reset_user_password_view(request, user_id):
     """
     Initiates a secure password reset for a user account.
-    Never logs or displays plaintext passwords in audit records.
+    Never logs plaintext passwords in audit records; terminates active sessions immediately.
     """
-    if not require_sysadmin_access(request, 'can_manage_user_accounts'):
+    if not require_sysadmin_access(request, 'can_manage_user_accounts', allow_it_director=False):
         return HttpResponseForbidden("غير مصرح لك بإعادة تعيين كلمات المرور.")
 
     if request.method != 'POST':
@@ -703,25 +821,38 @@ def admin_reset_user_password_view(request, user_id):
         return HttpResponseForbidden("حماية الحسابات السيادية: لا يمكن إعادة تعيين كلمة مرور حساب سيادي أو مشرف أعلى إلا بواسطة Superuser.")
 
     new_password = request.POST.get('new_password', '').strip()
+    was_auto_generated = False
 
     if not new_password:
+        # Guarantee strong mix of uppercase, lowercase, digits, and symbol
+        core = [
+            secrets.choice(string.ascii_uppercase),
+            secrets.choice(string.ascii_lowercase),
+            secrets.choice(string.digits),
+            secrets.choice('!@#$%'),
+        ]
         alphabet = string.ascii_letters + string.digits + "!@#$%"
-        new_password = ''.join(secrets.choice(alphabet) for _ in range(12))
+        core.extend(secrets.choice(alphabet) for _ in range(8))
+        secrets.SystemRandom().shuffle(core)
+        new_password = ''.join(core)
+        was_auto_generated = True
 
-    if len(new_password) < 8:
-        messages.error(request, "يجب ألا تقل كلمة المرور الجديدة عن 8 خانات.")
+    pwd_ok, pwd_err = validate_password_strength(new_password)
+    if not pwd_ok:
+        messages.error(request, pwd_err)
         return redirect('accounts:admin_users_dashboard')
 
     target_user.set_password(new_password)
     target_user.failed_login_attempts = 0
     target_user.save(update_fields=['password', 'failed_login_attempts'])
+    terminated_sessions = terminate_user_sessions(target_user.pk)
 
     record_audit_log(
         user=request.user,
         action='USER_PASSWORD_RESET_INITIATED',
         target_model='User',
         target_id=target_user.pk,
-        details=f"إعادة تعيين كلمة المرور أمنياً لحساب (@{target_user.username}) بواسطة مدير النظام [REDACTED]",
+        details=f"إعادة تعيين كلمة المرور أمنياً لحساب (@{target_user.username}) بواسطة مدير النظام وإنهاء ({terminated_sessions}) جلسة نشطة [REDACTED]",
         request=request,
     )
 
@@ -732,7 +863,14 @@ def admin_reset_user_password_view(request, user_id):
         url="/accounts/profile/",
     )
 
-    messages.success(request, f"تمت إعادة تعيين كلمة المرور لحساب (@{target_user.username}) وتشفيرها بنجاح.")
+    if was_auto_generated:
+        messages.success(
+            request,
+            f"تمت إعادة تعيين كلمة المرور لحساب (@{target_user.username}) وإنهاء جلساته النشطة. "
+            f"كلمة المرور المؤقتة (تُعرض لمرة واحدة فقط ولا تُحفظ في السجلات): {new_password}"
+        )
+    else:
+        messages.success(request, f"تمت إعادة تعيين كلمة المرور لحساب (@{target_user.username}) وتشفيرها وإنهاء جلساته النشطة بنجاح.")
     return redirect('accounts:admin_users_dashboard')
 
 
@@ -903,6 +1041,77 @@ def sysadmin_reference_data_view(request):
                 )
                 messages.success(request, f"تمت إضافة البرنامج الأكاديمي ({prog.name}) بنجاح.")
 
+        elif action == 'edit_institution':
+            inst = get_object_or_404(Institution, pk=request.POST.get('institution_id'))
+            new_name = request.POST.get('name', inst.name).strip()
+            new_gov = request.POST.get('governorate', inst.governorate).strip()
+            if not new_name:
+                messages.error(request, "اسم المؤسسة مطلوب.")
+            elif Institution.objects.filter(name=new_name).exclude(pk=inst.pk).exists():
+                messages.error(request, f"منع التكرار: الاسم ({new_name}) مستخدم لمؤسسة أخرى.")
+            else:
+                old_name = inst.name
+                inst.name = new_name
+                inst.governorate = new_gov or inst.governorate
+                inst.president_name = request.POST.get('president_name', inst.president_name).strip() or inst.president_name
+                inst.official_email = request.POST.get('official_email', inst.official_email).strip() or inst.official_email
+                inst.official_phone = request.POST.get('official_phone', inst.official_phone).strip() or inst.official_phone
+                inst.save(update_fields=['name', 'governorate', 'president_name', 'official_email', 'official_phone'])
+                record_audit_log(
+                    user=request.user,
+                    action='REFERENCE_INSTITUTION_UPDATED',
+                    target_model='Institution',
+                    target_id=inst.pk,
+                    details=f"تحديث بيانات المؤسسة المرجعية من ({old_name}) إلى ({inst.name}) - المحافظة ({inst.governorate}).",
+                    request=request,
+                )
+                messages.success(request, f"تم تحديث بيانات المؤسسة ({inst.name}) بنجاح.")
+
+        elif action == 'edit_college':
+            col = get_object_or_404(College.objects.select_related('institution'), pk=request.POST.get('college_id'))
+            new_name = request.POST.get('name', col.name).strip()
+            if not new_name:
+                messages.error(request, "اسم الكلية مطلوب.")
+            elif College.objects.filter(institution=col.institution, name=new_name).exclude(pk=col.pk).exists():
+                messages.error(request, f"منع التكرار: الكلية ({new_name}) مسجلة مسبقاً في ({col.institution.name}).")
+            else:
+                old_name = col.name
+                col.name = new_name
+                col.dean_name = request.POST.get('dean_name', col.dean_name).strip()
+                col.save(update_fields=['name', 'dean_name'])
+                record_audit_log(
+                    user=request.user,
+                    action='REFERENCE_COLLEGE_UPDATED',
+                    target_model='College',
+                    target_id=col.pk,
+                    details=f"تحديث بيانات الكلية من ({old_name}) إلى ({col.name}) في ({col.institution.name}).",
+                    request=request,
+                )
+                messages.success(request, f"تم تحديث بيانات الكلية ({col.name}) بنجاح.")
+
+        elif action == 'edit_program':
+            prog = get_object_or_404(AcademicProgram.objects.select_related('college__institution'), pk=request.POST.get('program_id'))
+            new_name = request.POST.get('name', prog.name).strip()
+            new_code = request.POST.get('code', prog.code).strip().upper()
+            new_cap = _safe_int(request.POST.get('approved_seat_capacity'), prog.approved_seat_capacity or 0, min_val=0, max_val=50000)
+            if not new_name:
+                messages.error(request, "اسم البرنامج الأكاديمي مطلوب.")
+            else:
+                old_name = prog.name
+                prog.name = new_name
+                prog.code = new_code
+                prog.approved_seat_capacity = new_cap or None
+                prog.save(update_fields=['name', 'code', 'approved_seat_capacity'])
+                record_audit_log(
+                    user=request.user,
+                    action='REFERENCE_PROGRAM_UPDATED',
+                    target_model='AcademicProgram',
+                    target_id=prog.pk,
+                    details=f"تحديث البرنامج الأكاديمي من ({old_name}) إلى ({prog.name}) - الرمز ({prog.code}).",
+                    request=request,
+                )
+                messages.success(request, f"تم تحديث البرنامج الأكاديمي ({prog.name}) بنجاح.")
+
         return redirect('accounts:sysadmin_reference_data')
 
     search_q = request.GET.get('q', '').strip()
@@ -977,16 +1186,19 @@ def sysadmin_settings_view(request):
             messages.error(request, "رفض أمني: لا يُسمح بإضافة امتدادات ملفات تنفيذية أو برمجية خطرة.")
             return redirect('accounts:sysadmin_settings')
 
-        max_upload_mb = int(request.POST.get('max_upload_size_mb') or config.max_upload_size_mb)
+        max_upload_mb = _safe_int(request.POST.get('max_upload_size_mb'), config.max_upload_size_mb)
         if max_upload_mb < 1 or max_upload_mb > 100:
             messages.error(request, "الحد الأقصى لحجم الملف المرفوع يجب أن يكون بين 1 و 100 ميجابايت.")
             return redirect('accounts:sysadmin_settings')
 
         prev_snapshot = (
             f"portal={config.portal_name_ar}, max_upload={config.max_upload_size_mb}MB, "
-            f"timeout={config.session_timeout_minutes}m, max_attempts={config.max_login_attempts}"
+            f"timeout={config.session_timeout_minutes}m, max_attempts={config.max_login_attempts}, "
+            f"maintenance={config.maintenance_mode}"
         )
 
+        config.ministry_name_ar = request.POST.get('ministry_name_ar', config.ministry_name_ar).strip()
+        config.ministry_name_en = request.POST.get('ministry_name_en', config.ministry_name_en).strip()
         config.portal_name_ar = request.POST.get('portal_name_ar', config.portal_name_ar).strip()
         config.portal_name_en = request.POST.get('portal_name_en', config.portal_name_en).strip()
         config.contact_email = request.POST.get('contact_email', config.contact_email).strip()
@@ -994,10 +1206,10 @@ def sysadmin_settings_view(request):
         config.default_language = request.POST.get('default_language', config.default_language)
         config.date_format = request.POST.get('date_format', config.date_format).strip()
         config.timezone_name = request.POST.get('timezone_name', config.timezone_name).strip()
-        config.pagination_size = max(5, min(100, int(request.POST.get('pagination_size') or config.pagination_size)))
+        config.pagination_size = _safe_int(request.POST.get('pagination_size'), config.pagination_size, min_val=5, max_val=100)
 
         config.smtp_host = request.POST.get('smtp_host', config.smtp_host).strip()
-        config.smtp_port = int(request.POST.get('smtp_port') or config.smtp_port)
+        config.smtp_port = _safe_int(request.POST.get('smtp_port'), config.smtp_port, min_val=1, max_val=65535)
         config.smtp_use_tls = 'smtp_use_tls' in request.POST
         config.sender_name = request.POST.get('sender_name', config.sender_name).strip()
         config.sender_email = request.POST.get('sender_email', config.sender_email).strip()
@@ -1007,16 +1219,23 @@ def sysadmin_settings_view(request):
         config.allowed_extensions = ','.join(cleaned_exts)
         config.allowed_mime_types = request.POST.get('allowed_mime_types', config.allowed_mime_types).strip()
 
-        config.session_timeout_minutes = max(10, int(request.POST.get('session_timeout_minutes') or config.session_timeout_minutes))
-        config.max_login_attempts = max(3, min(15, int(request.POST.get('max_login_attempts') or config.max_login_attempts)))
-        config.account_lockout_minutes = max(5, int(request.POST.get('account_lockout_minutes') or config.account_lockout_minutes))
+        config.session_timeout_minutes = _safe_int(request.POST.get('session_timeout_minutes'), config.session_timeout_minutes, min_val=5, max_val=1440)
+        config.max_login_attempts = _safe_int(request.POST.get('max_login_attempts'), config.max_login_attempts, min_val=3, max_val=15)
+        config.account_lockout_minutes = _safe_int(request.POST.get('account_lockout_minutes'), config.account_lockout_minutes, min_val=5, max_val=1440)
         config.require_strong_password = 'require_strong_password' in request.POST
+        if 'maintenance_mode_submitted' in request.POST:
+            config.maintenance_mode = 'maintenance_mode' in request.POST
+            maint_msg = request.POST.get('maintenance_message', '').strip()
+            if maint_msg:
+                config.maintenance_message = maint_msg[:400]
+            config.enable_smart_autofill = 'enable_smart_autofill' in request.POST
         config.updated_by = request.user
         config.save()
 
         new_snapshot = (
             f"portal={config.portal_name_ar}, max_upload={config.max_upload_size_mb}MB, "
-            f"timeout={config.session_timeout_minutes}m, max_attempts={config.max_login_attempts}"
+            f"timeout={config.session_timeout_minutes}m, max_attempts={config.max_login_attempts}, "
+            f"maintenance={config.maintenance_mode}, smart_autofill={config.enable_smart_autofill}"
         )
         record_audit_log(
             user=request.user,
@@ -1078,7 +1297,9 @@ def sysadmin_notifications_monitor_view(request):
     if recipient_filter:
         notifs_qs = notifs_qs.filter(recipient__username__icontains=recipient_filter)
     if date_filter:
-        notifs_qs = notifs_qs.filter(created_at__date=date_filter)
+        parsed_dt = _safe_date(date_filter)
+        if parsed_dt:
+            notifs_qs = notifs_qs.filter(created_at__date=parsed_dt)
 
     # Detect potential duplicate notifications (same recipient + title within same day)
     duplicate_groups = (
@@ -1136,12 +1357,50 @@ def sysadmin_files_storage_view(request):
     sys_cfg = SystemConfiguration.get_solo()
     allowed_exts = {e.strip().lower() for e in sys_cfg.allowed_extensions.split(',') if e.strip()}
 
+    # Dynamically collect ALL referenced FileField paths across ALL project models
+    referenced_rel_paths, scanned_fields_count = _collect_all_model_referenced_media_paths()
+
+    # Optional safe cleanup of truly unreferenced orphaned files (ADMIN / Superuser ONLY)
+    if request.method == 'POST' and request.POST.get('action') == 'cleanup_orphans':
+        if not require_sysadmin_access(request, 'can_manage_files_storage', allow_it_director=False):
+            return HttpResponseForbidden("تنظيف الملفات اليتيمة محصور بمدير النظام فقط.")
+        media_root = getattr(settings, 'MEDIA_ROOT', None)
+        deleted_count = 0
+        freed_bytes = 0
+        if media_root and os.path.isdir(media_root):
+            abs_media = os.path.abspath(media_root)
+            for root, _, files in os.walk(abs_media):
+                for f in files:
+                    full_p = os.path.abspath(os.path.join(root, f))
+                    if not full_p.startswith(abs_media):
+                        continue
+                    rel_p = os.path.normpath(os.path.relpath(full_p, abs_media))
+                    if rel_p not in referenced_rel_paths:
+                        try:
+                            freed_bytes += os.path.getsize(full_p)
+                            os.remove(full_p)
+                            deleted_count += 1
+                        except OSError:
+                            pass
+        record_audit_log(
+            user=request.user,
+            action='ORPHAN_MEDIA_CLEANED',
+            target_model='MediaStorage',
+            target_id=str(deleted_count),
+            details=f"تنظيف ({deleted_count}) ملف يتيم غير مرتبط بأي سجل في قاعدة البيانات وتحرير ({freed_bytes / (1024 * 1024):.2f} MB).",
+            request=request,
+        )
+        messages.success(
+            request,
+            f"تم تنظيف ({deleted_count}) ملفاً يتيماً بنجاح وتحرير ({freed_bytes / (1024 * 1024):.2f} ميجابايت) دون المساس بأي سجل رسمي."
+        )
+        return redirect('accounts:sysadmin_files_storage')
+
     search_q = request.GET.get('q', '').strip().lower()
     category_filter = request.GET.get('category', '').strip()
     status_filter = request.GET.get('status', '').strip()
 
     file_records = []
-    referenced_rel_paths = set()
     hash_buckets = {}
 
     # 1. EvidenceDocument files
@@ -1203,7 +1462,52 @@ def sysadmin_files_storage_view(request):
             'is_supported': is_supported,
         })
 
-    # Scan physical media directory for orphaned files (files on disk not referenced by DB)
+    # 3. UserProfileDocument & User CV metadata (confidentiality-safe metadata only)
+    for pdoc in UserProfileDocument.objects.select_related('user__institution').all():
+        rel_name = pdoc.file.name if pdoc.file else ''
+        full_path = os.path.join(settings.MEDIA_ROOT, rel_name) if rel_name else ''
+        exists_on_disk = bool(rel_name and os.path.isfile(full_path))
+        ext = rel_name.split('.')[-1].lower() if '.' in rel_name else 'pdf'
+        file_records.append({
+            'id': f"PROF-{pdoc.pk}",
+            'name': pdoc.original_filename or os.path.basename(rel_name),
+            'title': f"{pdoc.title} ({pdoc.get_visibility_display()})",
+            'category': 'PROFILE',
+            'category_label': f"ملف شخصي ({pdoc.get_category_display()})",
+            'extension': ext,
+            'size_bytes': pdoc.file_size_bytes or 0,
+            'upload_date': pdoc.uploaded_at,
+            'uploader': pdoc.user.username,
+            'institution': pdoc.user.institution.name if pdoc.user.institution else 'عام / المجلس',
+            'application_number': '-',
+            'sha256': '',
+            'storage_status': 'AVAILABLE' if exists_on_disk else 'MISSING_ON_DISK',
+            'is_supported': (ext in allowed_exts) if rel_name else True,
+        })
+
+    for cv_u in User.objects.select_related('institution').exclude(cv_file='').exclude(cv_file__isnull=True):
+        rel_name = cv_u.cv_file.name if cv_u.cv_file else ''
+        full_path = os.path.join(settings.MEDIA_ROOT, rel_name) if rel_name else ''
+        exists_on_disk = bool(rel_name and os.path.isfile(full_path))
+        ext = rel_name.split('.')[-1].lower() if '.' in rel_name else 'pdf'
+        file_records.append({
+            'id': f"CV-{cv_u.pk}",
+            'name': cv_u.cv_original_filename or os.path.basename(rel_name),
+            'title': f"سيرة ذاتية رسمية (@{cv_u.username})",
+            'category': 'PROFILE',
+            'category_label': 'سيرة ذاتية (CV)',
+            'extension': ext,
+            'size_bytes': cv_u.cv_size_bytes or 0,
+            'upload_date': cv_u.cv_updated_at or cv_u.date_joined,
+            'uploader': cv_u.username,
+            'institution': cv_u.institution.name if cv_u.institution else 'عام / المجلس',
+            'application_number': '-',
+            'sha256': '',
+            'storage_status': 'AVAILABLE' if exists_on_disk else 'MISSING_ON_DISK',
+            'is_supported': (ext in allowed_exts) if rel_name else True,
+        })
+
+    # Scan physical media directory for truly orphaned files (unreferenced across ALL models)
     orphaned_files = []
     media_root = getattr(settings, 'MEDIA_ROOT', None)
     if media_root and os.path.isdir(media_root):
@@ -1240,10 +1544,14 @@ def sysadmin_files_storage_view(request):
         'storage': storage,
         'files': filtered_records[:100],
         'total_records_count': len(file_records),
+        'scanned_fields_count': scanned_fields_count,
+        'referenced_paths_count': len(referenced_rel_paths),
         'missing_count': missing_count,
         'orphaned_files': orphaned_files,
+        'orphaned_total_mb': round(sum(o['size_bytes'] for o in orphaned_files) / (1024 * 1024), 2),
         'duplicate_hashes': duplicate_hashes,
         'unsupported_count': unsupported_count,
+        'can_cleanup_orphans': request.user.is_superuser or request.user.role == User.Roles.ADMIN,
         'filters': {
             'q': search_q,
             'category': category_filter,
@@ -1304,8 +1612,8 @@ def sysadmin_workflow_monitor_view(request):
         'institution', 'program', 'applicant_user', 'reviewed_by'
     ).order_by('-updated_at')
 
-    if inst_filter:
-        apps_qs = apps_qs.filter(institution_id=inst_filter)
+    if inst_filter and inst_filter.isdigit():
+        apps_qs = apps_qs.filter(institution_id=int(inst_filter))
     if status_filter:
         apps_qs = apps_qs.filter(status=status_filter)
 
@@ -1326,6 +1634,14 @@ def sysadmin_workflow_monitor_view(request):
             ],
         })
 
+    from apps.decisions.models import JointEnforcementOrder
+    from apps.grievances.models import GrievanceAppeal as IndependentGrievanceAppeal
+    from apps.institutions.models import OpeningRequest
+    from apps.surveillance.models import ImprovementSurveillanceCycle
+
+    independent_grievances_count = IndependentGrievanceAppeal.objects.count()
+    improvement_cycles_count = ImprovementSurveillanceCycle.objects.count()
+
     # Summary of all 20 workflow checkpoints across the portal
     checkpoints_20 = [
         {'num': 1, 'name': 'تسجيل وقيد المؤسسات التعليمية', 'count': Institution.objects.count(), 'dept': 'الإدارة العامة للاعتماد والتراخيص'},
@@ -1345,14 +1661,27 @@ def sysadmin_workflow_monitor_view(request):
         {'num': 15, 'name': 'حالة جلسات التصويت والاقتراع (دون كشف سرية الأصوات)', 'count': CouncilBallot.objects.count(), 'dept': 'رئيس وأعضاء مجلس الإدارة'},
         {'num': 16, 'name': 'قرارات الاعتماد الصادرة عن المجلس', 'count': AccreditationDecision.objects.count(), 'dept': 'مجلس الإدارة'},
         {'num': 17, 'name': 'إصدار شهادات الاعتماد الرسمية (SHA-256 & QR)', 'count': AccreditationCertificate.objects.count(), 'dept': 'رئيس مجلس الإدارة'},
-        {'num': 18, 'name': 'التظلمات والطعون ولجنة الفحص المستقلة', 'count': GrievanceAppeal.objects.count(), 'dept': 'الشؤون القانونية ولجنة التظلمات'},
-        {'num': 19, 'name': 'خطط التحسين المستمر والتقارير السنوية', 'count': ContinuousImprovementPlan.objects.count() + AnnualMonitoringReport.objects.count(), 'dept': 'المؤسسة / الإدارة العامة للجودة'},
+        {'num': 18, 'name': 'التظلمات والطعون المستقلة ولجان الفحص', 'count': independent_grievances_count + GrievanceAppeal.objects.count(), 'dept': 'الشؤون القانونية ولجنة التظلمات'},
+        {'num': 19, 'name': 'دورات التحسين الـ 6 وخطط التحسين والتقارير السنوية', 'count': improvement_cycles_count + ContinuousImprovementPlan.objects.count() + AnnualMonitoringReport.objects.count(), 'dept': 'المؤسسة / الإدارة العامة للجودة'},
         {'num': 20, 'name': 'زيارات المتابعة والرقابة اللاحقة الدورية', 'count': SurveillanceVisit.objects.count(), 'dept': 'الإدارة العامة للجودة والرقابة'},
     ]
+
+    # Modern Multi-Cycle Read-Only Monitoring (Opening, Rebuilt Grievances, 6-Stage Improvement, MoHE Joint Orders)
+    opening_workflows = OpeningRequest.objects.select_related('institution', 'target_college').order_by('-updated_at')[:20]
+    grievance_workflows = IndependentGrievanceAppeal.objects.select_related('institution', 'decision').order_by('-updated_at')[:20]
+    improvement_workflows = ImprovementSurveillanceCycle.objects.select_related('decision__application__institution').order_by('-updated_at')[:20]
+    joint_order_workflows = JointEnforcementOrder.objects.select_related('institution', 'program').order_by('-created_at')[:20]
+
+    delayed_count = sum(1 for item in application_workflows if item['has_delay_warning'])
 
     return render(request, 'accounts/sysadmin_workflow_monitor.html', {
         'checkpoints_20': checkpoints_20,
         'application_workflows': application_workflows,
+        'delayed_count': delayed_count,
+        'opening_workflows': opening_workflows,
+        'grievance_workflows': grievance_workflows,
+        'improvement_workflows': improvement_workflows,
+        'joint_order_workflows': joint_order_workflows,
         'institutions': Institution.objects.order_by('name'),
         'statuses': ApplicationStatus.choices,
         'filters': {
@@ -1391,7 +1720,9 @@ def sysadmin_security_center_view(request):
     if model_filter:
         audit_qs = audit_qs.filter(target_model__icontains=model_filter)
     if date_filter:
-        audit_qs = audit_qs.filter(created_at__date=date_filter)
+        parsed_sec_date = _safe_date(date_filter)
+        if parsed_sec_date:
+            audit_qs = audit_qs.filter(created_at__date=parsed_sec_date)
 
     # Login Monitoring
     successful_logins_count = AuditLog.objects.filter(action='LOGIN_SUCCESS').count()
@@ -1597,9 +1928,62 @@ def sysadmin_backups_view(request):
                 request=request,
             )
 
-            rec.status = SystemBackupRecord.BackupStatus.RESTORED
-            rec.is_verified = True
-            rec.save(update_fields=['status', 'is_verified'])
+            # 2. Execute real online-safe SQLite restore when running against a physical SQLite DB file
+            db_path = str(settings.DATABASES['default']['NAME'])
+            performed_physical_restore = False
+            if (
+                db_path
+                and ':memory:' not in db_path
+                and 'memorydb' not in db_path
+                and os.path.isfile(db_path)
+            ):
+                try:
+                    connection.close()
+                    src_conn = sqlite3.connect(rec.file_path)
+                    dst_conn = sqlite3.connect(db_path)
+                    try:
+                        with dst_conn:
+                            src_conn.backup(dst_conn)
+                    finally:
+                        dst_conn.close()
+                        src_conn.close()
+                    performed_physical_restore = True
+                except Exception as exc:
+                    record_audit_log(
+                        user=request.user,
+                        action='DATABASE_RESTORE_FAILED',
+                        target_model='SystemBackupRecord',
+                        target_id=rec.pk,
+                        details=f"فشل الاستبدال الفعلي لقاعدة البيانات من ({rec.backup_name}): {exc}",
+                        request=request,
+                    )
+                    messages.error(request, f"تعذر تنفيذ الاستعادة الفعلية لقاعدة البيانات: {exc}. النسخة الوقائية محفوظة في ({pre_backup.backup_name}).")
+                    return redirect('accounts:sysadmin_backups')
+
+            # Re-ensure pre_backup record & restore audit trail exist after physical restore
+            if performed_physical_restore:
+                SystemBackupRecord.objects.get_or_create(
+                    backup_name=pre_backup.backup_name,
+                    defaults={
+                        'backup_type': pre_backup.backup_type,
+                        'file_path': pre_backup.file_path,
+                        'file_size_bytes': pre_backup.file_size_bytes,
+                        'sha256_checksum': pre_backup.sha256_checksum,
+                        'status': pre_backup.status,
+                        'is_verified': pre_backup.is_verified,
+                        'created_by': request.user,
+                        'notes': pre_backup.notes,
+                    },
+                )
+                rec_after = SystemBackupRecord.objects.filter(backup_name=rec.backup_name).first()
+                if rec_after:
+                    rec_after.status = SystemBackupRecord.BackupStatus.RESTORED
+                    rec_after.is_verified = True
+                    rec_after.save(update_fields=['status', 'is_verified'])
+            else:
+                rec.status = SystemBackupRecord.BackupStatus.RESTORED
+                rec.is_verified = True
+                rec.save(update_fields=['status', 'is_verified'])
 
             record_audit_log(
                 user=request.user,
@@ -1607,21 +1991,85 @@ def sysadmin_backups_view(request):
                 target_model='SystemBackupRecord',
                 target_id=rec.pk,
                 details=(
-                    f"تنفيذ عملية استعادة محمية من النسخة ({rec.backup_name}) بعد إنشاء نسخة وقائية "
-                    f"({pre_backup.backup_name}). السبب: {restore_reason}"
+                    f"تنفيذ عملية استعادة محمية ({'فعلية كاملة لقاعدة SQLite' if performed_physical_restore else 'اختبارية محمية'}) "
+                    f"من النسخة ({rec.backup_name}) بعد إنشاء نسخة وقائية ({pre_backup.backup_name}). السبب: {restore_reason}"
                 ),
                 request=request,
             )
             messages.success(
                 request,
-                f"تم التحقق من النسخة ({rec.backup_name})، وإنشاء نسخة وقائية قبل الاستعادة ({pre_backup.backup_name})، وتوثيق عملية الاستعادة المحمية بنجاح."
+                f"تم التحقق من النسخة ({rec.backup_name})، وإنشاء نسخة وقائية قبل الاستعادة ({pre_backup.backup_name})، وتنفيذ وتوثيق الاستعادة المحمية بنجاح."
             )
+            return redirect('accounts:sysadmin_backups')
+
+        elif action == 'delete_backup':
+            backup_id = request.POST.get('backup_id')
+            rec = get_object_or_404(SystemBackupRecord, pk=backup_id)
+            verified_others = SystemBackupRecord.objects.filter(is_verified=True).exclude(pk=rec.pk).count()
+            if rec.is_verified and verified_others == 0:
+                messages.error(request, "حماية البيانات: لا يمكن حذف النسخة الاحتياطية السليمة الوحيدة في النظام.")
+                return redirect('accounts:sysadmin_backups')
+
+            backups_dir = os.path.abspath(os.path.join(settings.BASE_DIR, 'backups'))
+            target_fp = os.path.abspath(rec.file_path or '')
+            if target_fp.startswith(backups_dir) and os.path.isfile(target_fp):
+                try:
+                    os.remove(target_fp)
+                except OSError:
+                    pass
+            bname = rec.backup_name
+            bid = rec.pk
+            rec.delete()
+            record_audit_log(
+                user=request.user,
+                action='BACKUP_DELETED',
+                target_model='SystemBackupRecord',
+                target_id=bid,
+                details=f"حذف النسخة الاحتياطية ({bname}) بواسطة مدير النظام.",
+                request=request,
+            )
+            messages.info(request, f"تم حذف النسخة الاحتياطية ({bname}) بنجاح.")
             return redirect('accounts:sysadmin_backups')
 
     backups = SystemBackupRecord.objects.select_related('created_by').order_by('-created_at')
     return render(request, 'accounts/sysadmin_backups.html', {
         'backups': backups,
     })
+
+
+@login_required
+def sysadmin_download_backup_view(request, backup_id):
+    """
+    Allows strictly authorized System Administrator (ADMIN / Superuser) to download
+    a verified SQLite backup file safely from inside the `backups/` directory.
+    """
+    if not require_sysadmin_access(request, 'can_manage_backups', allow_it_director=False):
+        return HttpResponseForbidden("غير مصرح لك بتحميل النسخ الاحتياطية لقاعدة البيانات.")
+
+    rec = get_object_or_404(SystemBackupRecord, pk=backup_id)
+    backups_dir = os.path.abspath(os.path.join(settings.BASE_DIR, 'backups'))
+    try:
+        safe_path = safe_join(backups_dir, os.path.basename(rec.file_path or rec.backup_name))
+    except Exception:
+        raise Http404("مسار النسخة الاحتياطية غير صالح.")
+
+    if not os.path.isfile(safe_path):
+        raise Http404("ملف النسخة الاحتياطية غير موجود على الخادم.")
+
+    record_audit_log(
+        user=request.user,
+        action='BACKUP_DOWNLOADED',
+        target_model='SystemBackupRecord',
+        target_id=rec.pk,
+        details=f"تحميل ملف النسخة الاحتياطية ({rec.backup_name}) بواسطة مدير النظام (@{request.user.username}).",
+        request=request,
+    )
+    return FileResponse(
+        open(safe_path, 'rb'),
+        as_attachment=True,
+        filename=rec.backup_name,
+        content_type='application/x-sqlite3',
+    )
 
 
 # ==============================================================================
@@ -1663,9 +2111,13 @@ def sysadmin_audit_logs_view(request):
     if model_filter:
         qs = qs.filter(target_model__icontains=model_filter)
     if date_from:
-        qs = qs.filter(created_at__date__gte=date_from)
+        p_from = _safe_date(date_from)
+        if p_from:
+            qs = qs.filter(created_at__date__gte=p_from)
     if date_to:
-        qs = qs.filter(created_at__date__lte=date_to)
+        p_to = _safe_date(date_to)
+        if p_to:
+            qs = qs.filter(created_at__date__lte=p_to)
     if ip_filter:
         qs = qs.filter(ip_address__icontains=ip_filter)
 
@@ -1729,15 +2181,24 @@ def sysadmin_system_health_view(request):
         'detail': migration_detail,
     }
 
-    # Detect missing configurations
+    # Detect missing configurations & production security hardening alerts
     sys_cfg = SystemConfiguration.get_solo()
     missing_configs = []
     if not sys_cfg.contact_email:
         missing_configs.append("البريد الإلكتروني الرسمي للتواصل غير محدد")
     if sys_cfg.email_enabled and not sys_cfg.smtp_host:
         missing_configs.append("خادم البريد SMTP غير مهيأ بالرغم من تفعيل خدمة البريد")
-    if not getattr(settings, 'SECRET_KEY', None):
+    secret_key_val = getattr(settings, 'SECRET_KEY', '') or ''
+    if not secret_key_val:
         missing_configs.append("مفتاح الأمان SECRET_KEY غير مهيأ")
+    elif secret_key_val.startswith('django-insecure-'):
+        missing_configs.append("تنبيه إنتاجي: النظام يستخدم مفتاح SECRET_KEY افتراضي (يُنصح بضبط DJANGO_SECRET_KEY قبل النشر الإنتاجي)")
+    if getattr(settings, 'DEBUG', False):
+        missing_configs.append("تنبيه إنتاجي: وضع التطوير DEBUG=True مفعّل حالياً (يُغلق عبر DJANGO_DEBUG=False في الإنتاج)")
+    if '*' in getattr(settings, 'ALLOWED_HOSTS', []):
+        missing_configs.append("تنبيه إنتاجي: النطاقات المسموحة ALLOWED_HOSTS تحتوي على '*' (يُنصح بتقييدها بنطاق البوابة الرسمي)")
+    if sys_cfg.maintenance_mode:
+        missing_configs.append("ملاحظة تشغيلية: وضع الصيانة المؤقت (Maintenance Mode) مفعّل حالياً للزوار والمستخدمين")
 
     return render(request, 'accounts/sysadmin_system_health.html', {
         'health': health,
@@ -1745,4 +2206,275 @@ def sysadmin_system_health_view(request):
         'migration_status': migration_status,
         'missing_configs': missing_configs,
     })
+
+
+# ==============================================================================
+# 14. ACTIVE SESSIONS MANAGEMENT, EMERGENCY CONTROLS & CSV EXPORTS (PHASE 3)
+# ==============================================================================
+
+@login_required
+def sysadmin_sessions_view(request):
+    """
+    Active Sessions Management & Emergency Controls Console:
+      - Inspects all non-expired Django sessions with user identity & last activity.
+      - Allows strictly authorized System Administrator (ADMIN / Superuser) to:
+          * Force-terminate any specific user session (except own current session).
+          * Emergency terminate ALL other active sessions in one click.
+          * Lock / unlock the Login page Quick-Fill Demo Accounts panel.
+          * Toggle Maintenance Mode on/off.
+    """
+    if not require_sysadmin_access(request, 'can_view_technical_audit'):
+        return HttpResponseForbidden("غير مصرح لك بالوصول لإدارة الجلسات النشطة.")
+
+    from apps.accounts.views import is_demo_panel_unlocked, lock_demo_panel, unlock_demo_panel
+
+    current_session_key = request.session.session_key
+    sys_cfg = SystemConfiguration.get_solo()
+
+    if request.method == 'POST':
+        if not require_sysadmin_access(request, 'can_manage_user_accounts', allow_it_director=False):
+            return HttpResponseForbidden("إجراءات إنهاء الجلسات والتحكم الطارئ محصورة بمدير النظام فقط.")
+
+        action = request.POST.get('action', '').strip()
+
+        if action == 'terminate_session':
+            sess_key = request.POST.get('session_key', '').strip()
+            if not sess_key or sess_key == current_session_key:
+                messages.error(request, "لا يمكنك إنهاء جلستك الإدارية الحالية من هنا.")
+                return redirect('accounts:sysadmin_sessions')
+            deleted, _ = Session.objects.filter(session_key=sess_key).delete()
+            if deleted:
+                record_audit_log(
+                    user=request.user,
+                    action='SESSION_FORCE_TERMINATED',
+                    target_model='Session',
+                    target_id=sess_key[:16],
+                    details=f"إنهاء قسري للجلسة ({sess_key[:12]}...) بواسطة مدير النظام (@{request.user.username}).",
+                    request=request,
+                )
+                messages.success(request, "تم إنهاء الجلسة المحددة بنجاح وفصل المستخدم فوراً.")
+            return redirect('accounts:sysadmin_sessions')
+
+        elif action == 'terminate_all_others':
+            qs = Session.objects.exclude(session_key=current_session_key)
+            cnt = qs.count()
+            qs.delete()
+            record_audit_log(
+                user=request.user,
+                action='ALL_OTHER_SESSIONS_TERMINATED',
+                target_model='Session',
+                target_id=str(cnt),
+                details=f"إجراء طارئ: إنهاء كافة الجلسات النشطة الأخرى ({cnt} جلسة) بواسطة مدير النظام (@{request.user.username}).",
+                request=request,
+            )
+            messages.warning(request, f"تم إنهاء كافة الجلسات النشطة الأخرى ({cnt} جلسة) بنجاح.")
+            return redirect('accounts:sysadmin_sessions')
+
+        elif action == 'toggle_demo_panel':
+            if is_demo_panel_unlocked():
+                lock_demo_panel()
+                state_txt = 'قفل'
+            else:
+                unlock_demo_panel()
+                state_txt = 'فتح'
+            record_audit_log(
+                user=request.user,
+                action='DEMO_PANEL_LOCK_TOGGLED',
+                target_model='SystemConfiguration',
+                target_id=sys_cfg.pk,
+                details=f"قام مدير النظام (@{request.user.username}) بـ ({state_txt}) قائمة الحسابات التجريبية بصفحة الدخول.",
+                request=request,
+            )
+            messages.info(request, f"تم {state_txt} قائمة الحسابات التجريبية في صفحة تسجيل الدخول.")
+            return redirect('accounts:sysadmin_sessions')
+
+        elif action == 'toggle_maintenance':
+            sys_cfg.maintenance_mode = not sys_cfg.maintenance_mode
+            sys_cfg.updated_by = request.user
+            sys_cfg.save(update_fields=['maintenance_mode', 'updated_by', 'updated_at'])
+            state_txt = 'تفعيل' if sys_cfg.maintenance_mode else 'إيقاف'
+            record_audit_log(
+                user=request.user,
+                action='MAINTENANCE_MODE_TOGGLED',
+                target_model='SystemConfiguration',
+                target_id=sys_cfg.pk,
+                details=f"قام مدير النظام (@{request.user.username}) بـ ({state_txt}) وضع الصيانة المؤقت.",
+                request=request,
+            )
+            messages.warning(request, f"تم {state_txt} وضع الصيانة المؤقت للنظام.")
+            return redirect('accounts:sysadmin_sessions')
+
+    now = timezone.now()
+    active_sessions_qs = Session.objects.filter(expire_date__gte=now).order_by('-expire_date')
+    user_ids = set()
+    decoded_rows = []
+    for s in active_sessions_qs:
+        try:
+            data = s.get_decoded()
+        except Exception:
+            data = {}
+        uid = data.get('_auth_user_id')
+        if uid and str(uid).isdigit():
+            user_ids.add(int(uid))
+        decoded_rows.append((s, data, int(uid) if (uid and str(uid).isdigit()) else None))
+
+    users_map = {
+        u.pk: u for u in User.objects.select_related('institution').filter(pk__in=user_ids)
+    }
+
+    sessions_list = []
+    for s, data, uid in decoded_rows:
+        u = users_map.get(uid) if uid else None
+        if not u:
+            continue
+        last_ts = data.get('_caqa_last_activity_ts')
+        last_act = timezone.make_aware(datetime.fromtimestamp(int(last_ts))) if last_ts else None
+        sessions_list.append({
+            'session_key': s.session_key,
+            'short_key': s.session_key[:12],
+            'user': u,
+            'expire_date': s.expire_date,
+            'last_activity': last_act,
+            'is_current': s.session_key == current_session_key,
+        })
+
+    return render(request, 'accounts/sysadmin_sessions.html', {
+        'sessions_list': sessions_list,
+        'active_sessions_count': len(sessions_list),
+        'demo_panel_unlocked': is_demo_panel_unlocked(),
+        'maintenance_mode': sys_cfg.maintenance_mode,
+        'session_timeout_minutes': sys_cfg.session_timeout_minutes,
+        'can_control_sessions': request.user.is_superuser or request.user.role == User.Roles.ADMIN,
+    })
+
+
+@login_required
+def sysadmin_export_users_csv_view(request):
+    """
+    Exports filtered system users list to UTF-8 BOM CSV (Excel-friendly Arabic).
+    NEVER includes password hashes or sensitive tokens.
+    """
+    if not require_sysadmin_access(request, 'can_view_technical_audit'):
+        return HttpResponseForbidden("غير مصرح لك بتصدير قائمة المستخدمين.")
+
+    role_filter = request.GET.get('role', '').strip()
+    state_filter = request.GET.get('account_state', '').strip()
+    search_q = request.GET.get('q', '').strip()
+
+    qs = User.objects.select_related('institution', 'college').order_by('-date_joined')
+    if search_q:
+        qs = qs.filter(
+            Q(username__icontains=search_q) |
+            Q(first_name__icontains=search_q) |
+            Q(last_name__icontains=search_q) |
+            Q(email__icontains=search_q)
+        )
+    if role_filter:
+        qs = qs.filter(role=role_filter)
+    if state_filter == 'active':
+        qs = qs.filter(is_active=True, is_locked=False)
+    elif state_filter == 'inactive':
+        qs = qs.filter(is_active=False)
+    elif state_filter == 'locked':
+        qs = qs.filter(is_locked=True)
+
+    buf = io.StringIO()
+    buf.write('\ufeff')  # UTF-8 BOM for Arabic Excel compatibility
+    writer = csv.writer(buf)
+    writer.writerow([
+        'المعرف', 'اسم المستخدم', 'الاسم الكامل', 'البريد الإلكتروني', 'الهاتف',
+        'الدور', 'المؤسسة', 'الكلية', 'نشط', 'مقفل', 'حالة الاعتماد', 'تاريخ التسجيل',
+    ])
+    row_count = 0
+    for u in qs:
+        writer.writerow([
+            u.pk,
+            u.username,
+            u.get_full_name() or u.username,
+            u.email,
+            u.phone,
+            u.get_role_display(),
+            u.institution.name if u.institution else 'المجلس / عام',
+            u.college.name if u.college else '-',
+            'نعم' if u.is_active else 'لا',
+            'نعم' if u.is_locked else 'لا',
+            u.get_approval_status_display(),
+            u.date_joined.strftime('%Y-%m-%d %H:%M'),
+        ])
+        row_count += 1
+
+    record_audit_log(
+        user=request.user,
+        action='USERS_CSV_EXPORTED',
+        target_model='User',
+        target_id=str(row_count),
+        details=f"تصدير قائمة المستخدمين بصيغة CSV ({row_count} مستخدم) بواسطة (@{request.user.username}).",
+        request=request,
+    )
+    resp = HttpResponse(buf.getvalue().encode('utf-8'), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="caqa_users_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
+    return resp
+
+
+@login_required
+def sysadmin_export_audit_logs_csv_view(request):
+    """
+    Exports filtered immutable AuditLogs to UTF-8 BOM CSV (Excel-friendly Arabic).
+    """
+    if not require_sysadmin_access(request, 'can_view_technical_audit'):
+        return HttpResponseForbidden("غير مصرح لك بتصدير سجلات التدقيق الأمني.")
+
+    q = request.GET.get('q', '').strip()
+    actor_filter = request.GET.get('actor', '').strip()
+    action_filter = request.GET.get('action', '').strip()
+    model_filter = request.GET.get('target_model', '').strip()
+    date_from = _safe_date(request.GET.get('date_from', ''))
+    date_to = _safe_date(request.GET.get('date_to', ''))
+
+    qs = AuditLog.objects.select_related('user').order_by('-created_at')
+    if q:
+        qs = qs.filter(
+            Q(details__icontains=q) | Q(action__icontains=q) | Q(target_model__icontains=q) | Q(user__username__icontains=q)
+        )
+    if actor_filter:
+        qs = qs.filter(user__username__icontains=actor_filter)
+    if action_filter:
+        qs = qs.filter(action__icontains=action_filter)
+    if model_filter:
+        qs = qs.filter(target_model__icontains=model_filter)
+    if date_from:
+        qs = qs.filter(created_at__date__gte=date_from)
+    if date_to:
+        qs = qs.filter(created_at__date__lte=date_to)
+
+    buf = io.StringIO()
+    buf.write('\ufeff')
+    writer = csv.writer(buf)
+    writer.writerow(['التاريخ والوقت', 'المستخدم المنفذ', 'الدور', 'نوع العملية', 'الكيان', 'المعرف', 'التفاصيل', 'عنوان IP'])
+    exported = 0
+    for log in qs[:2000]:
+        writer.writerow([
+            log.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+            log.user.username if log.user else 'النظام',
+            log.user.get_role_display() if log.user else '-',
+            log.action,
+            log.target_model,
+            log.target_id,
+            log.details,
+            log.ip_address or '',
+        ])
+        exported += 1
+
+    record_audit_log(
+        user=request.user,
+        action='AUDIT_LOGS_CSV_EXPORTED',
+        target_model='AuditLog',
+        target_id=str(exported),
+        details=f"تصدير سجلات التدقيق الأمني بصيغة CSV ({exported} سجل) بواسطة (@{request.user.username}).",
+        request=request,
+    )
+    resp = HttpResponse(buf.getvalue().encode('utf-8'), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="caqa_audit_logs_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
+    return resp
+
 

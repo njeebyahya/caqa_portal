@@ -110,6 +110,8 @@ def verify_phase1_report_access(user, application):
     """
     if not user or not user.is_authenticated:
         return False
+    if user.role == User.Roles.GRIEVANCE_COMMITTEE_MEMBER and not user.is_superuser:
+        return False
     if user.is_superuser:
         return True
 
@@ -134,7 +136,30 @@ def verify_phase1_report_access(user, application):
             is_authorized_university_president(user, application)
         )
 
-    # 4. Pending Review (arrived at Secretariat Central Hub): University stakeholders + Secretariat + DG Accreditation
+    # 4. New CAQA Phase 1 statuses (Installment 1 -> Chairman Decision -> Agreement Lifecycle)
+    if status in (
+        ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+        ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
+        ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+        ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
+        ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN,
+        ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,
+    ):
+        return (
+            is_authorized_quality_officer(user, application) or
+            is_authorized_college_dean(user, application) or
+            is_authorized_university_president(user, application) or
+            user.role in [
+                User.Roles.COUNCIL_CHAIRMAN,
+                User.Roles.COUNCIL_VICE_CHAIRMAN,
+                User.Roles.COUNCIL_SECRETARY_GENERAL,
+                User.Roles.COUNCIL_SECRETARY,
+                User.Roles.DG_ACCREDITATION,
+                User.Roles.DG_FINANCE_ADMIN,
+            ]
+        )
+
+    # 4b. Pending Review (legacy): University stakeholders + Secretariat + DG Accreditation
     if status == ApplicationStatus.PENDING_REVIEW:
         return (
             is_authorized_quality_officer(user, application) or
@@ -374,14 +399,14 @@ def dispatch_quality_officer_submission(application, user, request=None):
                     f"من قِبل مسؤول الجودة ({creator_name}) لمؤسستكم ({application.institution.name}) "
                     f"في مسار ({application.get_track_display()})"
                     f"{f' لبرنامج ({application.program.name})' if application.program else ''}. "
-                    f"يرجى فتح تقرير الطلب والتوقيع عليه وإرساله رسمياً إلى مدير عام الاعتماد والتراخيص."
+                    f"يرجى فتح تقرير الطلب والتوقيع عليه وإرساله رسمياً إلى رئيس مجلس الاعتماد الأكاديمي."
                 ),
                 url=f"/accreditation/{application.pk}/report/",
             )
 
         msg = (
             f"تم إرسال تقرير طلب الاعتماد رقم ({application.application_number}) مباشرة "
-            f"إلى رئيس الجامعة ({application.institution.name}) للتوقيع والإرسال الرسمي إلى مدير عام الاعتماد والتراخيص."
+            f"إلى رئيس الجامعة ({application.institution.name}) للتوقيع والإرسال الرسمي إلى رئيس مجلس الاعتماد الأكاديمي."
         )
         return target_status, msg
 
@@ -463,7 +488,7 @@ def college_dean_endorse(request, pk):
                             f"في مسار ({application.get_track_display()})"
                             f"{f' لبرنامج ({application.program.name})' if application.program else ''}، "
                             f"وقد قام عميد الكلية ({dean_name}) بمراجعته والتوقيع عليه وإرساله إليكم. "
-                            f"يرجى فتح تقرير الطلب والتوقيع عليه وإرساله رسمياً إلى مدير عام الاعتماد والتراخيص."
+                            f"يرجى فتح تقرير الطلب والتوقيع عليه وإرساله رسمياً إلى رئيس مجلس الاعتماد الأكاديمي."
                         ),
                         url=f"/accreditation/{application.pk}/report/",
                     )
@@ -526,11 +551,20 @@ def university_president_endorse_phase1(request, pk):
                     application.notes = (application.notes or '') + f"\n[توقيع رئيس الجامعة {timezone.now().strftime('%Y-%m-%d')}]: {notes}"
                 application.save()
 
+                from apps.operations.fee_service import issue_installment_invoice
+                inst1_invoice = issue_installment_invoice(
+                    application,
+                    Invoice.InstallmentStage.INSTALLMENT_1_APPLICATION,
+                )
+
                 WorkflowEngine.execute_transition(
                     application=application,
-                    target_status=ApplicationStatus.PENDING_REVIEW,
+                    target_status=ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
                     user=request.user,
-                    reason=f"توقيع رئيس الجامعة ({pres_name}) والإرسال الرسمي إلى مدير عام الاعتماد والتراخيص",
+                    reason=(
+                        f"توقيع رئيس الجامعة ({pres_name}) وإرسال الطلب إلى رئيس المجلس فقط "
+                        f"مع إصدار مطالبة الدفعة الأولى (30%) آلياً ({inst1_invoice.invoice_number})"
+                    ),
                     request=request,
                 )
 
@@ -538,14 +572,15 @@ def university_president_endorse_phase1(request, pk):
                     from apps.decisions.models import SovereignTransaction
                     SovereignTransaction.record_lifecycle_movement(
                         transaction_type=SovereignTransaction.TransactionType.PRESIDENT_ENDORSEMENT,
-                        subject=f"توقيع وإرسال رئيس الجامعة لطلب الاعتماد ({application.application_number})",
+                        subject=f"توقيع وإرسال رئيس الجامعة لطلب الاعتماد ({application.application_number}) إلى رئيس المجلس",
                         description=(
-                            f"توقيع رئيس ({application.institution.name}) على تقرير طلب الاعتماد رقم "
-                            f"({application.application_number}) وإرساله رسمياً إلى مدير عام الاعتماد والتراخيص."
+                            f"توقيع رئيس ({application.institution.name}) على طلب الاعتماد رقم "
+                            f"({application.application_number}) وإرساله إلى رئيس المجلس، "
+                            f"مع إصدار مطالبة الدفعة الأولى (30%) آلياً بمبلغ ({inst1_invoice.total_amount:,.0f} ر.ي)."
                         ),
                         sender=request.user,
                         sending_authority=f"رئاسة {application.institution.name}",
-                        receiving_authority="الإدارة العامة للاعتماد والتراخيص - الأمانة العامة",
+                        receiving_authority="رئيس مجلس الاعتماد الأكاديمي وضمان جودة التعليم العالي",
                         status=SovereignTransaction.TransactionStatus.APPROVED,
                         action_reason=notes or "توقيع ومصادقة رئيس الجامعة الرسمية",
                         from_status=ApplicationStatus.PENDING_PRESIDENT_APPROVAL,
@@ -561,48 +596,54 @@ def university_president_endorse_phase1(request, pk):
                     target_model='AccreditationApplication',
                     target_id=application.pk,
                     details=(
-                        f"توقيع رئيس الجامعة ({pres_name}) على تقرير طلب الاعتماد ({application.application_number}) "
-                        f"وإرساله رسمياً إلى مدير عام الاعتماد والتراخيص بالأمانة العامة."
+                        f"توقيع رئيس الجامعة ({pres_name}) على طلب الاعتماد ({application.application_number}) "
+                        f"وإرساله إلى رئيس المجلس مع إصدار مطالبة الدفعة الأولى (30%) آلياً ({inst1_invoice.invoice_number})."
                     ),
                     request=request,
                 )
 
-                # Secretariat Central Hub (القسم 1: إدارة طلبات الاعتماد من الجامعات)
-                from .models import SecretariatHubState
-                hub = SecretariatHubState.for_app(application)
-                hub.app_intake_status = SecretariatHubState.AppIntakeStatus.RECEIVED_FROM_UNI
-                hub.app_received_at = timezone.now()
-                hub.save(update_fields=['app_intake_status', 'app_received_at', 'updated_at'])
-
-                # STRICT NOTIFICATION: EXCLUSIVELY to Council Secretariat (سكرتارية الأمانة العامة) ONLY!
-                # No direct notification from University to any other CAQA stakeholder.
+                # إشعار رئيس المجلس فقط بوصول الطلب الجديد (بانتظار استيفاء الدفعة الأولى مالياً)
                 college_part = f" - كلية ({eff_college.name})" if eff_college else ""
                 dean_part = " وعميد الكلية" if application.dean_endorsed else ""
-                sec_users = _dedupe_users(
+                chair_users = _dedupe_users(
                     User.objects.filter(
-                        role=User.Roles.COUNCIL_SECRETARY,
+                        role=User.Roles.COUNCIL_CHAIRMAN,
                         is_active=True,
                         approval_status=User.ApprovalStatus.APPROVED,
                     )
                 )
-                for sec_user in sec_users:
+                for chair in chair_users:
                     send_notification(
-                        user=sec_user,
-                        title=f"وصول تقرير طلب اعتماد رسمي جديد من {application.institution.name}",
+                        user=chair,
+                        title=f"وصول طلب اعتماد جديد من {application.institution.name} ({application.application_number})",
                         message=(
-                            f"وصل تقرير طلب اعتماد رسمي جديد رقم ({application.application_number}) "
-                            f"من ({application.institution.name}){college_part} في مسار ({application.get_track_display()})"
+                            f"قدّمت جامعة ({application.institution.name}){college_part} طلب اعتماد رسمي رقم ({application.application_number}) "
+                            f"في مسار ({application.get_track_display()})"
                             f"{f' لبرنامج ({application.program.name})' if application.program else ''}، "
-                            f"موقّع رسمياً من رئيس الجامعة ({pres_name}){dean_part}. "
-                            f"يُعرض الطلب في القسم الأول (إدارة طلبات الاعتماد من الجامعات) لاتخاذ إجراء الرفض أو الإرسال لمدير عام الاعتماد والتراخيص."
+                            f"موقّع من رئيس الجامعة ({pres_name}){dean_part}. "
+                            f"تم إصدار الدفعة الأولى (30%) آلياً ({inst1_invoice.total_amount:,.0f} ر.ي)، وسيُفعّل للبت المبدئي فور تأكيد السداد من الشؤون المالية."
                         ),
-                        url="/accreditation/secretariat-hub/?section=1",
+                        url=f"/accreditation/{application.pk}/phase1/",
+                    )
+
+                # إشعار مسؤولي الجودة بالجامعة بمطالبة الدفعة الأولى الآلية (30%)
+                for qo in get_quality_officers_for_app(application):
+                    send_notification(
+                        user=qo,
+                        title=f"صدور مطالبة الدفعة الأولى الآلية (30%) — {inst1_invoice.invoice_number}",
+                        message=(
+                            f"وقّع رئيس الجامعة طلب الاعتماد ({application.application_number}) وأُرسل لرئيس المجلس. "
+                            f"يرجى سداد الدفعة الأولى المحتسبة آلياً (30%) بمبلغ ({inst1_invoice.total_amount:,.0f} ر.ي) ورفع سند التوريد البنكي."
+                        ),
+                        url=f"/accreditation/{application.pk}/phase1/",
                     )
 
             messages.success(
                 request,
-                f"تم توقيع تقرير الطلب ({application.application_number}) وإرساله رسمياً إلى سكرتارية الأمانة العامة للمجلس بنجاح."
+                f"تم توقيع الطلب ({application.application_number}) وإرساله إلى رئيس المجلس، "
+                f"وأصدر النظام آلياً مطالبة الدفعة الأولى (30%) بمبلغ ({inst1_invoice.total_amount:,.0f} ر.ي)."
             )
+            return redirect('accreditation:caqa_phase1_console', pk=pk)
         except ValidationError as e:
             messages.error(request, f"تعذر إتمام التوقيع والإرسال: {e.message}")
 
@@ -625,6 +666,9 @@ def dg_accreditation_refer_to_finance(request, pk):
         return HttpResponseForbidden(
             "غير مصرح لك: التحقق من التوقيعات وإحالة تقرير الطلب للشؤون المالية مخصص حصراً لمدير عام الاعتماد والتراخيص."
         )
+
+    messages.info(request, "تم استبدال هذا المسار القديم بالمرحلة الأولى الموحّدة (الدفعة الآلية 30% وقرار رئيس المجلس والاتفاقية).")
+    return redirect('accreditation:caqa_phase1_console', pk=pk)
 
     if application.status != ApplicationStatus.PENDING_REVIEW:
         messages.warning(request, "هذا الطلب ليس في مرحلة انتظار التحقق والإحالة للشؤون المالية.")
@@ -713,7 +757,44 @@ def dg_finance_determine_cost(request, pk):
 
     if not is_authorized_dg_finance(request.user):
         return HttpResponseForbidden(
-            "غير مصرح لك: تحديد التكلفة المالية لطلبات الاعتماد مخصص حصراً لمدير عام الشؤون المالية والإدارية."
+            "غير مصرح لك: التحقق المالي لطلبات الاعتماد مخصص حصراً لمدير عام الشؤون المالية والإدارية."
+        )
+
+    # ضابط تحديد الرسوم الآلي: حظر أي تعديل أو تقدير يدوي لرسوم طلبات الدورة الآلية (30% / 40% / 30%)
+    auto_cycle_statuses = {
+        ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+        ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
+        ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+        ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
+        ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN,
+        ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,
+        ApplicationStatus.AGREEMENT_EXPIRED_CANCELLED,
+        ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN,
+        ApplicationStatus.INITIAL_READINESS_CHECK,
+        ApplicationStatus.READINESS_DEFICIENCY_RETURNED,
+        ApplicationStatus.READINESS_PENDING_CHAIRMAN_APPROVAL,
+        ApplicationStatus.INELIGIBLE_1Y_COOLDOWN,
+        ApplicationStatus.PENDING_DESK_REVIEW_TEAM_FORMATION,
+        ApplicationStatus.PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN,
+        ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN,
+        ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL,
+        ApplicationStatus.PANEL_REPLACEMENT_REQUIRED,
+        ApplicationStatus.PANEL_PENDING_COI,
+        ApplicationStatus.TECHNICAL_DESK_REVIEW,
+        ApplicationStatus.PRELIMINARY_REPORT_ISSUED,
+        ApplicationStatus.PENDING_INSTALLMENT_2_PAYMENT,
+        ApplicationStatus.PENDING_VISIT_PLAN,
+        ApplicationStatus.TECH_REVIEW_AND_UNI_REPLY_PENDING,
+        ApplicationStatus.COMPREHENSIVE_DOSSIER_READY,
+        ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT,
+    }
+    if (
+        application.status in auto_cycle_statuses
+        or application.invoices.filter(is_auto_calculated=True).exists()
+    ):
+        return HttpResponseForbidden(
+            "حظر مالي تنظيمي: يتولى النظام احتساب رسوم الاعتماد آلياً وفق اللوائح المالية الوطنية المعتمدة "
+            "(30% / 40% / 30%) ولا يجوز لمدير عام الشؤون المالية تحديدها أو تعديلها يدوياً."
         )
 
     if application.status != ApplicationStatus.PENDING_FINANCE_ESTIMATION:
@@ -854,6 +935,9 @@ def dg_accreditation_initial_decision(request, pk):
         return HttpResponseForbidden(
             "غير مصرح لك: اتخاذ قرار الموافقة أو الرفض في المرحلة الأولى مخصص حصراً لمدير عام الاعتماد والتراخيص."
         )
+
+    messages.info(request, "تم توحيد قرار قبول الطلب وإعداد الاتفاقية داخل المرحلة الأولى الموحّدة.")
+    return redirect('accreditation:caqa_phase1_console', pk=pk)
 
     if request.method != 'POST':
         return redirect('accreditation:application_report', pk=pk)

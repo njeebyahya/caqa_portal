@@ -49,15 +49,13 @@ SECRETARIAT_ROLES = [
     User.Roles.COUNCIL_SECRETARY_GENERAL,
     User.Roles.COUNCIL_SECRETARY,
     User.Roles.DG_ACCREDITATION,
-    User.Roles.DG_EVALUATION,
     User.Roles.ADMIN,
 ]
 
 @login_required
 def secretariat_dashboard(request):
     """
-    غرفة العمليات المركزية المخصصة للأمانة العامة والإدارة العامة للاعتماد والتراخيص
-    والإدارة العامة للتقييم والمراجعة الخارجية.
+    غرفة العمليات المركزية المخصصة للأمانة العامة والإدارة العامة للاعتماد والترخيص.
     """
     user = request.user
     if not (user.is_superuser or user.role in SECRETARIAT_ROLES):
@@ -68,25 +66,20 @@ def secretariat_dashboard(request):
         from apps.accreditation.secretariat_hub_views import secretariat_hub_dashboard
         return secretariat_hub_dashboard(request)
 
-    # DG Accreditation & Licensing goes unconditionally into its dedicated 4-Section Hub
+    # DG Accreditation & Licensing goes unconditionally into its dedicated Hub (includes external review & site visit ops)
     if user.role == User.Roles.DG_ACCREDITATION:
         from apps.accreditation.dg_accreditation_hub_views import dg_accreditation_hub_dashboard
         return dg_accreditation_hub_dashboard(request)
-
-    # DG Evaluation & External Review goes unconditionally into its dedicated 5-Section Hub
-    if user.role == User.Roles.DG_EVALUATION:
-        from apps.accreditation.dg_evaluation_hub_views import dg_evaluation_hub_dashboard
-        return dg_evaluation_hub_dashboard(request)
 
     # Secretary General goes unconditionally into his dedicated 4-Section Executive Hub
     if user.role == User.Roles.COUNCIL_SECRETARY_GENERAL:
         from apps.accreditation.secgen_hub_views import secgen_hub_dashboard
         return secgen_hub_dashboard(request)
 
-    directorate = request.GET.get('directorate', 'all')  # 'all', 'accreditation', 'evaluation', 'secretariat'
+    directorate = request.GET.get('directorate', 'all')  # 'all', 'accreditation', 'secretariat'
     active_tab = request.GET.get('tab', 'desk_review')    # 'desk_review', 'teams', 'visits', 'council_ready', 'all_apps'
     is_dg_accreditation = (user.role == User.Roles.DG_ACCREDITATION)
-    is_dg_evaluation = (user.role == User.Roles.DG_EVALUATION)
+    is_dg_evaluation = False
     is_council_secretary = (user.role == User.Roles.COUNCIL_SECRETARY)
     is_secgen = (user.role == User.Roles.COUNCIL_SECRETARY_GENERAL)
 
@@ -333,6 +326,103 @@ def secretariat_dashboard(request):
 # 2. لوحات التحكم للمستهدفين الآخرين (مع العزل التام لبيانات الدولة)
 # ==============================================================================
 
+def _build_university_accreditation_tracks(institution, apps_qs):
+    """يبني بيانات لوحة الأقسام الخمسة للجامعات: الاتفاقيات (أ)، الدعم الفني، قناة المنسّق (ت)، اعتراضات الفرق (ث)، الجودة الداخلية والشكاوى."""
+    if not institution:
+        return None
+    from apps.accreditation.models import (
+        AccreditationAgreement,
+        ExternalPanelProposal,
+        TechnicalSupportEngagement,
+    )
+    from apps.institutions.models import (
+        InstitutionQACenterProfile,
+        ProgramLearningOutcome,
+        InternalImprovementPlanItem,
+    )
+    from apps.grievances.models import InstitutionComplaint
+
+    app_ids = list(apps_qs.values_list('pk', flat=True))
+    agreements = list(
+        AccreditationAgreement.objects.filter(application_id__in=app_ids)
+        .select_related('application__program')
+        .order_by('-updated_at')[:15]
+    )
+    tech_supports = list(
+        TechnicalSupportEngagement.objects.filter(application_id__in=app_ids)
+        .select_related('application', 'team_chair')
+        .order_by('-requested_at')[:15]
+    )
+    ts_eligible_apps = list(
+        apps_qs.filter(
+            status__in=[
+                ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION,
+                ApplicationStatus.SELF_EVALUATION_IN_PROGRESS,
+                ApplicationStatus.READINESS_DEFICIENCY_RETURNED,
+            ]
+        ).order_by('-updated_at')[:10]
+    )
+    clarifications = list(
+        ReviewerClarificationRequest.objects.filter(
+            application_id__in=app_ids,
+            status__in=[
+                ReviewerClarificationRequest.RequestStatus.FORWARDED_TO_INSTITUTION,
+                ReviewerClarificationRequest.RequestStatus.REPLIED,
+                ReviewerClarificationRequest.RequestStatus.SATISFIED,
+            ],
+        ).select_related('application').order_by('-created_at')[:15]
+    )
+    pending_clarifications_count = sum(
+        1 for c in clarifications
+        if c.status == ReviewerClarificationRequest.RequestStatus.FORWARDED_TO_INSTITUTION
+    )
+    panel_notices = list(
+        ExternalPanelProposal.objects.filter(
+            application_id__in=app_ids,
+            university_notified_at__isnull=False,
+        ).select_related('application').order_by('-university_notified_at')[:15]
+    )
+    pending_panel_notices_count = sum(
+        1 for p in panel_notices
+        if p.university_response_status == ExternalPanelProposal.UniversityResponseStatus.PENDING
+    )
+    qa_center = InstitutionQACenterProfile.objects.filter(institution=institution).first()
+    qa_active_units = 0
+    if qa_center:
+        qa_active_units = sum(
+            1 for f in [
+                'unit_academic_accreditation_active',
+                'unit_training_development_active',
+                'unit_measurement_evaluation_active',
+                'unit_studies_research_active',
+                'unit_info_systems_db_active',
+            ] if getattr(qa_center, f, False)
+        )
+    pilos_count = ProgramLearningOutcome.objects.filter(program__college__institution=institution).count()
+    improvement_items_count = InternalImprovementPlanItem.objects.filter(institution=institution).count()
+    complaints = list(
+        InstitutionComplaint.objects.filter(
+            institution=institution,
+            status=InstitutionComplaint.ComplaintStatus.SENT_TO_INSTITUTION,
+        ).order_by('institution_reply_deadline')[:10]
+    )
+    return {
+        'agreements': agreements,
+        'tech_supports': tech_supports,
+        'ts_eligible_apps': ts_eligible_apps,
+        'clarifications': clarifications,
+        'pending_clarifications_count': pending_clarifications_count,
+        'panel_notices': panel_notices,
+        'pending_panel_notices_count': pending_panel_notices_count,
+        'qa_active_units': qa_active_units,
+        'pilos_count': pilos_count,
+        'improvement_items_count': improvement_items_count,
+        'complaints': complaints,
+        'pending_complaints_count': len(complaints),
+        'urgent_count': pending_clarifications_count + pending_panel_notices_count + len(complaints),
+    }
+
+
 @login_required
 def institution_dashboard(request):
     """
@@ -465,6 +555,9 @@ def institution_dashboard(request):
         'vault_initial_count': vault_initial_count,
         'user_role': user.role,
     }
+    from apps.accreditation.hub_queues import get_caqa_6phase_queues_for_user
+    context['caqa_6phase'] = get_caqa_6phase_queues_for_user(request.user)
+    context['uni_tracks'] = _build_university_accreditation_tracks(inst, apps_qs)
     return render(request, 'dashboard/roles/institution_dashboard.html', context)
 
 
@@ -553,6 +646,9 @@ def president_dashboard(request):
         ).count(),
         'user_role': user.role,
     }
+    from apps.accreditation.hub_queues import get_caqa_6phase_queues_for_user
+    context['caqa_6phase'] = get_caqa_6phase_queues_for_user(request.user)
+    context['uni_tracks'] = _build_university_accreditation_tracks(inst, apps_qs)
     return render(request, 'dashboard/roles/president_dashboard.html', context)
 
 
@@ -728,6 +824,9 @@ def college_dashboard(request):
         'degree_levels': AcademicProgram.DegreeLevel.choices,
         'study_systems': AcademicProgram.StudySystem.choices,
     }
+    from apps.accreditation.hub_queues import get_caqa_6phase_queues_for_user
+    context['caqa_6phase'] = get_caqa_6phase_queues_for_user(request.user)
+    context['uni_tracks'] = _build_university_accreditation_tracks(college.institution, apps_qs)
     return render(request, 'dashboard/roles/college_dashboard.html', context)
 
 
@@ -1078,6 +1177,9 @@ def legal_dashboard(request):
     if request.user.role == User.Roles.LEGAL_DIRECTOR or request.user.is_superuser:
         from apps.accreditation.legal_director_hub_views import legal_director_hub_dashboard
         return legal_director_hub_dashboard(request)
+    if request.user.role == User.Roles.GRIEVANCE_COMMITTEE_MEMBER:
+        from apps.accreditation.legal_director_hub_views import grievance_committee_hub_dashboard
+        return grievance_committee_hub_dashboard(request)
     return redirect('grievances:list')
 
 @login_required

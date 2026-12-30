@@ -42,11 +42,26 @@
                 </div>
 
                 <div class="row g-3 mb-3">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">رمز المعيار الفرعي:</label>
+                        <input type="text" name="sub_standard_code" class="form-control font-monospace" value="{% if ind %}{{ ind.sub_standard_code }}{% endif %}" placeholder="مثال: 4.1">
+                    </div>
                     <div class="col-md-6">
-                        <label class="form-label fw-bold">نطاق الكيان المفتتح:</label>
-                        <select name="entity_scope" class="form-select" required>
-                            {% for sc_code, sc_lbl in scope_choices %}
-                            <option value="{{ sc_code }}" {% if ind and ind.entity_scope == sc_code %}selected{% endif %}>{{ sc_lbl }}</option>
+                        <label class="form-label fw-bold">عنوان المعيار الفرعي:</label>
+                        <input type="text" name="sub_standard_title" class="form-control" value="{% if ind %}{{ ind.sub_standard_title }}{% endif %}" placeholder="مثال: الخارطة الأكاديمية ونصاب أعضاء هيئة التدريس">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold">الدرجة القصوى للمؤشر:</label>
+                        <input type="number" step="0.5" min="0" max="100" name="max_score" class="form-control" value="{% if ind %}{{ ind.max_score }}{% else %}5{% endif %}" required>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">مجموعة إعادة التوزيع (المعيار 6):</label>
+                        <select name="facility_group" class="form-select">
+                            {% for fg_code, fg_lbl in facility_group_choices %}
+                            <option value="{{ fg_code }}" {% if ind and ind.facility_group == fg_code %}selected{% endif %}>{{ fg_lbl }}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -59,6 +74,7 @@
                         </select>
                     </div>
                 </div>
+                <input type="hidden" name="entity_scope" value="BACHELOR_PROGRAM">
 
                 <div class="mb-3">
                     <label class="form-label fw-bold">نص مؤشر الجاهزية: <span class="text-danger">*</span></label>
@@ -74,6 +90,10 @@
                     <div class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" name="is_mandatory" id="indMand" {% if not ind or ind.is_mandatory %}checked{% endif %}>
                         <label class="form-check-label fw-bold" for="indMand">مؤشر إلزامي للجاهزية</label>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" name="is_critical_veto" id="indVeto" {% if ind and ind.is_critical_veto %}checked{% endif %}>
+                        <label class="form-check-label fw-bold text-danger" for="indVeto">مؤشر حرج مانع للافتتاح (فيتو قاطع — المعيار 4)</label>
                     </div>
                     {% if ind %}
                     <div class="form-check form-switch">

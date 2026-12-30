@@ -782,6 +782,7 @@ def form_grievance_committee(
         grievance=grievance,
         formed_by=chairman_user,
         chairperson=chairperson_user,
+        committee_report_deadline=timezone.localdate() + timedelta(days=30),
     )
 
     # 1. Assign Committee Chairperson first
@@ -977,6 +978,7 @@ def submit_committee_report(
     committee.committee_recommendation = recommendation
     committee.reasoned_opinion = reasoned_opinion
     committee.submitted_at = timezone.now()
+    committee.council_ruling_deadline = timezone.localdate() + timedelta(days=30)
     if report_document:
         committee.committee_report_document = report_document
     committee.save()

@@ -45,7 +45,7 @@
     </div>
 
     <!-- Secretary General Referral Action Card -->
-    {% if request.user.role == 'COUNCIL_SECRETARY_GENERAL' or request.user.role == 'DG_EVALUATION' or request.user.is_superuser %}
+    {% if request.user.role == 'COUNCIL_SECRETARY_GENERAL' or request.user.role == 'DG_ACCREDITATION' or request.user.is_superuser %}
     <div class="card border-primary shadow-sm mb-4">
         <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
             <span><i class="fa-solid fa-paper-plane me-2"></i> اعتماد وإرسال الأمين العام للمجلس: تقرير المقارنة التحليلي + ملف الاعتماد المتكامل (17 قسماً) إلى رئيس وأعضاء مجلس الإدارة</span>

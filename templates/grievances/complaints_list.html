@@ -1,0 +1,142 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}نظام الشكاوى الرسمي ضد المؤسسات المعتمدة — دليل أبريل 2022{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-danger">
+                <i class="fa-solid fa-bullhorn me-2"></i>
+                نظام الشكاوى الرسمي ضد المؤسسات والبرامج المعتمدة (دليل أبريل 2022 — ص64–65)
+            </h4>
+            <div class="text-muted small">
+                لا تُقبل الشكاوى المجهولة (مع كفالة سرية هوية الشاكي عن المؤسسة عند الطلب) — رد الجامعة خلال 14 يوماً — تحقيق اللجنة (برئاسة مدير عام الاعتماد + القانونية + مراجعَين) خلال 10 أيام — قرار المجلس خلال 60 يوماً.
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card border-danger shadow-sm">
+                <div class="card-header bg-danger text-white fw-bold">
+                    <i class="fa-solid fa-file-pen me-1"></i> تقديم شكوى مكتوبة وموثقة بالشواهد ضد مؤسسة معتمدة
+                </div>
+                <div class="card-body small">
+                    <form method="post" action="{% url 'grievances:complaint_create' %}" enctype="multipart/form-data">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">المؤسسة التعليمية المشكو ضدها *</label>
+                            <select name="institution_id" class="form-select form-select-sm" required>
+                                <option value="">— اختر المؤسسة —</option>
+                                {% for inst in institutions %}
+                                <option value="{{ inst.pk }}">{{ inst.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">شهادة الاعتماد المرتبطة (اختياري)</label>
+                            <select name="certificate_id" class="form-select form-select-sm">
+                                <option value="">— اختر شهادة معتمدة إن وُجدت —</option>
+                                {% for c in active_certs %}
+                                <option value="{{ c.pk }}">{{ c.national_registry_code }} — {{ c.decision.application.institution.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">اسم مقدم الشكوى الكامل (ممنوع المجهول) *</label>
+                                <input type="text" name="complainant_full_name" class="form-control form-control-sm" value="{{ request.user.get_full_name }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">صفة مقدم الشكوى *</label>
+                                <select name="complainant_capacity" class="form-select form-select-sm">
+                                    {% for v, l in capacity_choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">رقم الهاتف *</label>
+                                <input type="text" name="complainant_contact_phone" class="form-control form-control-sm" value="{{ request.user.phone }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">البريد الإلكتروني</label>
+                                <input type="email" name="complainant_contact_email" class="form-control form-control-sm" value="{{ request.user.email }}">
+                            </div>
+                        </div>
+                        <div class="form-check mb-2 bg-light p-2 rounded border">
+                            <input class="form-check-input ms-2" type="checkbox" name="keep_complainant_confidential" id="chkConfComp" value="1">
+                            <label class="form-check-label fw-bold text-primary" for="chkConfComp">
+                                طلب حفظ سرية هويتي بالكامل عن المؤسسة المشكو ضدها (يطلع عليها المجلس فقط — ص65)
+                            </label>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">موضوع الشكوى *</label>
+                            <input type="text" name="subject" class="form-control form-control-sm" required placeholder="مثال: الإخلال بشروط معامل التدريب السريري بعد الاعتماد...">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">تفاصيل ووقائع الشكوى *</label>
+                            <textarea name="description" class="form-control form-control-sm" rows="3" required></textarea>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">الشواهد والأدلة المؤيدة للشكوى (إلزامي — ص65) *</label>
+                            <textarea name="evidence_summary" class="form-control form-control-sm" rows="2" required placeholder="اذكر المستندات أو الوقائع الموثقة الداعمة للشكوى..."></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold mb-1">إرفاق ملف الشواهد (PDF / صورة)</label>
+                            <input type="file" name="evidence_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg">
+                        </div>
+                        <button type="submit" class="btn btn-danger btn-sm w-100 fw-bold">
+                            <i class="fa-solid fa-paper-plane me-1"></i> قيد وتقديم الشكوى الرسمية للمجلس
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-dark text-white fw-bold">
+                    <i class="fa-solid fa-list-ul me-1"></i> سجل الشكاوى المقيّدة ({{ complaints|length }})
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle small mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>رقم الشكوى</th>
+                                    <th>المؤسسة والموضوع</th>
+                                    <th>الحالة</th>
+                                    <th>مهلة 60 يوماً</th>
+                                    <th>عرض</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for c in complaints %}
+                                <tr>
+                                    <td class="font-monospace fw-bold">
+                                        {{ c.complaint_number }}
+                                        {% if c.keep_complainant_confidential %}<div><span class="badge bg-secondary">هوية سرية</span></div>{% endif %}
+                                    </td>
+                                    <td>
+                                        <div class="fw-bold">{{ c.institution.name }}</div>
+                                        <div class="text-muted">{{ c.subject|truncatechars:70 }}</div>
+                                    </td>
+                                    <td><span class="badge bg-primary">{{ c.get_status_display }}</span></td>
+                                    <td class="font-monospace">{{ c.council_decision_deadline|default:"—" }}</td>
+                                    <td>
+                                        <a href="{% url 'grievances:complaint_detail' c.pk %}" class="btn btn-outline-primary btn-sm">فتح الملف</a>
+                                    </td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="5" class="text-center text-muted py-4">لا توجد شكاوى مقيّدة حالياً ضمن نطاق صلاحياتكم.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

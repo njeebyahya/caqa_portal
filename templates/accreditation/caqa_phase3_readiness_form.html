@@ -1,0 +1,701 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}استمارة الفحص الأولي للجاهزية (نموذج 2024م) — {{ app.application_number }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <!-- Top Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-1 small">
+                    <li class="breadcrumb-item"><a href="{% url 'accreditation:application_detail' app.pk %}">الطلب {{ app.application_number }}</a></li>
+                    <li class="breadcrumb-item"><a href="{% url 'accreditation:caqa_phase3_console' app.pk %}">المرحلة الثالثة</a></li>
+                    <li class="breadcrumb-item active">استمارة الفحص الأولي للجاهزية (2024م)</li>
+                </ol>
+            </nav>
+            <h4 class="fw-bold text-primary mb-1">
+                <i class="fa-solid fa-clipboard-check me-2"></i>
+                استمارة الفحص المكتبي والميداني الأولي للجاهزية (نموذج أكتوبر 2024م — معياراً بمعيار)
+            </h4>
+            <div class="small text-muted">
+                الجامعة: <strong>{{ app.institution.name }}</strong>
+                {% if app.college %}&nbsp;|&nbsp; الكلية: <strong>{{ app.college.name }}</strong>{% endif %}
+                {% if app.program %}&nbsp;|&nbsp; البرنامج: <strong>{{ app.program.name }}</strong>{% endif %}
+                &nbsp;|&nbsp; المسار: <span class="badge bg-dark">{{ app.get_track_display }}</span>
+                {% if draft_chk %}<span class="badge bg-warning text-dark ms-1">مسودة محفوظة ({{ draft_chk.updated_at|date:"Y-m-d H:i" }})</span>{% endif %}
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'accreditation:self_study_report_view' app.pk %}" target="_blank" class="btn btn-outline-success btn-sm fw-bold">
+                <i class="fa-solid fa-file-contract me-1"></i> فتح ملف التقييم الذاتي
+            </a>
+            {% if active_chk %}
+            <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk active_chk.pk %}" target="_blank" class="btn btn-outline-dark btn-sm fw-bold">
+                <i class="fa-solid fa-print me-1"></i> تقرير الفحص الأولي (A4)
+            </a>
+            <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk active_chk.pk %}?download=doc" class="btn btn-outline-primary btn-sm fw-bold">
+                <i class="fa-solid fa-file-word me-1"></i> حفظ Word
+            </a>
+            {% endif %}
+            <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fa-solid fa-arrow-right me-1"></i> العودة للمرحلة 3
+            </a>
+        </div>
+    </div>
+
+    <!-- 30-Day Statutory Deadline Countdown + Live Readiness KPIs -->
+    {% if readiness_committee %}
+    <div class="alert alert-light border border-primary py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <i class="fa-solid fa-users-viewfinder text-primary me-1"></i>
+            <strong>لجنة التحقق من الجاهزية (المرحلة ب — بتشكيل رئيس المجلس):</strong>
+            الرئيس: <strong>{{ readiness_committee.chair_user.get_full_name|default:readiness_committee.chair_user.username }}</strong>
+            {% if readiness_committee.members.all %}
+            &nbsp;|&nbsp; الأعضاء:
+            {% for rm in readiness_committee.members.all %}{{ rm.get_full_name|default:rm.username }}{% if not forloop.last %}، {% endif %}{% endfor %}
+            {% endif %}
+        </div>
+        {% if not can_edit_readiness %}
+        <span class="badge bg-secondary"><i class="fa-solid fa-lock me-1"></i> وضع الاطلاع فقط (التعديل حصري لأعضاء لجنة التحقق)</span>
+        {% else %}
+        <span class="badge bg-success"><i class="fa-solid fa-pen-to-square me-1"></i> مكلّف بالتحقق — وضع التحرير والحفظ الجامع مفعل</span>
+        {% endif %}
+    </div>
+    {% elif not can_edit_readiness %}
+    <div class="alert alert-warning py-2 px-3 small mb-3">
+        <i class="fa-solid fa-shield-halved me-1"></i>
+        <strong>وضع الاطلاع فقط:</strong> تعبئة واعتماد استمارة التحقق من الجاهزية (المرحلة ب) مخصصة حصراً لأعضاء «لجنة التحقق من الجاهزية» بعد تشكيلها من رئيس المجلس (مفصولة تماماً عن مدير عام الاعتماد والترخيص).
+    </div>
+    {% endif %}
+    <div class="row g-2 mb-3 text-center small">
+        <div class="col-lg-2 col-md-4 col-6">
+            <div class="card border-0 shadow-sm h-100 {% if days_remaining_30d < 0 %}border-start border-4 border-danger{% elif days_remaining_30d <= 7 %}border-start border-4 border-warning{% else %}border-start border-4 border-primary{% endif %}">
+                <div class="card-body py-2">
+                    <div class="text-muted">مهلة الـ 30 يوماً (ص58)</div>
+                    <div class="fs-5 fw-bold {% if days_remaining_30d < 0 %}text-danger{% elif days_remaining_30d <= 7 %}text-warning-emphasis{% else %}text-primary{% endif %}">
+                        {% if days_remaining_30d >= 0 %}متبقٍ {{ days_remaining_30d }} يوماً{% else %}متأخر {{ days_remaining_30d }} يوماً{% endif %}
+                    </div>
+                    <div class="text-muted font-monospace" style="font-size:.72rem;">حتى {{ deadline_30d_date|date:"Y-m-d" }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-4 col-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2">
+                    <div class="text-muted">نسبة الجاهزية التجميعية</div>
+                    <div class="fs-5 fw-bold {% if summary.composite_pct >= 70 %}text-success{% elif summary.composite_pct >= 50 %}text-warning-emphasis{% else %}text-danger{% endif %}">
+                        {{ summary.composite_pct }}%
+                    </div>
+                    <div class="text-muted" style="font-size:.72rem;">الوضع القانوني: {{ summary.legal_pct }}%</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-4 col-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2">
+                    <div class="text-muted">فحص المؤشرات ({{ summary.total_ind }})</div>
+                    <div class="fs-5 fw-bold text-primary">{{ summary.checked_ind }} / {{ summary.total_ind }}</div>
+                    <div class="text-muted" style="font-size:.72rem;">نسبة التحقق: {{ summary.ind_pct }}%</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-4 col-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2">
+                    <div class="text-muted">الشواهد المرجعية ({{ summary.total_ev }})</div>
+                    <div class="fs-5 fw-bold text-success">{{ summary.avail_ev }} متوفر / {{ summary.checked_ev }} مفحوص</div>
+                    <div class="text-muted" style="font-size:.72rem;">التحقق: {{ summary.ev_pct }}%</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-4 col-6">
+            <div class="card border-0 shadow-sm h-100 {% if summary.claim_gap_count > 0 %}border-start border-4 border-danger{% endif %}">
+                <div class="card-body py-2">
+                    <div class="text-muted">إقرار الجامعة مقابل الفحص</div>
+                    <div class="fs-5 fw-bold {% if summary.claim_gap_count > 0 %}text-danger{% else %}text-success{% endif %}">
+                        فجوة: {{ summary.claim_gap_count }}
+                    </div>
+                    <div class="text-muted" style="font-size:.72rem;">أقرت الجامعة بـ {{ summary.uni_claimed_ev }} متوفر</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-2 col-md-4 col-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2">
+                    <div class="text-muted">المرفقات أ–و والـ 18 بنداً</div>
+                    <div class="fs-5 fw-bold text-dark">{{ summary.found_avail }}/{{ summary.found_total }} | {{ summary.ssr18_pct }}%</div>
+                    <div class="text-muted" style="font-size:.72rem;">جاهزية الوثائق الأساسية</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Critical Alerts Banner -->
+    {% if summary.critical_alerts %}
+    <div class="alert alert-danger border-danger shadow-sm py-2 mb-3 small">
+        <div class="fw-bold mb-1"><i class="fa-solid fa-triangle-exclamation me-1"></i> تنبيهات حرجة رصدها النظام وفق ضوابط استمارة 2024م:</div>
+        <ul class="mb-0 ps-3">
+            {% for al in summary.critical_alerts %}
+            <li>{{ al }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if previous_chk %}
+    <div class="alert alert-info py-2 small shadow-sm mb-3">
+        <i class="fa-solid fa-code-compare me-1"></i>
+        <strong>مقارنة تلقائية مع الفحص/الزيارة السابقة ({{ previous_chk.checked_at|date:"Y-m-d" }} — {{ previous_chk.get_result_display }}):</strong>
+        يظهر بجانب كل بند في الجداول أدناه نتيجته في الزيارة السابقة لتسهيل التحقق من استكمال النواقص.
+    </div>
+    {% endif %}
+
+    <!-- Internal QA Reference Card -->
+    {% include 'accreditation/_internal_qa_snapshot_card.html' with show_sync_button=False %}
+
+    <!-- UNIFIED MASTER READINESS FORM -->
+    <form id="readiness2024MasterForm" method="post" action="{% url 'accreditation:phase3_readiness_workspace' app.pk %}">
+        {% csrf_token %}
+
+        {% if can_edit_readiness %}
+        <div class="alert alert-primary border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 small">
+            <div>
+                <i class="fa-solid fa-wand-magic-sparkles me-1"></i>
+                <strong>استمارة الفحص الأولي الموحّدة:</strong> افحص كل معيار ومؤشر وشاهد (أو استخدم <strong>✨ تعبئة ذكية</strong>)، ثم اضغط على زر <strong>«حفظ الكل (مسودة)»</strong> أو <strong>«اعتماد وإصدار التقرير الرسمي»</strong> في آخر الاستمارة.
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnToggleAllReadiness">
+                    <i class="fa-solid fa-arrows-up-down me-1"></i> فتح / طي جميع المعايير
+                </button>
+                <a href="#readinessSaveFooter" class="btn btn-success btn-sm fw-bold">
+                    <i class="fa-solid fa-arrow-down me-1"></i> الانتقال لزر الحفظ الموحّد
+                </a>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Section 1: Basic Info Table (T2 — Oct 2024 Official Form) -->
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-dark text-white fw-bold py-2">
+                <i class="fa-solid fa-building-columns me-2 text-warning"></i>
+                1) جدول المعلومات الأساسية (T2 — نموذج التحقق الميداني أكتوبر 2024م)
+            </div>
+            <div class="card-body small">
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold mb-1">اسم الجامعة</label>
+                        <input type="text" name="basic_university_name" class="form-control form-control-sm" value="{{ basic_info.university_name }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold mb-1">نوعها (حكومية / أهلية)</label>
+                        <input type="text" name="basic_institution_type" class="form-control form-control-sm" value="{{ basic_info.institution_type }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold mb-1">الكلية / النطاق</label>
+                        <input type="text" name="basic_college_name" class="form-control form-control-sm" value="{{ basic_info.college_name }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-1">
+                        <label class="form-label fw-bold mb-1">الأقسام</label>
+                        <input type="text" name="basic_departments_count" class="form-control form-control-sm" value="{{ basic_info.departments_count }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-1">
+                        <label class="form-label fw-bold mb-1">البرامج</label>
+                        <input type="text" name="basic_programs_count" class="form-control form-control-sm" value="{{ basic_info.programs_count }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold mb-1">تاريخ توقيع الاتفاقية</label>
+                        <input type="date" name="basic_agreement_date" class="form-control form-control-sm" value="{{ basic_info.agreement_date }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold mb-1">تاريخ زيارة لجنة التحقق</label>
+                        <input type="date" name="readiness_visit_date" class="form-control form-control-sm" value="{% if active_chk and active_chk.readiness_visit_date %}{{ active_chk.readiness_visit_date|date:'Y-m-d' }}{% endif %}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">اسم رئيس الجامعة</label>
+                        <input type="text" name="basic_president_name" class="form-control form-control-sm" value="{{ basic_info.president_name }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                        <div class="form-check mt-1">
+                            <input class="form-check-input" type="checkbox" name="basic_president_cv_attached" id="chkPresCv" value="1" {% if basic_info.president_cv_attached %}checked{% endif %} {% if not can_edit_readiness %}disabled{% endif %}>
+                            <label class="form-check-label" for="chkPresCv">مرفقة السيرة الذاتية لرئيس الجامعة (مرفق ج)</label>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">اسم عميد الكلية (إن وجد)</label>
+                        <input type="text" name="basic_dean_name" class="form-control form-control-sm" value="{{ basic_info.dean_name }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                        <div class="form-check mt-1">
+                            <input class="form-check-input" type="checkbox" name="basic_dean_cv_attached" id="chkDeanCv" value="1" {% if basic_info.dean_cv_attached %}checked{% endif %} {% if not can_edit_readiness %}disabled{% endif %}>
+                            <label class="form-check-label" for="chkDeanCv">مرفقة السيرة الذاتية لعميد الكلية (مرفق و)</label>
+                        </div>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold mb-1">عنوان الكلية / الجامعة</label>
+                        <input type="text" name="basic_address" class="form-control form-control-sm" value="{{ basic_info.address }}" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 2: Verification Committee (3 Members — COI Filtered) & SSR Stage -->
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-primary text-white fw-bold py-2">
+                <i class="fa-solid fa-users-viewfinder me-2"></i>
+                2) لجنة التحقق الميداني من الجاهزية (ثلاثية خالية من تضارب المصالح — T6) ومرحلة الدراسة الذاتية
+            </div>
+            <div class="card-body small">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">رئيس لجنة التحقق</label>
+                        <input type="text" name="committee_chair_name" list="coiCleanCommitteeList" class="form-control form-control-sm" value="{{ chair_name_prefill }}" placeholder="أ.د. رئيس لجنة التحقق..." {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">عضو اللجنة (1)</label>
+                        <input type="text" name="committee_member_1_name" list="coiCleanCommitteeList" class="form-control form-control-sm" value="{{ member1_name_prefill }}" placeholder="د. عضو اللجنة الأول..." {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">عضو اللجنة (2)</label>
+                        <input type="text" name="committee_member_2_name" list="coiCleanCommitteeList" class="form-control form-control-sm" value="{{ member2_name_prefill }}" placeholder="د. عضو اللجنة الثاني..." {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">مرحلة إنجاز الدراسة الذاتية (1–4)</label>
+                        <select name="ssr_progress_stage" class="form-select form-select-sm" {% if not can_edit_readiness %}disabled{% endif %}>
+                            {% for sv, sl in ssr_progress_stages %}
+                            <option value="{{ sv }}" {% if active_chk and active_chk.ssr_progress_stage == sv %}selected{% elif not active_chk and sv == 4 %}selected{% endif %}>{{ sl }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <datalist id="coiCleanCommitteeList">
+                        {% for u in eligible_committee_users %}
+                        <option value="{{ u.get_full_name|default:u.username }}">{{ u.get_role_display }}</option>
+                        {% endfor %}
+                    </datalist>
+                    <div class="col-12 pt-1 d-flex flex-wrap gap-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="is_second_verification_visit" id="chkSecVisit" value="1" {% if active_chk and active_chk.is_second_verification_visit %}checked{% endif %} {% if not can_edit_readiness %}disabled{% endif %}>
+                            <label class="form-check-label fw-bold text-primary" for="chkSecVisit">زيارة تحقق ثانية للجنة (بعد مهلة الستة أشهر — نموذج 2024م)</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="docs_complete" id="chkDocs2" value="1" {% if not active_chk or active_chk.docs_complete %}checked{% endif %} {% if not can_edit_readiness %}disabled{% endif %}>
+                            <label class="form-check-label" for="chkDocs2">اكتمال الوثائق الأساسية</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="standards_formally_linked" id="chkLink2" value="1" {% if not active_chk or active_chk.standards_formally_linked %}checked{% endif %} {% if not can_edit_readiness %}disabled{% endif %}>
+                            <label class="form-check-label" for="chkLink2">ارتباط الشواهد شكلياً بالمعايير</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="attachments_verified" id="chkAtt2" value="1" {% if not active_chk or active_chk.attachments_verified %}checked{% endif %} {% if not can_edit_readiness %}disabled{% endif %}>
+                            <label class="form-check-label" for="chkAtt2">سلامة الملفات المرفقة وقابليتها للعرض</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 3 & 4: Legal Status (T3) + Foundational 6 Attachments (T8: أ–و) -->
+        <div class="row g-3 mb-3">
+            <div class="col-lg-6">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-light fw-bold py-2">
+                        <i class="fa-solid fa-gavel text-danger me-1"></i>
+                        3) أولاً: التحقق من الوضع القانوني للجامعة/الكلية (T3 — 3 بنود)
+                        <span class="badge bg-dark float-end">{{ summary.legal_pct }}%</span>
+                    </div>
+                    <div class="card-body p-2 small">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:5%;">#</th>
+                                    <th>بند الوضع القانوني</th>
+                                    <th style="width:24%;">نتيجة الفحص</th>
+                                    <th style="width:24%;">ملاحظات</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for lr in legal_rows %}
+                                <tr>
+                                    <td class="text-center fw-bold">{{ forloop.counter }}</td>
+                                    <td>
+                                        {{ lr.text }}
+                                        {% if lr.prev_label %}<div class="text-muted" style="font-size:.72rem;">الزيارة السابقة: {{ lr.prev_label }}</div>{% endif %}
+                                    </td>
+                                    <td>
+                                        <select name="legal_{{ lr.key }}" class="form-select form-select-sm" {% if not can_edit_readiness %}disabled{% endif %}>
+                                            <option value="">— اختر —</option>
+                                            {% for tv, tl in tri_scale_choices %}
+                                            <option value="{{ tv }}" {% if lr.status == tv %}selected{% endif %}>{{ tl }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input type="text" name="legal_note_{{ lr.key }}" class="form-control form-control-sm" value="{{ lr.notes }}" placeholder="ملاحظة..." {% if not can_edit_readiness %}readonly{% endif %}>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-6">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-light fw-bold py-2">
+                        <i class="fa-solid fa-folder-open text-primary me-1"></i>
+                        4) وثائق البيانات الأساسية والمرفقات التأسيسية الستة (T8 — مرفق أ إلى مرفق و)
+                        <span class="badge bg-primary float-end">{{ summary.found_avail }}/{{ summary.found_total }}</span>
+                    </div>
+                    <div class="card-body p-2 small">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:14%;">المرفق</th>
+                                    <th>الوثيقة التأسيسية المطلوبة</th>
+                                    <th style="width:22%;">نتيجة الفحص</th>
+                                    <th style="width:22%;">ملاحظات</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for fr in foundational_rows %}
+                                <tr>
+                                    <td class="text-center"><span class="badge bg-dark">{{ fr.ref }}</span></td>
+                                    <td>
+                                        <div class="fw-bold">{{ fr.group }}</div>
+                                        <div class="text-muted" style="font-size:.76rem;">{{ fr.title }}</div>
+                                    </td>
+                                    <td>
+                                        <select name="found_{{ fr.code }}" class="form-select form-select-sm" {% if not can_edit_readiness %}disabled{% endif %}>
+                                            <option value="">— اختر —</option>
+                                            <option value="AVAILABLE" {% if fr.status == 'AVAILABLE' %}selected{% endif %}>متوفر ✓</option>
+                                            <option value="NOT_AVAILABLE" {% if fr.status == 'NOT_AVAILABLE' %}selected{% endif %}>غير متوفر ✗</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input type="text" name="found_note_{{ fr.code }}" class="form-control form-control-sm" value="{{ fr.notes }}" placeholder="ملاحظة..." {% if not can_edit_readiness %}readonly{% endif %}>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 5: 18 SSR Readiness Items (T4) -->
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-light fw-bold py-2 d-flex justify-content-between align-items-center">
+                <span>
+                    <i class="fa-solid fa-list-check text-success me-1"></i>
+                    5) ثانياً: تقييم جاهزية الدراسة الذاتية والبيئة الميدانية (T4 — 18 بنداً بمقياس ثلاثي)
+                    <span class="badge bg-success ms-2">{{ summary.ssr18_pct }}%</span>
+                </span>
+                <button class="btn btn-outline-secondary btn-sm py-0" type="button" data-bs-toggle="collapse" data-bs-target="#ssr18TableCollapse">
+                    عرض / إخفاء الـ 18 بنداً
+                </button>
+            </div>
+            <div id="ssr18TableCollapse" class="collapse show">
+                <div class="card-body p-2 small">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:5%;">#</th>
+                                    <th>عبارة التحقق من جاهزية الدراسة الذاتية والبيئة الميدانية</th>
+                                    <th style="width:18%;">نتيجة الفحص</th>
+                                    <th style="width:24%;">ملاحظات الفاحص</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for sr in ssr18_rows %}
+                                <tr>
+                                    <td class="text-center fw-bold">{{ forloop.counter }}</td>
+                                    <td>
+                                        {{ sr.text }}
+                                        {% if sr.prev_label %}<span class="badge bg-light text-muted border ms-1">سابقاً: {{ sr.prev_label }}</span>{% endif %}
+                                    </td>
+                                    <td>
+                                        <select name="ssr18_{{ sr.key }}" class="form-select form-select-sm" {% if not can_edit_readiness %}disabled{% endif %}>
+                                            <option value="">— اختر —</option>
+                                            {% for tv, tl in tri_scale_choices %}
+                                            <option value="{{ tv }}" {% if sr.status == tv %}selected{% endif %}>{{ tl }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input type="text" name="ssr18_note_{{ sr.key }}" class="form-control form-control-sm" value="{{ sr.notes }}" placeholder="ملاحظة..." {% if not can_edit_readiness %}readonly{% endif %}>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 6: Per-Standard / Per-Indicator / Per-Evidence Verification Forms (نماذج 1–9 / 1–8) -->
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-dark text-white fw-bold py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>
+                    <i class="fa-solid fa-layer-group text-warning me-2"></i>
+                    6) نماذج فحص المعايير والمؤشرات والشواهد المرجعية المرقّمة (نموذج 1 – نموذج {{ readiness_standards|length }})
+                </span>
+                <span class="badge bg-warning text-dark">
+                    المؤشرات المفحوصة: {{ summary.checked_ind }}/{{ summary.total_ind }} | الشواهد المفحوصة: {{ summary.checked_ev }}/{{ summary.total_ev }}
+                </span>
+            </div>
+            <div class="card-body p-3">
+                <div class="accordion" id="readinessStandardsAccordion">
+                    {% for std in readiness_standards %}
+                    <div class="accordion-item border rounded mb-2 overflow-hidden">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button {% if not forloop.first %}collapsed{% endif %} fw-bold bg-light py-2" type="button"
+                                    data-bs-toggle="collapse" data-bs-target="#rdStd{{ std.category.id }}">
+                                <span class="badge bg-dark me-2">نموذج {{ std.model_number }}</span>
+                                <span class="badge bg-primary me-2">{{ std.category.code }}</span>
+                                {{ std.category.title }}
+                                <span class="ms-auto d-flex gap-1 me-2 small">
+                                    <span class="badge bg-secondary">مؤشرات: {{ std.stats.ind_checked }}/{{ std.stats.ind_total }}</span>
+                                    <span class="badge bg-success">شواهد متوفرة: {{ std.stats.ev_avail }}/{{ std.stats.ev_total }}</span>
+                                    <span class="badge {% if std.stats.readiness_pct >= 70 %}bg-success{% elif std.stats.readiness_pct >= 50 %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ std.stats.readiness_pct }}%</span>
+                                </span>
+                            </button>
+                        </h2>
+                        <div id="rdStd{{ std.category.id }}" class="accordion-collapse collapse {% if forloop.first %}show{% endif %} rd-std-collapse">
+                            <div class="accordion-body p-3 small">
+                                {% if can_edit_readiness %}
+                                <div class="d-flex justify-content-end gap-2 mb-2">
+                                    <button type="button" class="btn btn-outline-success btn-sm py-0 fw-bold btn-bulk-std" data-target="#rdStd{{ std.category.id }}" data-val="AVAILABLE">
+                                        <i class="fa-solid fa-check-double me-1"></i> تعيين كل بنود المعيار: متوفرة
+                                    </button>
+                                    <button type="button" class="btn btn-outline-warning text-dark btn-sm py-0 fw-bold btn-bulk-std" data-target="#rdStd{{ std.category.id }}" data-val="PARTIALLY_AVAILABLE">
+                                        متوفرة إلى حد ما
+                                    </button>
+                                </div>
+                                {% endif %}
+
+                                <!-- A. Indicators Table -->
+                                <h6 class="fw-bold text-primary mb-2">أ) فحص مؤشرات المعيار ({{ std.indicators|length }} مؤشر):</h6>
+                                <div class="table-responsive mb-3">
+                                    <table class="table table-sm table-bordered align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width:8%;">الرمز</th>
+                                                <th style="width:34%;">المؤشر وتقييم الجامعة والشواهد المباشرة</th>
+                                                <th style="width:14%;">تقييم الجامعة</th>
+                                                <th style="width:18%;">نتيجة الفحص الأولي</th>
+                                                <th style="width:26%;">ملاحظات الفاحص</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for ir in std.indicators %}
+                                            <tr>
+                                                <td class="text-center font-monospace fw-bold">{{ ir.indicator.code }}</td>
+                                                <td>
+                                                    <div class="fw-bold">{{ ir.indicator.title }}</div>
+                                                    {% if ir.ssr_response and ir.ssr_response.justification %}
+                                                    <div class="text-muted mt-1" style="font-size:.76rem;"><strong>تبرير الجامعة:</strong> {{ ir.ssr_response.justification|truncatechars:140 }}</div>
+                                                    {% endif %}
+                                                    {% if ir.inline_evidences %}
+                                                    <div class="mt-1 d-flex flex-wrap gap-1">
+                                                        {% for ev in ir.inline_evidences %}
+                                                            {% if ev.document_file %}
+                                                            <a href="{{ ev.document_file.url }}" target="_blank" class="badge bg-info text-dark text-decoration-none"><i class="fa-solid fa-paperclip me-1"></i>{{ ev.code }}</a>
+                                                            {% else %}
+                                                            <span class="badge bg-light text-dark border">{{ ev.code }}</span>
+                                                            {% endif %}
+                                                        {% endfor %}
+                                                    </div>
+                                                    {% endif %}
+                                                    {% if ir.prev_label %}<div class="text-primary mt-1" style="font-size:.72rem;">الزيارة السابقة: {{ ir.prev_label }}</div>{% endif %}
+                                                </td>
+                                                <td class="text-center">
+                                                    {% if ir.ssr_response %}
+                                                        {% if is_institutional_track and ir.ssr_response.institutional_likert_rating %}
+                                                            <span class="badge bg-primary">{{ ir.ssr_response.get_institutional_likert_rating_display }}</span>
+                                                        {% else %}
+                                                            <span class="badge bg-success">{{ ir.ssr_response.get_compliance_level_display }}</span>
+                                                        {% endif %}
+                                                    {% else %}
+                                                        <span class="badge bg-light text-muted border">غير مقيّم</span>
+                                                    {% endif %}
+                                                </td>
+                                                <td>
+                                                    <select name="chk_ind_status_{{ ir.indicator.id }}" class="form-select form-select-sm std-tri-select" {% if not can_edit_readiness %}disabled{% endif %}>
+                                                        <option value="">— اختر —</option>
+                                                        {% for tv, tl in tri_scale_choices %}
+                                                        <option value="{{ tv }}" {% if ir.status == tv %}selected{% endif %}>{{ tl }}</option>
+                                                        {% endfor %}
+                                                    </select>
+                                                </td>
+                                                <td>
+                                                    <input type="text" name="chk_ind_note_{{ ir.indicator.id }}" class="form-control form-control-sm" value="{{ ir.notes }}" placeholder="ملاحظة الفحص..." {% if not can_edit_readiness %}readonly{% endif %}>
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <!-- B. Numbered Required Evidences Table -->
+                                {% if std.evidences %}
+                                <h6 class="fw-bold text-success mb-2">
+                                    ب) فحص الشواهد والأدلة المرجعية المرقّمة للمعيار ({{ std.evidences|length }} شاهد — أقرت الجامعة بـ {{ std.stats.uni_claimed }} متوفر):
+                                </h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered align-middle mb-0">
+                                        <thead class="table-secondary">
+                                            <tr>
+                                                <th style="width:10%;">الرقم / المرفق</th>
+                                                <th style="width:36%;">الشاهد / الوثيقة المرجعية وملف الجامعة</th>
+                                                <th style="width:12%;">إقرار الجامعة</th>
+                                                <th style="width:18%;">نتيجة الفحص الأولي</th>
+                                                <th style="width:24%;">ملاحظات الفاحص</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for er in std.evidences %}
+                                            <tr class="{% if er.uni_item and er.uni_item.availability == 'AVAILABLE' and er.status == 'NOT_AVAILABLE' %}table-danger{% endif %}">
+                                                <td class="text-center font-monospace">
+                                                    <span class="badge bg-dark">{{ er.required.code }}</span>
+                                                    {% if er.required.attachment_number %}<div class="text-muted" style="font-size:.72rem;">مرفق ({{ er.required.attachment_number }})</div>{% endif %}
+                                                </td>
+                                                <td>
+                                                    {{ er.required.title }}
+                                                    {% if er.uni_item and er.uni_item.evidence_file %}
+                                                    <div class="mt-1">
+                                                        <a href="{{ er.uni_item.evidence_file.url }}" target="_blank" class="badge bg-primary text-decoration-none">
+                                                            <i class="fa-solid fa-file-pdf me-1"></i> فتح الملف المرفق من الجامعة
+                                                        </a>
+                                                    </div>
+                                                    {% endif %}
+                                                    {% if er.prev_label %}<div class="text-primary mt-1" style="font-size:.72rem;">الزيارة السابقة: {{ er.prev_label }}</div>{% endif %}
+                                                </td>
+                                                <td class="text-center">
+                                                    {% if er.uni_item %}
+                                                        <span class="badge {% if er.uni_item.availability == 'AVAILABLE' %}bg-success{% elif er.uni_item.availability == 'NOT_APPLICABLE' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+                                                            {{ er.uni_item.get_availability_display }}
+                                                        </span>
+                                                    {% else %}
+                                                        <span class="text-muted">غير محدد</span>
+                                                    {% endif %}
+                                                </td>
+                                                <td>
+                                                    <select name="chk_ev_status_{{ er.required.id }}" class="form-select form-select-sm std-tri-select" {% if not can_edit_readiness %}disabled{% endif %}>
+                                                        <option value="">— اختر —</option>
+                                                        {% for tv, tl in tri_scale_choices %}
+                                                        <option value="{{ tv }}" {% if er.status == tv %}selected{% endif %}>{{ tl }}</option>
+                                                        {% endfor %}
+                                                    </select>
+                                                </td>
+                                                <td>
+                                                    <input type="text" name="chk_ev_note_{{ er.required.id }}" class="form-control form-control-sm" value="{{ er.notes }}" placeholder="ملاحظة..." {% if not can_edit_readiness %}readonly{% endif %}>
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 7: Final Committee Recommendation (T5) & Summary -->
+        <div class="card border-2 border-primary shadow-sm mb-3">
+            <div class="card-header bg-primary text-white fw-bold py-2">
+                <i class="fa-solid fa-file-signature me-2"></i>
+                7) قرار وتوصية الفحص الأولي ولجنة التحقق الميداني (جدول T5 — نموذج 2024م ودليل 2022م ص58)
+            </div>
+            <div class="card-body small">
+                <div class="row g-3">
+                    <div class="col-md-8">
+                        <label class="form-label fw-bold">نتيجة الفحص وتوصية اللجنة *</label>
+                        <select name="result" class="form-select form-select-sm border-primary fw-bold" {% if not can_edit_readiness %}disabled{% endif %}>
+                            <option value="READY" {% if not active_chk or active_chk.result == 'READY' %}selected{% endif %}>1) يمكن للكلية/الجامعة تسليم التقرير ووثائقه لاستكمال إجراءات الاعتماد (جاهز للانتقال لتشكيل الفريق)</option>
+                            <option value="DEFICIENCY_RETURNED" {% if active_chk and active_chk.result == 'DEFICIENCY_RETURNED' %}selected{% endif %}>2) تأجيل السير حتى استكمال النواقص (مهلة لا تزيد عن 3 أشهر / 90 يوماً — ص58)</option>
+                            <option value="DEFER_6M_REVERIFY" {% if active_chk and active_chk.result == 'DEFER_6M_REVERIFY' %}selected{% endif %}>3) لا يمكن التسليم إلا بعد فترة ≤ 6 أشهر مع نزول لجنة التحقق للمرة الثانية (نموذج 2024م)</option>
+                            <option value="INELIGIBLE_1Y" {% if active_chk and active_chk.result == 'INELIGIBLE_1Y' %}selected{% endif %}>4) لا يمكن التسليم في الوقت الراهن / عدم أهلية حالياً (فرصة عام كامل للتأهيل والدعم الفني)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold">مهلة الاستكمال (أيام)</label>
+                        <input type="number" name="completion_deadline_days" class="form-control form-control-sm" value="{{ active_chk.completion_deadline_days|default:30 }}" min="1" max="90" {% if not can_edit_readiness %}readonly{% endif %}>
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="recommend_technical_support" id="chkRecTS2" value="1" {% if active_chk and active_chk.recommend_technical_support %}checked{% endif %} {% if not can_edit_readiness %}disabled{% endif %}>
+                            <label class="form-check-label fw-bold" for="chkRecTS2">توصية بالدعم الفني</label>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">ملخص تقرير الفحص الأولي للجاهزية (إلزامي عند الاعتماد) *</label>
+                        <textarea name="report_summary" class="form-control form-control-sm" rows="3" placeholder="ملخص نتائج الفحص المكتبي والميداني لكل المعايير والشواهد ومدى الجاهزية..." {% if not can_edit_readiness %}readonly{% endif %}>{% if active_chk %}{{ active_chk.report_summary }}{% endif %}</textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">الملاحظات والنواقص المطلوب استيعابها (إلزامي عند التأجيل / الإعادة)</label>
+                        <textarea name="deficiency_notes" class="form-control form-control-sm" rows="3" placeholder="اذكر النواقص والملاحظات الواجب استيعابها من الجامعة..." {% if not can_edit_readiness %}readonly{% endif %}>{% if active_chk %}{{ active_chk.deficiency_notes }}{% endif %}</textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Unified Bottom Save-All & Finalize Bar -->
+        {% if can_edit_readiness %}
+        <div id="readinessSaveFooter" class="card border-2 border-success shadow mt-3 mb-4">
+            <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3 bg-success-subtle rounded">
+                <div>
+                    <h5 class="fw-bold text-success mb-1">
+                        <i class="fa-solid fa-floppy-disk me-2"></i>
+                        حفظ واعتماد استمارة الفحص الأولي للجاهزية دفعة واحدة
+                    </h5>
+                    <div class="small text-dark">
+                        يحفظ كل الأقسام دفعة واحدة: <strong>T2 المعلومات الأساسية + اللجنة الثلاثية + T3 الوضع القانوني + T8 المرفقات أ–و + T4 الـ 18 بنداً + جميع المؤشرات ({{ summary.total_ind }}) والشواهد المرجعية ({{ summary.total_ev }})</strong>.
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" name="save_mode" value="DRAFT" class="btn btn-outline-success btn-lg fw-bold bg-white shadow-sm">
+                        <i class="fa-solid fa-save me-1"></i> حفظ الكل (مسودة فحص)
+                    </button>
+                    <button type="submit" name="save_mode" value="FINALIZE" class="btn btn-success btn-lg fw-bold shadow-sm"
+                            onclick="return confirm('تأكيد اعتماد وإصدار تقرير الفحص الأولي الرسمي للجاهزية وتنفيذ التوصية المختارة؟');">
+                        <i class="fa-solid fa-file-circle-check me-1"></i> اعتماد وإصدار التقرير الرسمي وتنفيذ التوصية
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const toggleBtn = document.getElementById('btnToggleAllReadiness');
+    let openAll = false;
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', function () {
+            openAll = !openAll;
+            document.querySelectorAll('.rd-std-collapse').forEach(function (el) {
+                if (openAll) el.classList.add('show');
+                else el.classList.remove('show');
+            });
+        });
+    }
+    document.querySelectorAll('.btn-bulk-std').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const box = document.querySelector(btn.getAttribute('data-target'));
+            const val = btn.getAttribute('data-val');
+            if (!box) return;
+            box.querySelectorAll('select.std-tri-select').forEach(function (sel) {
+                sel.value = val;
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        });
+    });
+});
+</script>
+{% endblock %}

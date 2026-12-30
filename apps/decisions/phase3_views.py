@@ -78,7 +78,8 @@ def get_chairman_users():
 
 
 def is_dg_evaluation(user):
-    return bool(user and user.is_authenticated and user.role == User.Roles.DG_EVALUATION)
+    """تم دمج مهام التقييم والمراجعة الخارجية ضمن مدير عام الاعتماد والترخيص."""
+    return bool(user and user.is_authenticated and user.role == User.Roles.DG_ACCREDITATION)
 
 
 def is_dg_accreditation(user):
@@ -90,7 +91,11 @@ def is_secgen(user):
 
 
 def is_chairman(user):
-    return bool(user and user.is_authenticated and user.role == User.Roles.COUNCIL_CHAIRMAN)
+    return bool(
+        user and user.is_authenticated and (
+            user.role == User.Roles.COUNCIL_CHAIRMAN or user.is_superuser
+        )
+    )
 
 
 def _get_or_create_dossier(application):
@@ -121,7 +126,7 @@ def dg_eval_send_final_to_secgen(request, app_pk):
     """
     if not is_dg_evaluation(request.user):
         return HttpResponseForbidden(
-            "غير مصرح لك: إرسال التقرير النهائي للتقييم الخارجي إلى أمين عام المجلس مخصص حصراً لمدير عام التقييم والمراجعة الخارجية."
+            "غير مصرح لك: إرسال التقرير النهائي للتقييم الخارجي والملف الجامع مخصص حصراً لمدير عام الاعتماد والترخيص."
         )
 
     application = get_object_or_404(
@@ -260,7 +265,7 @@ def _can_view_phase3_dossier(user, application, dossier):
         return False
     if user.is_superuser or user.role in [
         User.Roles.ADMIN,
-        User.Roles.DG_EVALUATION,
+        User.Roles.DG_ACCREDITATION,
         User.Roles.DG_ACCREDITATION,
         User.Roles.COUNCIL_SECRETARY,
         User.Roles.COUNCIL_SECRETARY_GENERAL,
@@ -309,9 +314,20 @@ def phase3_dossier_detail(request, app_pk):
     evidences_count = application.evidences.count()
     submitted_tasks = application.reviewer_tasks.select_related('assigned_to', 'standard_category').all()
 
-    can_dg_eval_send = is_dg_evaluation(request.user) and bool(final_report) and not dossier.dg_eval_sent
-    can_dg_acc_send = is_dg_accreditation(request.user) and not dossier.dg_acc_sent
+    from apps.accreditation.views import _is_rebuilt_6phase_application
+    from apps.accreditation.caqa_phase6_views import _get_six_dossier_components
+    is_rebuilt_app = _is_rebuilt_6phase_application(application)
+    seven_components = _get_six_dossier_components(application)
+    tech_review_committee = getattr(application, 'technical_report_review', None)
+    desk_report = getattr(application, 'reviewer_desk_report', None)
+    prelim_team = getattr(application, 'preliminary_desk_team', None)
+    agreement = getattr(application, 'agreement', None)
+    latest_readiness = application.initial_readiness_checks.filter(is_draft=False).order_by('-checked_at').first()
+
+    can_dg_eval_send = (not is_rebuilt_app) and is_dg_evaluation(request.user) and bool(final_report) and not dossier.dg_eval_sent
+    can_dg_acc_send = (not is_rebuilt_app) and is_dg_accreditation(request.user) and not dossier.dg_acc_sent
     can_secgen_compile = (
+        (not is_rebuilt_app) and
         is_secgen(request.user) and
         dossier.is_ready_for_secgen_compilation and
         dossier.status in [
@@ -327,6 +343,13 @@ def phase3_dossier_detail(request, app_pk):
     return render(request, 'decisions/phase3_dossier_detail.html', {
         'app': application,
         'dossier': dossier,
+        'is_rebuilt_app': is_rebuilt_app,
+        'seven_components': seven_components,
+        'agreement': agreement,
+        'latest_readiness': latest_readiness,
+        'prelim_team': prelim_team,
+        'desk_report': desk_report,
+        'tech_review_committee': tech_review_committee,
         'final_report': final_report,
         'ssr': ssr,
         'latest_invoice': latest_invoice,
@@ -443,10 +466,11 @@ def secgen_compile_and_send_dossier(request, app_pk):
 @login_required
 def chairman_create_meeting_with_dossier(request):
     """
-    ONLY COUNCIL_CHAIRMAN creates a CouncilMeeting, defines session details & required quorum,
-    and embeds one or more Comprehensive Evaluation Dossiers received from Secretary General
-    (plus optional Grievances or other reports requiring Board voting).
-    The meeting permanently preserves all docketed dossiers and items.
+    ONLY COUNCIL_CHAIRMAN creates a CouncilMeeting, defines session details & statutory quorum (>= 2 or dynamic majority),
+    and embeds one or more Comprehensive Evaluation Dossiers, External Panel Proposals (Phase 3),
+    Official Complaints (pp. 64–65), Opening Requests, Registry Grievances (with Financial Clearance Gate),
+    Council Policies, 6-Stage Improvement Cycles, or Extra Reports requiring Board voting.
+    Enforces strict state & un-docketed guards (prevents IDOR/re-docketing) and non-empty agenda rule.
     """
     if not is_chairman(request.user):
         return HttpResponseForbidden(
@@ -454,16 +478,46 @@ def chairman_create_meeting_with_dossier(request):
         )
 
     from apps.institutions.models import OpeningRequest
-    from apps.grievances.models import GrievanceAppeal as RegistryGrievanceAppeal
+    from apps.grievances.models import (
+        GrievanceAppeal as RegistryGrievanceAppeal,
+        InstitutionComplaint,
+    )
     from apps.grievances.services import transition_grievance_status
+    from apps.accreditation.models import ExternalPanelProposal
+    from apps.surveillance.models import ImprovementSurveillanceCycle
+    from .models import CouncilPolicy
 
     available_dossiers = CouncilEvaluationDossier.objects.filter(
-        status=CouncilEvaluationDossier.DossierStatus.SENT_TO_CHAIRMAN
-    ).select_related('application__institution', 'application__program')
-    available_openings = OpeningRequest.objects.filter(
+        status=CouncilEvaluationDossier.DossierStatus.SENT_TO_CHAIRMAN,
+        docketed_meeting__isnull=True,
+    ).select_related(
+        'application__institution',
+        'application__program',
+        'application__technical_report_review__chair_member',
+    ).order_by('-sent_to_chairman_at', '-updated_at')
+
+    available_panel_proposals = ExternalPanelProposal.objects.filter(
+        status=ExternalPanelProposal.ProposalStatus.SUBMITTED_TO_CHAIRMAN,
+        council_meeting__isnull=True,
+    ).select_related('application__institution', 'proposed_by').prefetch_related('proposed_members').order_by('-proposed_at')
+
+    available_complaints = InstitutionComplaint.objects.filter(
+        status=InstitutionComplaint.ComplaintStatus.COMMITTEE_REPORT_SUBMITTED,
+        docketed_meeting__isnull=True,
+    ).select_related('institution', 'program', 'investigation_chair').order_by('council_decision_deadline', '-submitted_at')
+
+    from apps.institutions.establishment_2023_engine import compute_program_establishment_2023_summary
+    available_openings_qs = OpeningRequest.objects.filter(
         stage=OpeningRequest.Stage.STAGE_5_BOARD_RECOMMENDATION,
         docketed_meeting__isnull=True,
-    ).select_related('institution', 'target_college', 'secgen_endorsed_by').order_by('-secgen_endorsed_at', '-updated_at')
+    ).select_related(
+        'institution', 'target_college', 'dg_technical_reviewed_by', 'committee_chair'
+    ).order_by('-dg_technical_reviewed_at', '-updated_at')
+    available_openings = []
+    for _op in available_openings_qs:
+        _op.eval_2023 = compute_program_establishment_2023_summary(_op, persist=False)
+        available_openings.append(_op)
+
     available_registry_grievances = RegistryGrievanceAppeal.objects.filter(
         status=RegistryGrievanceAppeal.AppealStatus.COMMITTEE_REPORT_SUBMITTED,
         docketed_meeting__isnull=True,
@@ -474,33 +528,117 @@ def chairman_create_meeting_with_dossier(request):
         'committee__legal_signed_by',
         'finance_cleared_by',
     ).order_by('-updated_at')
-    available_grievances = GrievanceAppeal.objects.filter(
+
+    active_meeting_statuses = [
+        CouncilMeeting.MeetingStatus.DRAFT,
+        CouncilMeeting.MeetingStatus.UNDER_PREPARATION,
+        CouncilMeeting.MeetingStatus.INVITATIONS_SENT,
+        CouncilMeeting.MeetingStatus.IN_SESSION,
+    ]
+    available_policies = CouncilPolicy.objects.filter(
         status__in=[
-            GrievanceAppeal.AppealStatus.SUBMITTED,
-            GrievanceAppeal.AppealStatus.UNDER_COMMITTEE_REVIEW,
+            CouncilPolicy.RatificationStatus.SUBMITTED_TO_COUNCIL,
+            CouncilPolicy.RatificationStatus.LEGAL_CLEARED,
         ]
-    ).select_related('application__institution')
+    ).exclude(
+        agenda_items__meeting__status__in=active_meeting_statuses
+    ).distinct().order_by('-updated_at')[:20]
+
+    available_surv_cycles = ImprovementSurveillanceCycle.objects.filter(
+        current_stage=ImprovementSurveillanceCycle.Stage.STAGE_6_BOARD_VOTING,
+        docketed_meeting__isnull=True,
+    ).select_related('decision__application__institution', 'decision__application__program').order_by('-updated_at')
+
+    available_secretaries = User.objects.filter(
+        role__in=[User.Roles.COUNCIL_SECRETARY_GENERAL, User.Roles.COUNCIL_SECRETARY],
+        is_active=True,
+        approval_status=User.ApprovalStatus.APPROVED,
+    ).order_by('role', 'first_name', 'username')
+
+    today_date = timezone.localdate()
+    suggested_num = f"جلسة-{today_date.year}-{CouncilMeeting.objects.count() + 1:02d}"
+    while CouncilMeeting.objects.filter(meeting_number=suggested_num).exists():
+        suggested_num = f"جلسة-{today_date.year}-{CouncilMeeting.objects.count() + 1:02d}-{uuid.uuid4().hex[:3].upper()}"
+
     preselected_dossier_id = request.GET.get('dossier_id', '')
     preselected_opening_id = request.GET.get('opening_id', '')
     preselected_registry_grievance_id = request.GET.get('registry_grievance_id', '')
+    preselected_proposal_id = request.GET.get('proposal_id', '')
+    preselected_complaint_id = request.GET.get('complaint_id', '')
+
+    base_ctx = {
+        'available_dossiers': available_dossiers,
+        'available_panel_proposals': available_panel_proposals,
+        'available_complaints': available_complaints,
+        'available_openings': available_openings,
+        'available_registry_grievances': available_registry_grievances,
+        'available_policies': available_policies,
+        'available_surv_cycles': available_surv_cycles,
+        'available_secretaries': available_secretaries,
+        'suggested_meeting_number': suggested_num,
+        'today_date': today_date,
+        'preselected_dossier_id': preselected_dossier_id,
+        'preselected_opening_id': preselected_opening_id,
+        'preselected_registry_grievance_id': preselected_registry_grievance_id,
+        'preselected_proposal_id': preselected_proposal_id,
+        'preselected_complaint_id': preselected_complaint_id,
+    }
 
     if request.method == 'POST':
-        meeting_number = request.POST.get('meeting_number', '').strip() or f"جلسة-{timezone.now().year}-{CouncilMeeting.objects.count()+1:02d}"
+        meeting_number = request.POST.get('meeting_number', '').strip() or suggested_num
         meeting_type = request.POST.get('meeting_type', CouncilMeeting.MeetingType.ORDINARY)
-        meeting_date = request.POST.get('meeting_date') or timezone.now().date()
+        if meeting_type not in dict(CouncilMeeting.MeetingType.choices):
+            meeting_type = CouncilMeeting.MeetingType.ORDINARY
+        meeting_date = request.POST.get('meeting_date') or today_date
         meeting_time = request.POST.get('meeting_time') or None
         location = request.POST.get('location', '').strip() or 'مقر مجلس الاعتماد الأكاديمي - صنعاء'
+        meeting_link = request.POST.get('meeting_link', '').strip()
+        secretary_user_id = request.POST.get('secretary_user_id', '').strip()
+        use_dynamic_quorum = request.POST.get('use_dynamic_quorum') == '1'
         quorum_str = request.POST.get('quorum_required', '3').strip()
-        agenda_text = request.POST.get('meeting_agenda', '').strip() or 'مناقشة والتصويت على ملفات التقييم والتظلمات وطلبات الافتتاح المدرجة.'
+        agenda_text = request.POST.get('meeting_agenda', '').strip() or 'مناقشة والتصويت على ملفات التقييم والفرق والشكاوى والتظلمات وطلبات الافتتاح المدرجة.'
         dossier_ids = request.POST.getlist('dossier_ids')
+        panel_proposal_ids = request.POST.getlist('panel_proposal_ids')
+        complaint_ids = request.POST.getlist('complaint_ids')
         opening_ids = request.POST.getlist('opening_ids')
         registry_grievance_ids = request.POST.getlist('registry_grievance_ids')
-        grievance_ids = request.POST.getlist('grievance_ids')
+        policy_ids = request.POST.getlist('policy_ids')
+        surv_cycle_ids = request.POST.getlist('surv_cycle_ids')
         extra_title = request.POST.get('extra_item_title', '').strip()
         extra_desc = request.POST.get('extra_item_description', '').strip()
         extra_file = request.FILES.get('extra_item_attachment')
 
-        # Hard Financial Clearance Gate for Registry Grievances (must include DG Finance clearance certificate!)
+        # 1) منع تكرار رقم الجلسة
+        if CouncilMeeting.objects.filter(meeting_number=meeting_number).exists():
+            messages.error(request, f"رقم الجلسة ({meeting_number}) مستخدم مسبقاً؛ يرجى اختيار رقم جلسة فريد.")
+            return render(request, 'decisions/phase3_meeting_create.html', base_ctx)
+
+        # 2) منع إنشاء جلسة فارغة بلا أي بند أو ملف
+        has_any_item = any([
+            dossier_ids, panel_proposal_ids, complaint_ids, opening_ids,
+            registry_grievance_ids, policy_ids, surv_cycle_ids, extra_title,
+        ])
+        if not has_any_item:
+            messages.error(
+                request,
+                "لا يمكن إنشاء جلسة فارغة بدون أي ملف أو بند! يرجى تحديد ملف واحد على الأقل (ملف تقييم جامع، مقترح فريق، شكوى، طلب افتتاح، تظلم، لائحة، دورة تحسين، أو بند إضافي)."
+            )
+            return render(request, 'decisions/phase3_meeting_create.html', base_ctx)
+
+        # 3) ضابط النصاب القانوني الصارم (المادة 6): لا يقل النصاب الثابت عن عضوين (حتى لا ينفرد الرئيس بالجلسة وحده)
+        try:
+            quorum_val = int(quorum_str)
+        except ValueError:
+            quorum_val = 3
+        if not use_dynamic_quorum and quorum_val < 2:
+            messages.error(
+                request,
+                "مخالفة للنصاب القانوني (المادة 6): لا يجوز أن يقل النصاب المطلوب لانعقاد الجلسة عن عضوين (2) على الأقل، أو تفعيل خيار النصاب الديناميكي (50% + 1)."
+            )
+            return render(request, 'decisions/phase3_meeting_create.html', base_ctx)
+        quorum_val = max(2, quorum_val)
+
+        # 4) التحقق الصارم من بوابة الإخلاء المالي للتظلمات الرسمية
         selected_reg_grievances = []
         if registry_grievance_ids:
             selected_reg_grievances = list(
@@ -520,20 +658,11 @@ def chairman_create_meeting_with_dossier(request):
                     request,
                     f"لا يمكن إدراج التظلم ({nums}) في جلسة التصويت قبل صدور سند الإخلاء المالي المعتمد من مدير عام الشؤون المالية."
                 )
-                return render(request, 'decisions/phase3_meeting_create.html', {
-                    'available_dossiers': available_dossiers,
-                    'available_openings': available_openings,
-                    'available_registry_grievances': available_registry_grievances,
-                    'available_grievances': available_grievances,
-                    'preselected_dossier_id': preselected_dossier_id,
-                    'preselected_opening_id': preselected_opening_id,
-                    'preselected_registry_grievance_id': preselected_registry_grievance_id,
-                })
+                return render(request, 'decisions/phase3_meeting_create.html', base_ctx)
 
-        try:
-            quorum_val = max(1, int(quorum_str))
-        except ValueError:
-            quorum_val = 3
+        secretary_user = None
+        if secretary_user_id:
+            secretary_user = available_secretaries.filter(pk=secretary_user_id).first()
 
         with transaction.atomic():
             meeting = CouncilMeeting.objects.create(
@@ -542,11 +671,14 @@ def chairman_create_meeting_with_dossier(request):
                 meeting_date=meeting_date,
                 meeting_time=meeting_time,
                 location=location,
+                meeting_link=meeting_link,
                 status=CouncilMeeting.MeetingStatus.UNDER_PREPARATION,
                 chairperson_name=request.user.get_full_name() or request.user.username,
                 chairperson_user=request.user,
+                secretary_user=secretary_user,
+                secretary_name=(secretary_user.get_full_name() or secretary_user.username) if secretary_user else '',
                 quorum_required=quorum_val,
-                use_dynamic_quorum=False,
+                use_dynamic_quorum=use_dynamic_quorum,
                 meeting_agenda=agenda_text,
             )
 
@@ -563,11 +695,31 @@ def chairman_create_meeting_with_dossier(request):
                     'created_by': request.user,
                 },
             )
+            if secretary_user and secretary_user.pk != request.user.pk:
+                CouncilMeetingAttendance.objects.get_or_create(
+                    meeting=meeting,
+                    member=secretary_user,
+                    defaults={
+                        'attendee_category': CouncilMeetingAttendance.AttendeeCategory.INVITED_EXPERT,
+                        'status': CouncilMeetingAttendance.RSVPStatus.CONFIRMED,
+                        'is_currently_present': True,
+                        'invitation_sent_at': timezone.now(),
+                        'sent_by': request.user,
+                        'created_by': request.user,
+                        'remarks': 'أمين سر الجلسة (بدون حق تصويت — المادة 6)',
+                    },
+                )
 
             pos = 1
-            # 1. Embed selected Comprehensive Evaluation Dossiers into the meeting
+            # 1. Embed selected Comprehensive Evaluation Dossiers (STRICT state & un-docketed guard!)
             for did in dossier_ids:
-                d_obj = CouncilEvaluationDossier.objects.select_related('application__institution', 'application__program').filter(pk=did).first()
+                d_obj = CouncilEvaluationDossier.objects.select_related(
+                    'application__institution', 'application__program'
+                ).filter(
+                    pk=did,
+                    status=CouncilEvaluationDossier.DossierStatus.SENT_TO_CHAIRMAN,
+                    docketed_meeting__isnull=True,
+                ).first()
                 if not d_obj:
                     continue
                 app = d_obj.application
@@ -582,7 +734,7 @@ def chairman_create_meeting_with_dossier(request):
                     position=pos,
                     title=f"البت والتصويت على ملف التقييم الجامع: {app.institution.name} ({app.application_number})",
                     item_category=cat,
-                    referring_entity="أمين عام مجلس الاعتماد الأكاديمي",
+                    referring_entity="أمين عام مجلس الاعتماد الأكاديمي / الإدارة العامة للاعتماد والترخيص",
                     presenter_name=d_obj.compiled_by.get_full_name() if d_obj.compiled_by else "أمين عام المجلس",
                     description=d_obj.secgen_executive_memo or d_obj.title,
                     initial_recommendation=(
@@ -594,46 +746,123 @@ def chairman_create_meeting_with_dossier(request):
                     application=app,
                     evaluation_dossier=d_obj,
                 )
-                # Preserve all 4 component reports as explicit meeting attachments linked to the agenda item
                 CouncilMeetingAttachment.objects.create(
                     meeting=meeting, agenda_item=item, uploaded_by=request.user,
-                    title=f"ملف التقييم الجامع ({d_obj.dossier_number}): تقرير الطلب + التقييم الذاتي والشواهد + التقرير النهائي + الإخلاء المالي",
+                    title=f"ملف التقييم الجامع ذو الـ 6 مكونات ({d_obj.dossier_number}): الطلب + الاتفاقية + التقييم الذاتي والشواهد + الفحص الأولي (2024م) + المراجعة المكتبية + التقرير النهائي ومحضر اللجنة الفنية",
                     document_type='COMPREHENSIVE_EVALUATION_DOSSIER',
                 )
                 d_obj.status = CouncilEvaluationDossier.DossierStatus.DOCKETED_IN_MEETING
                 d_obj.docketed_meeting = meeting
                 d_obj.save(update_fields=['status', 'docketed_meeting', 'updated_at'])
 
+                if app.status == ApplicationStatus.COMPREHENSIVE_DOSSIER_READY:
+                    app.status = ApplicationStatus.IN_COUNCIL_REVIEW
+                    app.save(update_fields=['status', 'updated_at'])
+
                 final_rep = getattr(app, 'final_evaluation_report', None)
                 if final_rep:
                     final_rep.workflow_stage = FinalExternalEvaluationReport.WorkflowStep.PREPARED_FOR_COUNCIL
                     final_rep.docketed_for_council_at = timezone.now()
                     final_rep.save(update_fields=['workflow_stage', 'docketed_for_council_at'])
-
                 pos += 1
 
-            # 1b. Embed selected Opening Requests elevated from Secretary General
+            # 1a-bis. Embed External Panel Proposals (المرحلة 3: اعتماد فرق التقييم الخارجي)
+            for ppid in panel_proposal_ids:
+                prop = ExternalPanelProposal.objects.select_related('application__institution', 'proposed_by').filter(
+                    pk=ppid,
+                    status=ExternalPanelProposal.ProposalStatus.SUBMITTED_TO_CHAIRMAN,
+                    council_meeting__isnull=True,
+                ).first()
+                if not prop:
+                    continue
+                pp_item = CouncilAgendaItem.objects.create(
+                    meeting=meeting,
+                    item_number=f"بند-{pos}",
+                    position=pos,
+                    title=f"اعتماد مقترح فريق التقييم الخارجي ({prop.proposal_number}) — {prop.application.institution.name}",
+                    item_category=CouncilAgendaItem.ItemCategory.EXTERNAL_PANEL_APPROVAL,
+                    referring_entity="مدير عام الاعتماد والترخيص (المرحلة 3)",
+                    presenter_name=prop.proposed_by.get_full_name() if prop.proposed_by else "مدير عام الاعتماد والترخيص",
+                    description=prop.proposal_rationale or f"مقترح تشكيل فريق المراجعين الخارجيين للطلب ({prop.application.application_number}).",
+                    initial_recommendation="التصويت على اعتماد رئيس وأعضاء فريق التقييم الخارجي المقترح",
+                    required_action=CouncilAgendaItem.RequiredAction.APPROVAL,
+                    status=CouncilAgendaItem.ItemStatus.SCHEDULED,
+                    application=prop.application,
+                    panel_proposal=prop,
+                )
+                prop.council_meeting = meeting
+                prop.voting_mode = ExternalPanelProposal.VotingMode.BOARD_SESSION
+                prop.status = ExternalPanelProposal.ProposalStatus.IN_BOARD_VOTING
+                prop.save(update_fields=['council_meeting', 'voting_mode', 'status'])
+                prop.application.status = ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL
+                prop.application.save(update_fields=['status', 'updated_at'])
+                pos += 1
+
+            # 1a-ter. Embed Official Complaints Ready for Council Decision (ص64–65 — مهلة 60 يوماً + منع التكرار وربط FK)
+            for cid in complaint_ids:
+                comp = InstitutionComplaint.objects.select_related('institution', 'program', 'investigation_chair').filter(
+                    pk=cid,
+                    status=InstitutionComplaint.ComplaintStatus.COMMITTEE_REPORT_SUBMITTED,
+                    docketed_meeting__isnull=True,
+                ).first()
+                if not comp:
+                    continue
+                CouncilAgendaItem.objects.create(
+                    meeting=meeting,
+                    item_number=f"بند-{pos}",
+                    position=pos,
+                    title=f"البت في الشكوى الرسمية ({comp.complaint_number}) ضد {comp.institution.name}",
+                    item_category=CouncilAgendaItem.ItemCategory.GRIEVANCE_APPEAL,
+                    referring_entity="لجنة التحقيق في الشكاوى (برئاسة مدير عام الاعتماد والترخيص — ص65)",
+                    presenter_name=comp.investigation_chair.get_full_name() if comp.investigation_chair else "رئيس لجنة التحقيق",
+                    description=f"موضوع الشكوى: {comp.subject} | توصية لجنة التحقيق: {comp.get_committee_recommendation_display() or '—'} | {comp.committee_findings_report[:300]}",
+                    initial_recommendation=comp.get_committee_recommendation_display() or "البت في الشكوى الرسمية خلال 60 يوماً",
+                    required_action=CouncilAgendaItem.RequiredAction.APPROVAL,
+                    status=CouncilAgendaItem.ItemStatus.SCHEDULED,
+                    complaint=comp,
+                )
+                comp.docketed_meeting = meeting
+                comp.save(update_fields=['docketed_meeting'])
+                pos += 1
+
+            # 1b. Embed selected Opening Requests elevated from DG Accreditation (2023 Guide + STRICT un-docketed guard!)
             for oid in opening_ids:
-                op_obj = OpeningRequest.objects.select_related('institution', 'target_college', 'secgen_endorsed_by').filter(
+                op_obj = OpeningRequest.objects.select_related(
+                    'institution', 'target_college', 'dg_technical_reviewed_by', 'committee_chair'
+                ).filter(
                     pk=oid,
                     stage=OpeningRequest.Stage.STAGE_5_BOARD_RECOMMENDATION,
+                    docketed_meeting__isnull=True,
                 ).first()
                 if not op_obj:
                     continue
+                eval_summary = compute_program_establishment_2023_summary(op_obj, persist=True)
+                veto_txt = "مفعّل — مانع للافتتاح!" if eval_summary['critical_faculty_veto_triggered'] else "مستوفٍ (لا يوجد فيتو)"
+                rec_cap = op_obj.field_recommended_capacity or eval_summary['capacity']['recommended_cap'] or op_obj.proposed_capacity
+                dg_notes = (op_obj.dg_technical_review_notes or op_obj.secretariat_final_memo or '').strip()
                 op_item = CouncilAgendaItem.objects.create(
                     meeting=meeting,
                     item_number=f"بند-{pos}",
                     position=pos,
-                    title=f"التوصية الفنية لطلب افتتاح ({op_obj.request_number}): {op_obj.proposed_name} — {op_obj.institution.name}",
+                    title=f"التوصية الفنية لاستحداث برنامج ({op_obj.request_number}): {op_obj.proposed_name} — {op_obj.institution.name}",
                     item_category=CouncilAgendaItem.ItemCategory.ACCREDITATION_COMMITTEE_REPORT,
-                    referring_entity="أمين عام مجلس الاعتماد الأكاديمي (دورة طلبات الافتتاح)",
-                    presenter_name=op_obj.secgen_endorsed_by.get_full_name() if op_obj.secgen_endorsed_by else "أمين عام المجلس",
-                    description=(
-                        f"طلب افتتاح ({op_obj.get_entity_type_display()}): «{op_obj.proposed_name}» — "
-                        f"الطاقة الاستيعابية المقترحة ميدانياً: ({op_obj.field_recommended_capacity or op_obj.proposed_capacity} مقعداً). "
-                        f"{op_obj.secgen_endorsement_notes or op_obj.secretariat_final_memo[:300]}"
+                    referring_entity="مدير عام الاعتماد والترخيص (دليل استحداث البرامج 2023م)",
+                    presenter_name=(
+                        op_obj.dg_technical_reviewed_by.get_full_name()
+                        if op_obj.dg_technical_reviewed_by else "مدير عام الاعتماد والترخيص"
                     ),
-                    initial_recommendation=(op_obj.secretariat_final_memo[:400] if op_obj.secretariat_final_memo else "إصدار التوصية الفنية للافتتاح"),
+                    description=(
+                        f"مراجعة مدير عام الاعتماد والتقرير الميداني لطلب استحداث برنامج ({op_obj.get_entity_type_display()}): "
+                        f"«{op_obj.proposed_name}» — النتيجة الموزونة (8 معايير / 100%): ({eval_summary['weighted_total_score']}%) "
+                        f"| عتبة 80%: ({'مستوفاة' if eval_summary['passed_80_threshold'] else 'غير مستوفاة'}) "
+                        f"| الفيتو الحرج لأعضاء هيئة التدريس (معيار 4): ({veto_txt}) "
+                        f"| الطاقة الاستيعابية المقترحة ميدانياً: ({rec_cap} مقعداً)."
+                        + (f" — ملاحظات المراجعة الفنية: {dg_notes[:240]}" if dg_notes else "")
+                    ),
+                    initial_recommendation=(
+                        f"[{eval_summary['verdict_label']}] "
+                        + (dg_notes[:320] if dg_notes else "إصدار التوصية الفنية للافتتاح")
+                    ),
                     required_action=CouncilAgendaItem.RequiredAction.APPROVAL,
                     status=CouncilAgendaItem.ItemStatus.SCHEDULED,
                 )
@@ -641,7 +870,7 @@ def chairman_create_meeting_with_dossier(request):
                     meeting=meeting,
                     agenda_item=op_item,
                     uploaded_by=request.user,
-                    title=f"ملف جاهزية الافتتاح ({op_obj.request_number}): مذكرة السكرتارية + توصية الأمين العام + التقرير الميداني",
+                    title=f"ملف استحداث البرنامج ({op_obj.request_number}): التقييم الميداني 2023م + مراجعة مدير عام الاعتماد",
                     document_type='OPENING_READINESS_DOSSIER',
                 )
                 op_obj.docketed_meeting = meeting
@@ -698,24 +927,59 @@ def chairman_create_meeting_with_dossier(request):
                 )
                 pos += 1
 
-            # 2b. Embed optional Legacy Grievances requiring voting
-            for gid in grievance_ids:
-                gr = GrievanceAppeal.objects.select_related('application__institution').filter(pk=gid).first()
-                if not gr:
+            # 2c. Embed Council Policies & Regulations (block DRAFT & prevent duplicate docketing in active meetings)
+            for pid in policy_ids:
+                pol = CouncilPolicy.objects.filter(
+                    pk=pid,
+                    status__in=[
+                        CouncilPolicy.RatificationStatus.SUBMITTED_TO_COUNCIL,
+                        CouncilPolicy.RatificationStatus.LEGAL_CLEARED,
+                    ],
+                ).exclude(
+                    agenda_items__meeting__status__in=active_meeting_statuses
+                ).first()
+                if not pol:
                     continue
                 CouncilAgendaItem.objects.create(
                     meeting=meeting,
                     item_number=f"بند-{pos}",
                     position=pos,
-                    title=f"البت والتصويت على التظلم رقم ({gr.appeal_number}) — {gr.application.institution.name}",
-                    item_category=CouncilAgendaItem.ItemCategory.GRIEVANCE_APPEAL,
-                    referring_entity="لجنة التظلمات والطعون",
-                    description=gr.grounds_for_appeal or gr.subject,
+                    title=f"إقرار واعتماد اللائحة/السياسة: {pol.title} (v{pol.version_number})",
+                    item_category=CouncilAgendaItem.ItemCategory.REGULATIONS_BYLAWS,
+                    referring_entity=pol.proposing_department or "الأمانة العامة للمجلس",
+                    description=pol.summary or pol.title,
+                    initial_recommendation="التصويت على إقرار اللائحة ورفعها للوزير",
                     required_action=CouncilAgendaItem.RequiredAction.APPROVAL,
                     status=CouncilAgendaItem.ItemStatus.SCHEDULED,
-                    application=gr.application,
-                    grievance=gr,
+                    policy=pol,
                 )
+                pos += 1
+
+            # 2d. Embed 6-Stage Improvement & Surveillance Cycles ready for Board Vote
+            for cyc_id in surv_cycle_ids:
+                cyc = ImprovementSurveillanceCycle.objects.select_related('decision__application__institution').filter(
+                    pk=cyc_id,
+                    current_stage=ImprovementSurveillanceCycle.Stage.STAGE_6_BOARD_VOTING,
+                    docketed_meeting__isnull=True,
+                ).first()
+                if not cyc:
+                    continue
+                cyc_item = CouncilAgendaItem.objects.create(
+                    meeting=meeting,
+                    item_number=f"بند-{pos}",
+                    position=pos,
+                    title=f"التصويت على إغلاق دورة التحسين والمتابعة ({cyc.cycle_number}) — {cyc.decision.application.institution.name}",
+                    item_category=CouncilAgendaItem.ItemCategory.SURVEILLANCE_FOLLOWUP,
+                    referring_entity="الإدارة العامة لضمان الجودة والأمين العام",
+                    description=f"نسبة الإغلاق: {cyc.completion_percentage}% — ملف دورة التحسين والمتابعة السداسية.",
+                    initial_recommendation="اعتماد استمرار سريان الاعتماد أو توجيه إجراء تصحيحي",
+                    required_action=CouncilAgendaItem.RequiredAction.APPROVAL,
+                    status=CouncilAgendaItem.ItemStatus.SCHEDULED,
+                    application=cyc.decision.application,
+                )
+                cyc.docketed_meeting = meeting
+                cyc.docketed_agenda_item = cyc_item
+                cyc.save(update_fields=['docketed_meeting', 'docketed_agenda_item', 'updated_at'])
                 pos += 1
 
             # 3. Embed optional extra report/topic requiring voting
@@ -732,31 +996,79 @@ def chairman_create_meeting_with_dossier(request):
                     status=CouncilAgendaItem.ItemStatus.SCHEDULED,
                     attachment=extra_file,
                 )
+                pos += 1
 
-            record_audit_log(
-                user=request.user,
-                action='PHASE3_CHAIRMAN_CREATED_MEETING',
-                target_model='CouncilMeeting',
-                target_id=meeting.pk,
-                details=f"إنشاء الجلسة ({meeting.meeting_number}) بنصاب ({quorum_val}) وإدراج ({pos - 1}) بنود/ملفات فيها.",
-                request=request,
+            rolled_back_empty = False
+            if pos == 1:
+                # حالة احترازية: إذا كانت كل المعرّفات المرسلة غير صالحة أو محجوزة مسبقاً نمنع إنشاء جلسة فارغة
+                transaction.set_rollback(True)
+                rolled_back_empty = True
+            else:
+                record_audit_log(
+                    user=request.user,
+                    action='PHASE3_CHAIRMAN_CREATED_MEETING',
+                    target_model='CouncilMeeting',
+                    target_id=meeting.pk,
+                    details=f"إنشاء الجلسة ({meeting.meeting_number}) بنصاب ({meeting.effective_quorum_required()}) وإدراج ({pos - 1}) بنود/ملفات فيها.",
+                    request=request,
+                )
+
+                # خيار اختياري: دعوة جميع أعضاء مجلس الإدارة المعتمدين تلقائياً فور إنشاء الجلسة
+                auto_invited_count = 0
+                if request.POST.get('auto_invite_all') == '1':
+                    all_bms = list(
+                        User.objects.filter(
+                            role__in=[User.Roles.BOARD_MEMBER, User.Roles.COUNCIL_VICE_CHAIRMAN],
+                            is_active=True,
+                            approval_status=User.ApprovalStatus.APPROVED,
+                        ).exclude(pk=request.user.pk)
+                    )
+                    for bm in all_bms:
+                        att, created = CouncilMeetingAttendance.objects.get_or_create(
+                            meeting=meeting,
+                            member=bm,
+                            defaults={
+                                'attendee_category': CouncilMeetingAttendance.AttendeeCategory.VOTING_MEMBER,
+                                'status': CouncilMeetingAttendance.RSVPStatus.INVITED,
+                                'is_currently_present': False,
+                                'created_by': request.user,
+                                'sent_by': request.user,
+                                'invitation_sent_at': timezone.now(),
+                            },
+                        )
+                        if created:
+                            auto_invited_count += 1
+                            send_notification(
+                                user=bm,
+                                title=f"دعوة حضور جلسة مجلس الاعتماد رقم ({meeting.meeting_number})",
+                                message=(
+                                    f"دعاكم رئيس مجلس الاعتماد الأكاديمي لحضور الجلسة رقم ({meeting.meeting_number}) "
+                                    f"بتاريخ ({meeting.meeting_date}) في ({meeting.location}) بعدد ({pos - 1}) بنود مدرجة. "
+                                    f"يرجى فتح الجلسة وتأكيد الحضور لاحتساب النصاب القانوني."
+                                ),
+                                url=f"/decisions/phase3/meetings/{meeting.pk}/",
+                            )
+                    if all_bms:
+                        meeting.status = CouncilMeeting.MeetingStatus.INVITATIONS_SENT
+                        meeting.save(update_fields=['status'])
+
+        if rolled_back_empty:
+            messages.error(request, "لم يتم العثور على أي ملفات صالحة أو غير مدرجة مسبقاً لإدراجها في الجلسة.")
+            return render(request, 'decisions/phase3_meeting_create.html', base_ctx)
+
+        if request.POST.get('auto_invite_all') == '1':
+            messages.success(
+                request,
+                f"تم إنشاء الجلسة ({meeting.meeting_number}) وإدراج ({pos - 1}) بنود/ملفات فيها، وتوجيه الدعوة تلقائياً إلى ({auto_invited_count}) من أعضاء مجلس الإدارة."
             )
-
-        messages.success(
-            request,
-            f"تم إنشاء الجلسة ({meeting.meeting_number}) وإدراج الملفات المختارة فيها بنجاح. يمكنك الآن دعوة أعضاء مجلس الإدارة للجلسة."
-        )
+        else:
+            messages.success(
+                request,
+                f"تم إنشاء الجلسة ({meeting.meeting_number}) وإدراج ({pos - 1}) بنود/ملفات فيها بنجاح. يمكنك الآن دعوة أعضاء مجلس الإدارة للجلسة."
+            )
         return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
-    return render(request, 'decisions/phase3_meeting_create.html', {
-        'available_dossiers': available_dossiers,
-        'available_openings': available_openings,
-        'available_registry_grievances': available_registry_grievances,
-        'available_grievances': available_grievances,
-        'preselected_dossier_id': preselected_dossier_id,
-        'preselected_opening_id': preselected_opening_id,
-        'preselected_registry_grievance_id': preselected_registry_grievance_id,
-    })
+    return render(request, 'decisions/phase3_meeting_create.html', base_ctx)
 
 
 # ==============================================================================
@@ -776,10 +1088,22 @@ def chairman_invite_board_members(request, meeting_pk):
 
     meeting = get_object_or_404(CouncilMeeting, pk=meeting_pk)
 
+    # قفل أمني: يُمنع إرسال دعوات لجلسة منعقدة أو منتهية أو ملغاة
+    if meeting.status not in [
+        CouncilMeeting.MeetingStatus.DRAFT,
+        CouncilMeeting.MeetingStatus.UNDER_PREPARATION,
+        CouncilMeeting.MeetingStatus.INVITATIONS_SENT,
+    ]:
+        return HttpResponseForbidden(
+            f"لا يمكن دعوة أعضاء جدد لهذه الجلسة لأن حالتها الحالية ({meeting.get_status_display()}) مغلقة أمام الدعوات."
+        )
+
     if request.method == 'POST':
         member_ids = request.POST.getlist('member_ids')
         if not member_ids:
             messages.error(request, "يرجى اختيار أعضاء مجلس الإدارة المراد دعوتهم للجلسة.")
+            if request.POST.get('from_hub'):
+                return redirect('/decisions/chairman-hub/?section=2')
             return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
         valid_members = list(
@@ -792,6 +1116,8 @@ def chairman_invite_board_members(request, meeting_pk):
         )
         if not valid_members:
             messages.error(request, "لم يتم العثور على أعضاء مجلس إدارة صالحين ومعتمدين ضمن الاختيار.")
+            if request.POST.get('from_hub'):
+                return redirect('/decisions/chairman-hub/?section=2')
             return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
         dossiers_titles = [
@@ -799,9 +1125,10 @@ def chairman_invite_board_members(request, meeting_pk):
         ]
         dossiers_summary = " | ".join(dossiers_titles) if dossiers_titles else meeting.meeting_agenda[:100]
 
+        newly_invited = []
         with transaction.atomic():
             for member in valid_members:
-                att, _ = CouncilMeetingAttendance.objects.get_or_create(
+                att, created = CouncilMeetingAttendance.objects.get_or_create(
                     meeting=meeting,
                     member=member,
                     defaults={
@@ -812,44 +1139,47 @@ def chairman_invite_board_members(request, meeting_pk):
                         'invitation_sent_at': timezone.now(),
                     }
                 )
-                att.sent_by = request.user
-                att.invitation_sent_at = timezone.now()
-                att.save(update_fields=['sent_by', 'invitation_sent_at'])
+                if created:
+                    newly_invited.append(member)
 
             if meeting.status in [CouncilMeeting.MeetingStatus.DRAFT, CouncilMeeting.MeetingStatus.UNDER_PREPARATION]:
                 meeting.status = CouncilMeeting.MeetingStatus.INVITATIONS_SENT
                 meeting.save(update_fields=['status'])
 
-            record_audit_log(
-                user=request.user,
-                action='PHASE3_CHAIRMAN_INVITED_BOARD_MEMBERS',
-                target_model='CouncilMeeting',
-                target_id=meeting.pk,
-                details=f"دعوة عدد ({len(valid_members)}) من أعضاء مجلس الإدارة للجلسة ({meeting.meeting_number}).",
-                request=request,
-            )
-
-            # STRICT NOTIFICATION: EXCLUSIVELY to the invited Board Members ONLY
-            for member in valid_members:
-                send_notification(
-                    user=member,
-                    title=f"دعوة حضور جلسة مجلس الاعتماد رقم ({meeting.meeting_number})",
-                    message=(
-                        f"دعاكم رئيس مجلس الاعتماد الأكاديمي لحضور الجلسة رقم ({meeting.meeting_number}) "
-                        f"بتاريخ ({meeting.meeting_date}) في ({meeting.location}). "
-                        f"الملفات المدرجة للاطلاع والتصويت: ({dossiers_summary}). "
-                        f"يرجى فتح الجلسة والاطلاع على ملف التقييم الجامع وإبداء موافقتكم على الحضور."
-                    ),
-                    url=f"/decisions/phase3/meetings/{meeting.pk}/",
+            if newly_invited:
+                record_audit_log(
+                    user=request.user,
+                    action='PHASE3_CHAIRMAN_INVITED_BOARD_MEMBERS',
+                    target_model='CouncilMeeting',
+                    target_id=meeting.pk,
+                    details=f"دعوة عدد ({len(newly_invited)}) من أعضاء مجلس الإدارة للجلسة ({meeting.meeting_number}).",
+                    request=request,
                 )
 
-        messages.success(
-            request,
-            f"تم إرسال دعوات حضور الجلسة ({meeting.meeting_number}) بنجاح إلى عدد ({len(valid_members)}) من أعضاء مجلس الإدارة."
-        )
+                # STRICT NOTIFICATION: EXCLUSIVELY to the newly invited Board Members ONLY (no duplicate spam!)
+                for member in newly_invited:
+                    send_notification(
+                        user=member,
+                        title=f"دعوة حضور جلسة مجلس الاعتماد رقم ({meeting.meeting_number})",
+                        message=(
+                            f"دعاكم رئيس مجلس الاعتماد الأكاديمي لحضور الجلسة رقم ({meeting.meeting_number}) "
+                            f"بتاريخ ({meeting.meeting_date}) في ({meeting.location}). "
+                            f"الملفات المدرجة للاطلاع والتصويت: ({dossiers_summary}). "
+                            f"يرجى فتح الجلسة والاطلاع على ملف التقييم الجامع وإبداء موافقتكم على الحضور."
+                        ),
+                        url=f"/decisions/phase3/meetings/{meeting.pk}/",
+                    )
+
+        if newly_invited:
+            messages.success(
+                request,
+                f"تم إرسال دعوات حضور الجلسة ({meeting.meeting_number}) بنجاح إلى عدد ({len(newly_invited)}) من أعضاء مجلس الإدارة."
+            )
+        else:
+            messages.info(request, "جميع الأعضاء المختارين سبق توجيه الدعوة إليهم لهذه الجلسة.")
 
     if request.POST.get('from_hub'):
-        return redirect('/decisions/chairman-hub/?section=2')
+        return redirect('/decisions/chairman-hub/?section=1&sub=4' if meeting.is_quorum_met() else '/decisions/chairman-hub/?section=1&sub=3')
     return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
 
@@ -882,13 +1212,18 @@ def phase3_meeting_room(request, meeting_pk):
 
     agenda_items = meeting.agenda_items.select_related(
         'application__institution', 'application__program',
-        'evaluation_dossier', 'grievance',
+        'application__agreement',
+        'application__technical_report_review__chair_member',
+        'evaluation_dossier', 'grievance', 'policy', 'standard_version',
+        'improvement_plan__decision__application__institution',
+        'panel_proposal__proposed_by',
+        'complaint__institution', 'complaint__program', 'complaint__investigation_chair',
         'registry_grievance__institution',
         'registry_grievance__decision__application',
         'registry_grievance__committee__chairperson',
         'registry_grievance__committee__legal_signed_by',
         'registry_grievance__finance_cleared_by',
-    ).prefetch_related('ballots', 'attachments').all()
+    ).prefetch_related('ballots', 'attachments', 'panel_proposal__proposed_members__user').all()
 
     attendances = meeting.attendances.select_related('member').all()
     confirmed_count = meeting.confirmed_attendance_count()
@@ -906,25 +1241,52 @@ def phase3_meeting_room(request, meeting_pk):
         if user_is_chairman else User.objects.none()
     )
 
-    # Enrich agenda items with their active/closed ballot, opening request dossier, registry grievance, and whether current user already voted
+    # Enrich agenda items with their active/closed ballot, 6-component dossier metadata, COI status, and tie-break flag
     from apps.institutions.models import OpeningRequest
+    from apps.institutions.establishment_2023_engine import compute_program_establishment_2023_summary
+    from .session_pipeline_service import build_panel_proposal_vote_analytics
     enriched_items = []
     for item in agenda_items:
         ballot = item.ballots.order_by('-opened_at').first()
+        panel_analytics = (
+            build_panel_proposal_vote_analytics(item.panel_proposal, meeting=meeting)
+            if item.panel_proposal_id else None
+        )
         has_voted = False
+        is_conflicted = False
         if ballot:
             has_voted = CouncilBallotVoterRecord.objects.filter(ballot=ballot, voter=user).exists()
+            is_conflicted = ballot.is_member_conflicted(user)
         reg_grv = item.registry_grievance
-        # Only attach accreditation decision display if this agenda item is NOT a grievance appeal item
+        opening_req = item.opening_requests.select_related(
+            'institution', 'target_college', 'dg_technical_reviewed_by', 'committee_chair',
+            'secretariat_memo_by', 'secgen_endorsed_by', 'field_report_submitted_by'
+        ).first()
+        opening_eval_2023 = (
+            compute_program_establishment_2023_summary(opening_req, persist=False)
+            if opening_req else None
+        )
+        surv_cycle = (
+            item.surveillance_cycles.select_related(
+                'decision__application__institution', 'decision__application__program'
+            ).first()
+            if hasattr(item, 'surveillance_cycles') else None
+        )
+        # Only attach accreditation decision display if this agenda item is an actual accreditation dossier/app item
         decision_obj = (
             getattr(item.application, 'council_decision', None)
-            if (item.application_id and not reg_grv)
+            if (
+                item.application_id
+                and not reg_grv
+                and not item.panel_proposal_id
+                and not surv_cycle
+                and not item.complaint_id
+                and not item.policy_id
+                and not item.improvement_plan_id
+                and not item.standard_version_id
+            )
             else None
         )
-        opening_req = item.opening_requests.select_related(
-            'institution', 'target_college', 'secretariat_memo_by', 'secgen_endorsed_by', 'field_report_submitted_by'
-        ).first()
-        surv_cycle = item.surveillance_cycles.first() if hasattr(item, 'surveillance_cycles') else None
         is_tiered_eval_item = bool(
             (item.evaluation_dossier_id or (item.application_id and item.item_category in [
                 CouncilAgendaItem.ItemCategory.INSTITUTIONAL_ACCREDITATION,
@@ -934,18 +1296,44 @@ def phase3_meeting_room(request, meeting_pk):
             and not reg_grv
             and not opening_req
             and not surv_cycle
+            and not item.panel_proposal_id
+            and not item.complaint_id
+            and not item.policy_id
+            and not item.improvement_plan_id
+            and not item.standard_version_id
         )
         ballot_analytics = ballot.get_tier_analytics() if ballot else None
+        can_resolve_tie = bool(
+            user_is_chairman
+            and ballot
+            and ballot.status == CouncilBallot.BallotStatus.CLOSED
+            and ballot.final_result == 'TIE_PENDING_CHAIRPERSON'
+        )
+        tech_review_committee = getattr(item.application, 'technical_report_review', None) if item.application_id else None
+        agreement_obj = getattr(item.application, 'agreement', None) if item.application_id else None
+        readiness_obj = item.application.initial_readiness_checks.order_by('-checked_at').first() if item.application_id else None
         enriched_items.append({
             'item': item,
             'dossier': item.evaluation_dossier,
+            'panel_proposal': item.panel_proposal,
+            'panel_analytics': panel_analytics,
+            'complaint': item.complaint,
+            'policy': item.policy,
+            'standard_version': item.standard_version,
+            'improvement_plan': item.improvement_plan,
             'opening_request': opening_req,
+            'opening_eval_2023': opening_eval_2023,
             'registry_grievance': reg_grv,
             'surveillance_cycle': surv_cycle,
+            'tech_review_committee': tech_review_committee,
+            'agreement': agreement_obj,
+            'readiness_check': readiness_obj,
             'is_tiered_eval_item': is_tiered_eval_item,
             'ballot': ballot,
             'analytics': ballot_analytics,
             'has_voted': has_voted,
+            'is_conflicted': is_conflicted,
+            'can_resolve_tie': can_resolve_tie,
             'decision': decision_obj,
         })
 
@@ -953,13 +1341,30 @@ def phase3_meeting_room(request, meeting_pk):
 
     can_accept_invite = bool(
         my_attendance and
-        my_attendance.status == CouncilMeetingAttendance.RSVPStatus.INVITED and
+        my_attendance.attendee_category == CouncilMeetingAttendance.AttendeeCategory.VOTING_MEMBER and
+        my_attendance.status in [CouncilMeetingAttendance.RSVPStatus.INVITED, CouncilMeetingAttendance.RSVPStatus.APOLOGIZED] and
         meeting.status == CouncilMeeting.MeetingStatus.INVITATIONS_SENT
+    )
+    can_apologize_invite = bool(
+        my_attendance and
+        my_attendance.attendee_category == CouncilMeetingAttendance.AttendeeCategory.VOTING_MEMBER and
+        my_attendance.status in [CouncilMeetingAttendance.RSVPStatus.INVITED, CouncilMeetingAttendance.RSVPStatus.CONFIRMED] and
+        meeting.status == CouncilMeeting.MeetingStatus.INVITATIONS_SENT and
+        not user_is_chairman
     )
     can_start_session = bool(
         user_is_chairman and
         meeting.status == CouncilMeeting.MeetingStatus.INVITATIONS_SENT and
-        quorum_met
+        quorum_met and
+        len(enriched_items) > 0
+    )
+    can_cancel_meeting = bool(
+        user_is_chairman and
+        meeting.status in [
+            CouncilMeeting.MeetingStatus.DRAFT,
+            CouncilMeeting.MeetingStatus.UNDER_PREPARATION,
+            CouncilMeeting.MeetingStatus.INVITATIONS_SENT,
+        ]
     )
     can_end_session = bool(
         user_is_chairman and
@@ -993,7 +1398,9 @@ def phase3_meeting_room(request, meeting_pk):
         'my_attendance': my_attendance,
         'user_is_chairman': user_is_chairman,
         'can_accept_invite': can_accept_invite,
+        'can_apologize_invite': can_apologize_invite,
         'can_start_session': can_start_session,
+        'can_cancel_meeting': can_cancel_meeting,
         'can_end_session': can_end_session,
         'can_vote_in_session': can_vote_in_session,
         'can_issue_decisions': can_issue_decisions,
@@ -1068,14 +1475,174 @@ def board_member_accept_invitation(request, meeting_pk):
     return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
 
+@login_required
+def board_member_apologize_invitation(request, meeting_pk):
+    """
+    اعتذار عضو مجلس الإدارة المدعو عن حضور الجلسة مع ذكر السبب (قبل بدء الجلسة فقط)
+    وتحديث النصاب وإشعار رئيس المجلس فوراً.
+    """
+    meeting = get_object_or_404(CouncilMeeting, pk=meeting_pk)
+    attendance = CouncilMeetingAttendance.objects.filter(
+        meeting=meeting,
+        member=request.user,
+        attendee_category=CouncilMeetingAttendance.AttendeeCategory.VOTING_MEMBER,
+    ).first()
+
+    if not attendance:
+        return HttpResponseForbidden(
+            "غير مصرح لك: الاعتذار عن حضور الجلسة مخصص حصراً لأعضاء مجلس الإدارة المدعوين لهذه الجلسة."
+        )
+
+    if meeting.status != CouncilMeeting.MeetingStatus.INVITATIONS_SENT:
+        messages.warning(request, "لا يمكن تسجيل الاعتذار في المرحلة الحالية للجلسة.")
+        return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+    if request.method == 'POST':
+        apology_reason = request.POST.get('apology_reason', '').strip() or 'اعتذار رسمي عن الحضور'
+        with transaction.atomic():
+            attendance.status = CouncilMeetingAttendance.RSVPStatus.APOLOGIZED
+            attendance.is_currently_present = False
+            attendance.confirmed_at = timezone.now()
+            attendance.remarks = apology_reason[:250]
+            attendance.save(update_fields=['status', 'is_currently_present', 'confirmed_at', 'remarks'])
+            meeting.attendees.remove(request.user)
+
+            confirmed_count = meeting.confirmed_attendance_count()
+            required_quorum = meeting.effective_quorum_required()
+            member_name = request.user.get_full_name() or request.user.username
+
+            record_audit_log(
+                user=request.user,
+                action='PHASE3_BOARD_MEMBER_APOLOGIZED_MEETING',
+                target_model='CouncilMeetingAttendance',
+                target_id=attendance.pk,
+                details=f"اعتذار عضو المجلس ({member_name}) عن حضور الجلسة ({meeting.meeting_number}): {apology_reason}. النصاب: {confirmed_count}/{required_quorum}",
+                request=request,
+            )
+            for chair in get_chairman_users():
+                send_notification(
+                    user=chair,
+                    title=f"اعتذار عن حضور الجلسة ({meeting.meeting_number}) من العضو {member_name}",
+                    message=(
+                        f"اعتذر عضو مجلس الإدارة ({member_name}) عن حضور الجلسة ({meeting.meeting_number}). "
+                        f"السبب: {apology_reason}. النصاب الحالي: ({confirmed_count} من {required_quorum})."
+                    ),
+                    url=f"/decisions/phase3/meetings/{meeting.pk}/",
+                )
+        messages.info(request, "تم تسجيل اعتذارك الرسمي عن حضور الجلسة وإشعار رئيس المجلس.")
+
+    if request.POST.get('from_hub'):
+        return redirect('/decisions/board-member-hub/?section=1')
+    return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+
+@login_required
+def chairman_cancel_meeting(request, meeting_pk):
+    """
+    إلغاء جلسة مجلس الإدارة قبل بدئها حصراً (بواسطة رئيس المجلس فقط) مع فك الارتباط التلقائي
+    وإرجاع كافة الملفات المدرجة (ملفات التقييم الجامعة، مقترحات الفرق، طلبات الافتتاح، التظلمات، ودورات التحسين)
+    إلى طوابير الانتظار لإعادة إدراجها في جلسة لاحقة دون ضياع أي ملف!
+    """
+    if not is_chairman(request.user):
+        return HttpResponseForbidden("غير مصرح لك: إلغاء جلسات مجلس الإدارة مخصص حصراً لرئيس مجلس الاعتماد.")
+
+    meeting = get_object_or_404(CouncilMeeting, pk=meeting_pk)
+    if meeting.status not in [
+        CouncilMeeting.MeetingStatus.DRAFT,
+        CouncilMeeting.MeetingStatus.UNDER_PREPARATION,
+        CouncilMeeting.MeetingStatus.INVITATIONS_SENT,
+    ]:
+        return HttpResponseForbidden("لا يمكن إلغاء جلسة بعد بدئها أو إنهائها.")
+
+    if request.method == 'POST':
+        reason = request.POST.get('cancellation_reason', '').strip() or 'إلغاء الجلسة وإعادة جدولة البنود بقرار رئيس المجلس.'
+        from apps.institutions.models import OpeningRequest
+        from apps.grievances.models import GrievanceAppeal as RegistryGrievanceAppeal, InstitutionComplaint
+        from apps.grievances.services import transition_grievance_status
+        from apps.accreditation.models import ExternalPanelProposal
+        from apps.surveillance.models import ImprovementSurveillanceCycle
+
+        with transaction.atomic():
+            # فك ارتباط كافة الملفات المدرجة وإعادتها تلقائياً لطوابير الانتظار
+            InstitutionComplaint.objects.filter(docketed_meeting=meeting).update(docketed_meeting=None)
+            for d_obj in CouncilEvaluationDossier.objects.select_related('application').filter(
+                docketed_meeting=meeting,
+                status=CouncilEvaluationDossier.DossierStatus.DOCKETED_IN_MEETING,
+            ):
+                d_obj.status = CouncilEvaluationDossier.DossierStatus.SENT_TO_CHAIRMAN
+                d_obj.docketed_meeting = None
+                d_obj.save(update_fields=['status', 'docketed_meeting', 'updated_at'])
+                if d_obj.application_id and d_obj.application.status == ApplicationStatus.IN_COUNCIL_REVIEW:
+                    if not AccreditationDecision.objects.filter(application=d_obj.application).exists():
+                        d_obj.application.status = ApplicationStatus.COMPREHENSIVE_DOSSIER_READY
+                        d_obj.application.save(update_fields=['status', 'updated_at'])
+            OpeningRequest.objects.filter(docketed_meeting=meeting).update(
+                docketed_meeting=None,
+                docketed_agenda_item=None,
+                docketed_ballot=None,
+            )
+            for grv in RegistryGrievanceAppeal.objects.filter(docketed_meeting=meeting):
+                grv.docketed_meeting = None
+                grv.docketed_agenda_item = None
+                grv.docketed_ballot = None
+                grv.save(update_fields=['docketed_meeting', 'docketed_agenda_item', 'docketed_ballot'])
+                if grv.status == RegistryGrievanceAppeal.AppealStatus.REFERRED_TO_COUNCIL:
+                    transition_grievance_status(
+                        grievance=grv,
+                        new_status=RegistryGrievanceAppeal.AppealStatus.COMMITTEE_REPORT_SUBMITTED,
+                        actor=request.user,
+                        notes=f"إعادة التظلم لقائمة الانتظار عقب إلغاء الجلسة ({meeting.meeting_number}).",
+                    )
+            for prop in ExternalPanelProposal.objects.select_related('application').filter(council_meeting=meeting):
+                if prop.status == ExternalPanelProposal.ProposalStatus.IN_BOARD_VOTING:
+                    prop.status = ExternalPanelProposal.ProposalStatus.SUBMITTED_TO_CHAIRMAN
+                prop.council_meeting = None
+                prop.save(update_fields=['status', 'council_meeting'])
+                if prop.application_id and prop.application.status == ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL:
+                    prop.application.status = ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN
+                    prop.application.save(update_fields=['status', 'updated_at'])
+            ImprovementSurveillanceCycle.objects.filter(docketed_meeting=meeting).update(
+                docketed_meeting=None,
+                docketed_agenda_item=None,
+            )
+
+            meeting.status = CouncilMeeting.MeetingStatus.CANCELLED
+            meeting.cancellation_reason = reason
+            meeting.save(update_fields=['status', 'cancellation_reason'])
+
+            record_audit_log(
+                user=request.user,
+                action='PHASE3_CHAIRMAN_CANCELLED_MEETING',
+                target_model='CouncilMeeting',
+                target_id=meeting.pk,
+                details=f"إلغاء الجلسة ({meeting.meeting_number}) وفك ارتباط كافة الملفات المدرجة: {reason}",
+                request=request,
+            )
+            invited_members = _dedupe_users([
+                att.member for att in meeting.attendances.exclude(member_id=request.user.pk).select_related('member')
+            ])
+            for member in invited_members:
+                send_notification(
+                    user=member,
+                    title=f"إلغاء جلسة مجلس الاعتماد رقم ({meeting.meeting_number})",
+                    message=f"أصدر رئيس المجلس قراراً بإلغاء الجلسة رقم ({meeting.meeting_number}) المقررة بتاريخ ({meeting.meeting_date}). السبب: {reason}",
+                    url=f"/decisions/phase3/meetings/{meeting.pk}/",
+                )
+        messages.warning(request, f"تم إلغاء الجلسة ({meeting.meeting_number}) وإعادة كافة الملفات المدرجة فيها تلقائياً إلى قوائم الانتظار.")
+
+    if request.POST.get('from_hub'):
+        return redirect('/decisions/chairman-hub/?section=1&sub=4' if meeting.is_quorum_met() else '/decisions/chairman-hub/?section=1&sub=3')
+    return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+
 # ==============================================================================
-# 8. STEP 3.7: CHAIRMAN STARTS SESSION (STRICT QUORUM GUARD) -> NOTIFIES MEMBERS
+# 8. STEP 3.7: CHAIRMAN STARTS SESSION (STRICT QUORUM & NON-EMPTY AGENDA GUARD)
 # ==============================================================================
 
 @login_required
 def chairman_start_session(request, meeting_pk):
     """
-    ONLY COUNCIL_CHAIRMAN starts the session — STRICTLY blocked until quorum is met!
+    ONLY COUNCIL_CHAIRMAN starts the session — STRICTLY blocked until quorum is met and at least 1 agenda item exists!
     Opens ballots for all agenda items and notifies EXCLUSIVELY invited/confirmed Board Members.
     """
     if not is_chairman(request.user):
@@ -1087,6 +1654,10 @@ def chairman_start_session(request, meeting_pk):
 
     if meeting.status != CouncilMeeting.MeetingStatus.INVITATIONS_SENT:
         messages.warning(request, "يجب إرسال الدعوات للأعضاء أولاً قبل بدء الجلسة.")
+        return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+    if not meeting.agenda_items.exists():
+        messages.error(request, "لا يمكن بدء جلسة فارغة بدون بنود أو ملفات مدرجة في جدول الأعمال.")
         return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
     if not meeting.is_quorum_met():
@@ -1107,8 +1678,12 @@ def chairman_start_session(request, meeting_pk):
                 status=CouncilMeetingAttendance.RSVPStatus.CONFIRMED
             ).update(status=CouncilMeetingAttendance.RSVPStatus.ATTENDED, arrival_time=timezone.now().time())
 
-            # Open voting ballots for all docketed agenda items (and link to any docketed OpeningRequest!)
+            # Open voting ballots for all docketed agenda items (skip ExternalPanelProposal which uses per-member PanelMemberBoardVote!)
             for item in meeting.agenda_items.all():
+                if item.panel_proposal_id:
+                    item.status = CouncilAgendaItem.ItemStatus.VOTING_OPEN
+                    item.save(update_fields=['status'])
+                    continue
                 open_ballot = item.ballots.filter(status=CouncilBallot.BallotStatus.OPEN).first()
                 if not open_ballot:
                     is_eval_tiered = bool(
@@ -1125,6 +1700,10 @@ def chairman_start_session(request, meeting_pk):
                         )
                         and not item.registry_grievance_id
                         and not item.grievance_id
+                        and not item.complaint_id
+                        and not item.policy_id
+                        and not item.improvement_plan_id
+                        and not item.standard_version_id
                         and not item.opening_requests.exists()
                         and not (hasattr(item, 'surveillance_cycles') and item.surveillance_cycles.exists())
                     )
@@ -1178,7 +1757,7 @@ def chairman_start_session(request, meeting_pk):
         messages.success(request, f"تم بدء الجلسة ({meeting.meeting_number}) وفتح باب التصويت وإشعار أعضاء المجلس بنجاح.")
 
     if request.POST.get('from_hub'):
-        return redirect('/decisions/chairman-hub/?section=2')
+        return redirect('/decisions/chairman-hub/?section=1&sub=4' if meeting.is_quorum_met() else '/decisions/chairman-hub/?section=1&sub=3')
     return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
 
@@ -1275,7 +1854,7 @@ def board_member_cast_vote(request, ballot_pk):
     messages.success(request, "تم تسجيل صوتك وملاحظاتك بنجاح في سجل الاقتراع.")
 
     if request.POST.get('from_hub'):
-        return redirect('/decisions/board-member-hub/?section=2')
+        return redirect('/decisions/board-member-hub/?section=1&sub=2')
     return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
 
@@ -1309,9 +1888,9 @@ def chairman_end_session(request, meeting_pk):
                     pct_map = {t['code']: f"{t['count']} ({t['percentage']}%)" for t in analytics['tiers']}
                     line = (
                         f"- {ballot.title}:\n"
-                        f"  ذهبي: {pct_map['GOLD']} | فضي: {pct_map['SILVER']} | "
-                        f"برونزي: {pct_map['BRONZE']} | جيد: {pct_map['GOOD']} | "
-                        f"لا يوافق/مرفوض: {pct_map['DENIED']}\n"
+                        f"  ماسي (≥85%): {pct_map.get('DIAMOND', '0 (0.0%)')} | ذهبي (70–84%): {pct_map.get('GOLD', '0 (0.0%)')} | "
+                        f"فضي (55–69%): {pct_map.get('SILVER', '0 (0.0%)')} | برونزي (40–54%): {pct_map.get('BRONZE', '0 (0.0%)')} | "
+                        f"لا يوافق/مرفوض (<40%): {pct_map.get('DENIED', '0 (0.0%)')}\n"
                         f"  النتيجة المعتمدة: {analytics['final_result_ar']}"
                     )
                     if analytics['member_notes']:
@@ -1328,6 +1907,29 @@ def chairman_end_session(request, meeting_pk):
                         f"رفض/تأييد ({ballot.votes_denied_count}) | "
                         f"امتناع ({ballot.votes_abstain_count}) — النتيجة: {analytics['final_result_ar']}"
                     )
+
+            from .session_pipeline_service import build_panel_proposal_vote_analytics
+            for p_item in meeting.agenda_items.select_related('panel_proposal').filter(panel_proposal__isnull=False):
+                prop = p_item.panel_proposal
+                pa = build_panel_proposal_vote_analytics(prop, meeting=meeting)
+                if pa and pa['summary_lines']:
+                    ballot_lines.append(
+                        f"- {p_item.title} ({prop.proposal_number}) — المشاركون بالتصويت: "
+                        f"({pa['unique_voters_count']} / {pa['eligible_voters_count']} — {pa['turnout_pct_str']}%) | "
+                        f"الخلاصة: {pa['headline_result_ar']}\n"
+                        + "\n".join(pa['summary_lines'])
+                    )
+                else:
+                    ballot_lines.append(
+                        f"- {p_item.title}: تصويت فردي على مرشحي الفريق ({prop.proposal_number}) — الحالة: {prop.get_status_display()}"
+                    )
+                if p_item.status == CouncilAgendaItem.ItemStatus.VOTING_OPEN:
+                    p_item.status = (
+                        CouncilAgendaItem.ItemStatus.DECIDED
+                        if (pa and pa['is_decided'])
+                        else CouncilAgendaItem.ItemStatus.VOTING_CLOSED
+                    )
+                    p_item.save(update_fields=['status'])
 
             extracted_summary = (
                 f"خلاصة محضر وتقرير نتائج الجلسة رقم ({meeting.meeting_number}) بتاريخ ({meeting.meeting_date}):\n"
@@ -1368,7 +1970,72 @@ def chairman_end_session(request, meeting_pk):
         messages.success(request, f"تم إنهاء الجلسة ({meeting.meeting_number}) وفرز النتائج والنسب المئوية واستخلاص تقرير الجلسة بنجاح. يمكنك الآن مراجعة التقرير وإصدار القرار النهائي.")
 
     if request.POST.get('from_hub'):
-        return redirect('/decisions/chairman-hub/?section=3')
+        return redirect('/decisions/chairman-hub/?section=1&sub=5')
+    return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+
+@login_required
+def chairman_resolve_ballot_tie(request, ballot_pk):
+    """
+    حل تعادل الأصوات (المادة 6 — الصوت المرجّح لرئيس مجلس الاعتماد):
+    يفك الجمود عندما يُغلق صندوق اقتراع بنتيجة TIE_PENDING_CHAIRPERSON، ويعيد الفرز بترجيح رئيس المجلس
+    ويحدّث محضر الجلسة الرسمي وسجل التدقيق تلقائياً.
+    """
+    from django.http import HttpResponseNotAllowed
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    if not is_chairman(request.user):
+        return HttpResponseForbidden(
+            "غير مصرح لك: استخدام الصوت المرجّح عند تعادل الأصوات مخصص حصراً لرئيس مجلس الاعتماد (المادة 6)."
+        )
+
+    ballot = get_object_or_404(CouncilBallot.objects.select_related('meeting', 'agenda_item'), pk=ballot_pk)
+    meeting = ballot.meeting
+
+    if ballot.status != CouncilBallot.BallotStatus.CLOSED or ballot.final_result != 'TIE_PENDING_CHAIRPERSON':
+        messages.warning(request, "هذا الصندوق ليس في حالة تعادل بانتظار ترجيح رئيس المجلس.")
+        return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+    tie_choice = request.POST.get('chairperson_tie_break', '').strip().upper()
+    valid_tie_choices = {'APPROVE', 'REJECT', 'DIAMOND', 'GOLD', 'SILVER', 'BRONZE', 'DENIED'}
+    if tie_choice not in valid_tie_choices:
+        messages.error(request, "يرجى اختيار قرار الترجيح الصحيح.")
+        return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
+
+    with transaction.atomic():
+        # تمرير الترجيح إلى محرك الفرز (تحويل الدرجة إلى APPROVE مع تثبيت winning_tier إذا كانت درجة اعتماد)
+        if tie_choice in ('DIAMOND', 'GOLD', 'SILVER', 'BRONZE'):
+            ballot.tally_results(chairperson_tie_break=tie_choice)
+            if ballot.final_result == 'TIE_PENDING_CHAIRPERSON':
+                ballot.tally_results(chairperson_tie_break='APPROVE')
+                ballot.winning_tier = tie_choice
+                ballot.final_result = 'APPROVED_BY_CHAIR_TIEBREAK'
+                ballot.save(update_fields=['winning_tier', 'final_result'])
+        elif tie_choice == 'DENIED':
+            ballot.tally_results(chairperson_tie_break='REJECT')
+        else:
+            ballot.tally_results(chairperson_tie_break=tie_choice)
+
+        tie_note = f"\n[ترجيح رئيس المجلس — المادة 6]: البند ({ballot.title}) -> {ballot.get_final_result_display_ar()}"
+        meeting.minutes_summary = (meeting.minutes_summary or '') + tie_note
+        meeting.save(update_fields=['minutes_summary'])
+
+        official_minutes = getattr(meeting, 'official_minutes', None)
+        if official_minutes:
+            official_minutes.decisions_record = (official_minutes.decisions_record or '') + tie_note
+            official_minutes.save(update_fields=['decisions_record'])
+
+        record_audit_log(
+            user=request.user,
+            action='PHASE3_CHAIRMAN_RESOLVED_BALLOT_TIE',
+            target_model='CouncilBallot',
+            target_id=ballot.pk,
+            details=f"استخدام الصوت المرجّح لرئيس المجلس في الجلسة ({meeting.meeting_number}) للبند ({ballot.title}): {ballot.get_final_result_display_ar()}",
+            request=request,
+        )
+
+    messages.success(request, f"تم اعتماد ترجيح رئيس المجلس بنجاح: {ballot.get_final_result_display_ar()}.")
     return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
 
@@ -1459,12 +2126,35 @@ def chairman_issue_final_decision(request, app_pk):
         else:
             accreditation_tier = ''
 
-        try:
-            validity_years = max(0, int(validity_years_str))
-        except ValueError:
-            validity_years = 5 if decision_type == AccreditationDecision.DecisionType.FULL_ACCREDITATION else 2
+        from datetime import timedelta
+        from .tier_utils import get_official_validity_and_decision
+        _, default_official_years = get_official_validity_and_decision(accreditation_tier)
+        if not validity_years_str or validity_years_str == '5':
+            if decision_type in (
+                AccreditationDecision.DecisionType.FULL_ACCREDITATION,
+                AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION,
+            ):
+                validity_years = default_official_years if accreditation_tier else (
+                    7 if decision_type == AccreditationDecision.DecisionType.FULL_ACCREDITATION else 4
+                )
+            else:
+                validity_years = 0
+        else:
+            try:
+                validity_years = max(0, int(validity_years_str))
+            except ValueError:
+                validity_years = default_official_years if accreditation_tier else (
+                    7 if decision_type == AccreditationDecision.DecisionType.FULL_ACCREDITATION else 4
+                )
+
+        deficit_severity = request.POST.get('deficit_severity', '').strip().upper()
+        if deficit_severity not in ('SEVERE', 'MODERATE'):
+            deficit_severity = ''
+        unmet_standards = request.POST.get('unmet_standards_summary', '').strip()
+        required_actions = request.POST.get('required_actions_for_accreditation', '').strip()
 
         today = timezone.now().date()
+        is_denied_dec = (decision_type == AccreditationDecision.DecisionType.DENIED)
         start_dt = today if decision_type in [
             AccreditationDecision.DecisionType.FULL_ACCREDITATION,
             AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION,
@@ -1489,124 +2179,156 @@ def chairman_issue_final_decision(request, app_pk):
                 expiry_date=expiry_dt,
                 legal_justifications=justifications or f"بناءً على نتائج التصويت في الجلسة ({meeting.meeting_number}) (مؤيد: {votes_for} / معارض: {votes_against}){tier_clause}.",
                 corrective_requirements=corrective,
+                deficit_severity=(deficit_severity or AccreditationDecision.DeficitSeverity.MODERATE) if is_denied_dec else '',
+                unmet_standards_summary=unmet_standards if is_denied_dec else '',
+                required_actions_for_accreditation=required_actions if is_denied_dec else '',
+                referred_to_minister_at=timezone.now() if is_denied_dec else None,
+                reapplication_blocked_until=(today + timedelta(days=365)) if is_denied_dec else None,
                 votes_in_favor=votes_for,
                 votes_against=votes_against,
             )
 
             # Generate official Digital Certificate & AUTOMATICALLY publish to National Registry + QR
+            # القفل المالي الصارم للدفعة الثالثة (30%): للطلبات الخاضعة لدورة الدفعات الثلاث الآلية
             cert = None
+            cert_blocked_for_inst3 = False
             if decision_type in [
                 AccreditationDecision.DecisionType.FULL_ACCREDITATION,
                 AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION,
             ]:
-                now_ts = timezone.now()
-                cert, created_cert = AccreditationCertificate.objects.get_or_create(
-                    decision=decision,
-                    defaults={
-                        'national_registry_code': f"CAQA-CERT-{now_ts.year}-{application.pk:04d}",
-                        'issue_date': today,
-                        'status': AccreditationCertificate.CertificateStatus.ACTIVE,
-                        'chairman_signed_by': request.user,
-                        'chairman_signed_at': now_ts,
-                        'is_published_in_registry': True,
-                        'published_in_registry_at': now_ts,
-                        'published_in_registry_by': request.user,
-                        'registry_verification_notes': (
-                            f"تم الإدراج والتنفيذ التلقائي الفوري في السجل الوطني للاعتماد ورمز QR "
-                            f"بموجب قرار مجلس الإدارة رقم ({decree_number}){tier_clause}."
+                from apps.operations.models import Invoice as OpInvoice
+                from apps.operations.fee_service import is_certificate_financially_cleared, issue_installment_invoice
+                uses_installment_cycle = (
+                    application.status == ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT
+                    or application.invoices.filter(
+                        installment_stage__in=[
+                            OpInvoice.InstallmentStage.INSTALLMENT_1_APPLICATION,
+                            OpInvoice.InstallmentStage.INSTALLMENT_2_SITE_VISIT,
+                            OpInvoice.InstallmentStage.INSTALLMENT_3_CERTIFICATE,
+                        ]
+                    ).exists()
+                )
+                if uses_installment_cycle and not is_certificate_financially_cleared(application):
+                    cert_blocked_for_inst3 = True
+                    issue_installment_invoice(application, OpInvoice.InstallmentStage.INSTALLMENT_3_CERTIFICATE)
+                    application.status = ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT
+                    application.current_stage = StageChoices.STAGE_6
+                    application.save(update_fields=['status', 'current_stage', 'updated_at'])
+                    messages.warning(
+                        request,
+                        "تم إصدار قرار المجلس ومطالبة الدفعة الثالثة (30%) آلياً — إصدار الشهادة الرسمية مقفل "
+                        "حتى تأكيد براءة الذمة النهائية من مدير عام الشؤون المالية."
+                    )
+                else:
+                    now_ts = timezone.now()
+                    cert, created_cert = AccreditationCertificate.objects.get_or_create(
+                        decision=decision,
+                        defaults={
+                            'national_registry_code': f"CAQA-CERT-{now_ts.year}-{application.pk:04d}",
+                            'issue_date': today,
+                            'status': AccreditationCertificate.CertificateStatus.ACTIVE,
+                            'chairman_signed_by': request.user,
+                            'chairman_signed_at': now_ts,
+                            'is_published_in_registry': True,
+                            'published_in_registry_at': now_ts,
+                            'published_in_registry_by': request.user,
+                            'registry_verification_notes': (
+                                f"تم الإدراج والتنفيذ التلقائي الفوري في السجل الوطني للاعتماد ورمز QR "
+                                f"بموجب قرار مجلس الإدارة رقم ({decree_number}){tier_clause}."
+                            ),
+                        }
+                    )
+                    if not created_cert:
+                        cert.chairman_signed_by = request.user
+                        cert.chairman_signed_at = now_ts
+                        cert.is_published_in_registry = True
+                        cert.published_in_registry_at = cert.published_in_registry_at or now_ts
+                        cert.published_in_registry_by = cert.published_in_registry_by or request.user
+                    cert.generate_qr_code(request.build_absolute_uri(f"/decisions/verify/{cert.certificate_uuid}/"))
+                    cert.save()
+
+                    record_audit_log(
+                        user=request.user,
+                        action='CERTIFICATE_AUTO_PUBLISHED_TO_NATIONAL_REGISTRY',
+                        target_model='AccreditationCertificate',
+                        target_id=cert.pk,
+                        details=(
+                            f"تنفيذ تلقائي فوري في السجل الوطني ورمز QR للشهادة ({cert.national_registry_code}) "
+                            f"لـ ({application.institution.name}){tier_clause}."
                         ),
-                    }
-                )
-                if not created_cert:
-                    cert.chairman_signed_by = request.user
-                    cert.chairman_signed_at = now_ts
-                    cert.is_published_in_registry = True
-                    cert.published_in_registry_at = cert.published_in_registry_at or now_ts
-                    cert.published_in_registry_by = cert.published_in_registry_by or request.user
-                cert.generate_qr_code(request.build_absolute_uri(f"/decisions/verify/{cert.certificate_uuid}/"))
-                cert.save()
+                        request=request,
+                    )
 
-                record_audit_log(
-                    user=request.user,
-                    action='CERTIFICATE_AUTO_PUBLISHED_TO_NATIONAL_REGISTRY',
-                    target_model='AccreditationCertificate',
-                    target_id=cert.pk,
-                    details=(
-                        f"تنفيذ تلقائي فوري في السجل الوطني ورمز QR للشهادة ({cert.national_registry_code}) "
-                        f"لـ ({application.institution.name}){tier_clause}."
-                    ),
-                    request=request,
-                )
+                    # Instantly synchronize newly issued tiered certificate into My Library (مكتبتي)
+                    try:
+                        from apps.accounts.library_service import sync_system_assets_to_library
+                        sync_system_assets_to_library()
+                    except Exception:
+                        pass
 
-                # Instantly synchronize newly issued tiered certificate into My Library (مكتبتي)
-                try:
-                    from apps.accounts.library_service import sync_system_assets_to_library
-                    sync_system_assets_to_library()
-                except Exception:
-                    pass
+                    # Auto-draft External Track Notices (Ministry of Higher Education + Medical Council if medical track)
+                    from apps.decisions.models import AccreditationExternalNotice
+                    from apps.accreditation.models import AccreditationTrackType
 
-                # Auto-draft External Track Notices (Ministry of Higher Education + Medical Council if medical track)
-                from apps.decisions.models import AccreditationExternalNotice
-                from apps.accreditation.models import AccreditationTrackType
-
-                target_label = (
-                    f"برنامج ({application.program.name}) بجامعة ({application.institution.name})"
-                    if application.program else f"مؤسسة ({application.institution.name})"
-                )
-                ministry_notice_num = f"EXT-MOHE-{now_ts.year}-{application.pk:04d}"
-                AccreditationExternalNotice.objects.get_or_create(
-                    decision=decision,
-                    target_authority_type=AccreditationExternalNotice.AuthorityType.MINISTRY_HIGHER_ED,
-                    defaults={
-                        'certificate': cert,
-                        'notice_number': ministry_notice_num,
-                        'target_authority_name': 'معالي وزير التعليم العالي والبحث العلمي',
-                        'memo_subject': f"إخطار رسمي بصدور قرار الاعتماد الأكاديمي لـ {target_label}",
-                        'memo_body': (
-                            f"معالي وزير التعليم العالي والبحث العلمي المحترم،\n"
-                            f"تحية طيبة وبعد،\n"
-                            f"نرفق لمعاليكم صورة طبق الأصل من قرار مجلس الاعتماد الأكاديمي رقم ({decree_number}) "
-                            f"بتاريخ ({today}) وشهادة الاعتماد رقم ({cert.national_registry_code}) القاضي بمنح "
-                            f"[{decision.get_decision_type_display()}] لـ {target_label} لمدة ({validity_years}) سنوات "
-                            f"(من {start_dt} حتى {expiry_dt})؛ وذلك للتكرم بالتوجيه بإدراجه ضمن قوائم التعليم العالي المعتمد رسمياً وتحديث بيانات التنسيق والقبول."
-                        ),
-                        'status': AccreditationExternalNotice.NoticeStatus.DRAFT_BY_SECGEN,
-                    }
-                )
-
-                if application.track == AccreditationTrackType.MEDICAL_PROGRAMMATIC:
-                    med_notice_num = f"EXT-MED-{now_ts.year}-{application.pk:04d}"
+                    target_label = (
+                        f"برنامج ({application.program.name}) بجامعة ({application.institution.name})"
+                        if application.program else f"مؤسسة ({application.institution.name})"
+                    )
+                    ministry_notice_num = f"EXT-MOHE-{now_ts.year}-{application.pk:04d}"
                     AccreditationExternalNotice.objects.get_or_create(
                         decision=decision,
-                        target_authority_type=AccreditationExternalNotice.AuthorityType.SUPREME_MEDICAL_COUNCIL,
+                        target_authority_type=AccreditationExternalNotice.AuthorityType.MINISTRY_HIGHER_ED,
                         defaults={
                             'certificate': cert,
-                            'notice_number': med_notice_num,
-                            'target_authority_name': 'رئيس المجلس الطبي الأعلى',
-                            'memo_subject': f"إخطار رسمي بالاعتماد البرامجي الطبي لـ {target_label}",
+                            'notice_number': ministry_notice_num,
+                            'target_authority_name': 'معالي وزير التعليم العالي والبحث العلمي',
+                            'memo_subject': f"إخطار رسمي بصدور قرار الاعتماد الأكاديمي لـ {target_label}",
                             'memo_body': (
-                                f"الأخ/ رئيس المجلس الطبي الأعلى المحترم،\n"
-                                f"نحيطكم علماً بصدور قرار مجلس الاعتماد الأكاديمي رقم ({decree_number}) "
-                                f"بمنح [{decision.get_decision_type_display()}] لـ {target_label} بموجب الشهادة رقم ({cert.national_registry_code}) "
-                                f"السارية حتى ({expiry_dt})؛ وذلك للاعتماد والعمل بموجبه في سجلاتكم المهنية."
+                                f"معالي وزير التعليم العالي والبحث العلمي المحترم،\n"
+                                f"تحية طيبة وبعد،\n"
+                                f"نرفق لمعاليكم صورة طبق الأصل من قرار مجلس الاعتماد الأكاديمي رقم ({decree_number}) "
+                                f"بتاريخ ({today}) وشهادة الاعتماد رقم ({cert.national_registry_code}) القاضي بمنح "
+                                f"[{decision.get_decision_type_display()}] لـ {target_label} لمدة ({validity_years}) سنوات "
+                                f"(من {start_dt} حتى {expiry_dt})؛ وذلك للتكرم بالتوجيه بإدراجه ضمن قوائم التعليم العالي المعتمد رسمياً وتحديث بيانات التنسيق والقبول."
                             ),
                             'status': AccreditationExternalNotice.NoticeStatus.DRAFT_BY_SECGEN,
                         }
                     )
 
-            # Map final ApplicationStatus
-            status_map = {
-                AccreditationDecision.DecisionType.FULL_ACCREDITATION: ApplicationStatus.FULL_ACCREDITATION,
-                AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION: ApplicationStatus.CONDITIONAL_ACCREDITATION,
-                AccreditationDecision.DecisionType.POSTPONED: ApplicationStatus.DENIED,
-                AccreditationDecision.DecisionType.DENIED: ApplicationStatus.DENIED,
-            }
-            application.status = status_map[decision_type]
-            application.current_stage = StageChoices.STAGE_7 if decision_type in [
-                AccreditationDecision.DecisionType.FULL_ACCREDITATION,
-                AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION,
-            ] else StageChoices.STAGE_6
-            application.save(update_fields=['status', 'current_stage'])
+                    if application.track == AccreditationTrackType.MEDICAL_PROGRAMMATIC:
+                        med_notice_num = f"EXT-MED-{now_ts.year}-{application.pk:04d}"
+                        AccreditationExternalNotice.objects.get_or_create(
+                            decision=decision,
+                            target_authority_type=AccreditationExternalNotice.AuthorityType.SUPREME_MEDICAL_COUNCIL,
+                            defaults={
+                                'certificate': cert,
+                                'notice_number': med_notice_num,
+                                'target_authority_name': 'رئيس المجلس الطبي الأعلى',
+                                'memo_subject': f"إخطار رسمي بالاعتماد البرامجي الطبي لـ {target_label}",
+                                'memo_body': (
+                                    f"الأخ/ رئيس المجلس الطبي الأعلى المحترم،\n"
+                                    f"نحيطكم علماً بصدور قرار مجلس الاعتماد الأكاديمي رقم ({decree_number}) "
+                                    f"بمنح [{decision.get_decision_type_display()}] لـ {target_label} بموجب الشهادة رقم ({cert.national_registry_code}) "
+                                    f"السارية حتى ({expiry_dt})؛ وذلك للاعتماد والعمل بموجبه في سجلاتكم المهنية."
+                                ),
+                                'status': AccreditationExternalNotice.NoticeStatus.DRAFT_BY_SECGEN,
+                            }
+                        )
+
+            # Map final ApplicationStatus (إبقاء الطلب بانتظار الدفعة الثالثة إن لم تكتمل براءة الذمة المالية)
+            if not cert_blocked_for_inst3:
+                status_map = {
+                    AccreditationDecision.DecisionType.FULL_ACCREDITATION: ApplicationStatus.FULL_ACCREDITATION,
+                    AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION: ApplicationStatus.CONDITIONAL_ACCREDITATION,
+                    AccreditationDecision.DecisionType.POSTPONED: ApplicationStatus.DENIED,
+                    AccreditationDecision.DecisionType.DENIED: ApplicationStatus.DENIED,
+                }
+                application.status = status_map[decision_type]
+                application.current_stage = StageChoices.STAGE_7 if decision_type in [
+                    AccreditationDecision.DecisionType.FULL_ACCREDITATION,
+                    AccreditationDecision.DecisionType.CONDITIONAL_ACCREDITATION,
+                ] else StageChoices.STAGE_6
+                application.save(update_fields=['status', 'current_stage'])
 
             dossier.status = CouncilEvaluationDossier.DossierStatus.DECIDED
             dossier.save(update_fields=['status', 'updated_at'])
@@ -1697,7 +2419,7 @@ def chairman_issue_final_decision(request, app_pk):
         )
 
     if request.POST.get('from_hub'):
-        return redirect('/decisions/chairman-hub/?section=3')
+        return redirect('/decisions/chairman-hub/?section=1&sub=5')
     return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
 
@@ -1735,21 +2457,34 @@ def phase3_session_results_report(request, meeting_pk):
             "غير مصرح لك بالاطلاع على تقرير نتائج التصويت لهذه الجلسة."
         )
 
+    from .session_pipeline_service import build_panel_proposal_vote_analytics
+
     attendances = list(meeting.attendances.select_related('member').all())
     agenda_items = meeting.agenda_items.select_related(
         'application__institution',
         'application__program__college',
         'evaluation_dossier',
+        'panel_proposal__application__institution',
+        'panel_proposal__application__program',
         'registry_grievance__institution',
-    ).prefetch_related('ballots', 'discussions__speaker').all()
+    ).prefetch_related(
+        'ballots',
+        'discussions__speaker',
+        'panel_proposal__proposed_members__user',
+        'panel_proposal__proposed_members__board_votes__voter',
+    ).all()
 
     report_items = []
     for item in agenda_items:
         ballot = item.ballots.order_by('-closed_at', '-opened_at').first()
         analytics = ballot.get_tier_analytics() if ballot else None
+        panel_analytics = (
+            build_panel_proposal_vote_analytics(item.panel_proposal, meeting=meeting)
+            if item.panel_proposal_id else None
+        )
         decision_obj = (
             getattr(item.application, 'council_decision', None)
-            if (item.application_id and not item.registry_grievance_id)
+            if (item.application_id and not item.registry_grievance_id and not item.panel_proposal_id)
             else None
         )
         cert_obj = getattr(decision_obj, 'certificate', None) if decision_obj else None
@@ -1757,6 +2492,8 @@ def phase3_session_results_report(request, meeting_pk):
             'item': item,
             'ballot': ballot,
             'analytics': analytics,
+            'panel_proposal': item.panel_proposal,
+            'panel_analytics': panel_analytics,
             'decision': decision_obj,
             'certificate': cert_obj,
             'discussions': list(item.discussions.all()),

@@ -55,7 +55,7 @@ def get_stakeholder_back_nav(user, application):
         return reverse('accreditation:reviewer_hub'), 'العودة لبوابة المحكمين', badge
     if user.role == User.Roles.COUNCIL_SECRETARY:
         return '/accreditation/secretariat-hub/?section=3', 'العودة لبوابة سكرتارية الأمانة', 'سكرتارية الأمانة العامة'
-    if user.role == User.Roles.DG_EVALUATION:
+    if user.role == User.Roles.DG_ACCREDITATION:
         return '/accreditation/dg-evaluation-hub/?section=3', 'العودة لبوابة مدير عام التقييم', 'مدير عام التقييم والمراجعة الخارجية'
     if user.role == User.Roles.DG_ACCREDITATION:
         return '/accreditation/dg-accreditation-hub/', 'العودة لبوابة مدير عام الاعتماد', 'مدير عام الاعتماد والتراخيص'
@@ -81,16 +81,40 @@ def _verify_reviewer_access_strict(request, application):
     if user.is_superuser or user.role == User.Roles.ADMIN:
         return True, True, True, False
 
+    # المرحلة (ت): أعضاء ورئيس «فريق المراجعة المكتبية الأولية» المشكّل من رئيس المجلس
+    # (يشمل المحكمين المعتمدين وأعضاء المجلس المعيّنين في الفريق مع التزام جدار COI Firewall)
+    from .models import TechnicalSupportEngagement as _TSE
+    prelim_team = getattr(application, 'preliminary_desk_team', None)
+    if prelim_team and prelim_team.is_member(user):
+        if user.id not in _TSE.get_conflicted_user_ids(application) and not (
+            user.institution_id and user.institution_id == application.institution_id
+        ):
+            is_p_chair = (prelim_team.chair_user_id == user.id)
+            return True, True, is_p_chair, (not is_p_chair)
+
+    # منسّق المجلس المعيّن للمرحلة (ت)
+    if (
+        getattr(application, 'council_coordinator_id', None) == user.id
+        or (prelim_team and prelim_team.council_coordinator_id == user.id)
+    ):
+        return True, True, False, False
+
     if user.role in [
-        User.Roles.DG_EVALUATION,
         User.Roles.DG_ACCREDITATION,
         User.Roles.COUNCIL_SECRETARY,
         User.Roles.COUNCIL_SECRETARY_GENERAL,
         User.Roles.COUNCIL_CHAIRMAN,
         User.Roles.COUNCIL_VICE_CHAIRMAN,
         User.Roles.BOARD_MEMBER,
+        User.Roles.DG_QUALITY,
     ]:
         return True, True, False, False
+
+    # لجنة التحقق من الجاهزية (المرحلة ب) — قراءة
+    readiness_comm = getattr(application, 'readiness_verification_committee', None)
+    if readiness_comm and readiness_comm.is_member(user):
+        if user.id not in _TSE.get_conflicted_user_ids(application):
+            return True, True, False, False
 
     review_team = getattr(application, 'review_team', None)
     if not review_team:
@@ -289,14 +313,18 @@ def reviewer_clarifications_manage(request, pk):
         application=application
     ).select_related('indicator', 'requested_by').order_by('-created_at')
 
+    from .views import _is_council_coordinator_for_app
+    is_council_coord = _is_council_coordinator_for_app(request.user, application)
     can_create_clarification = bool(
         (is_chair or is_panel_member) and application.status not in LOCKED_DECISION_STATUSES
     )
     can_forward_clarification = bool(
-        request.user.role == User.Roles.COUNCIL_SECRETARY or request.user.is_superuser
+        is_council_coord
+        or request.user.role == User.Roles.COUNCIL_SECRETARY
+        or request.user.is_superuser
     )
     can_close_clarification = bool(
-        is_chair and application.status not in LOCKED_DECISION_STATUSES
+        (is_chair or is_council_coord) and application.status not in LOCKED_DECISION_STATUSES
     )
     back_url, back_label, viewer_role_badge = get_stakeholder_back_nav(request.user, application)
 
@@ -409,17 +437,25 @@ def reviewer_clarification_forward_to_uni(request, pk):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
-    if not (request.user.role == User.Roles.COUNCIL_SECRETARY or request.user.is_superuser):
-        return HttpResponseForbidden("إحالة طلبات الاستيضاح والأدلة الإضافية للمؤسسة محصورة بسكرتارية الأمانة العامة فقط.")
-
+    from .views import _is_council_coordinator_for_app
     from .phase1_views import get_university_decision_trio
     from .secretariat_hub_views import _log_sec_action
 
     clarification = get_object_or_404(ReviewerClarificationRequest.objects.select_related('application__institution'), pk=pk)
     app = clarification.application
 
+    is_council_coord = _is_council_coordinator_for_app(request.user, app)
+    if not (is_council_coord or request.user.role == User.Roles.COUNCIL_SECRETARY or request.user.is_superuser):
+        return HttpResponseForbidden("إحالة طلبات الاستيضاح والأدلة الإضافية للمؤسسة محصورة بمنسّق المجلس المعيّن أو سكرتارية الأمانة العامة فقط.")
+
     clarification.status = ReviewerClarificationRequest.RequestStatus.FORWARDED_TO_INSTITUTION
     clarification.save(update_fields=['status', 'updated_at'])
+
+    # فتح قفل ملف التقييم الذاتي والشواهد للجامعة لرفع الأدلة الإضافية المطلوبة
+    ssr = getattr(app, 'self_study_report', None)
+    if ssr and ssr.is_locked:
+        ssr.is_locked = False
+        ssr.save(update_fields=['is_locked', 'updated_at'])
 
     try:
         _log_sec_action(
@@ -515,6 +551,28 @@ def reviewer_clarification_respond(request, pk):
                 message=f"قدمت مؤسسة ({app.institution.name}) ردها الرسمي على الاستفسار ({clarification.document_name}) للطلب ({app.application_number}).",
                 url=f"/accreditation/{app.pk}/clarifications/",
             )
+        # إشعار منسّق المجلس وفريق المراجعة المكتبية الأولية (المرحلة ت) فور وصول رد المؤسسة
+        prelim_team = getattr(app, 'preliminary_desk_team', None)
+        coord_user = (prelim_team.council_coordinator if prelim_team else None) or getattr(app, 'council_coordinator', None)
+        if coord_user:
+            send_notification(
+                user=coord_user,
+                title=f"وصول رد الجامعة على طلب الشواهد (منسّق المجلس): {clarification.document_name}",
+                message=f"قدمت مؤسسة ({app.institution.name}) ردها والمرفقات على طلب الشواهد ({clarification.document_name}) للطلب ({app.application_number}). يرجى المراجعة وتوثيق تسليمه لفريق المراجعة الأولية.",
+                url=f"/accreditation/{app.pk}/phase4-5/",
+            )
+        if prelim_team:
+            prelim_recipients = [prelim_team.chair_user] + list(prelim_team.members.all())
+            seen_p = set()
+            for pu in prelim_recipients:
+                if pu and pu.id not in seen_p:
+                    seen_p.add(pu.id)
+                    send_notification(
+                        user=pu,
+                        title=f"وصول رد الجامعة على طلب الشواهد (المرحلة ت): {clarification.document_name}",
+                        message=f"أرسلت مؤسسة ({app.institution.name}) ردها ومرفقاتها على ({clarification.document_name}) للطلب ({app.application_number}).",
+                        url=f"/accreditation/{app.pk}/phase4-5/",
+                    )
 
         record_audit_log(
             user=request.user,
@@ -524,7 +582,7 @@ def reviewer_clarification_respond(request, pk):
             details=f"رد الجامعة على طلب الإيضاح ({clarification.document_name}) لطلب ({app.application_number})",
             request=request
         )
-        messages.success(request, "تم تسجيل وإرسال رد وإيضاحات المؤسسة بنجاح لسكرتارية الأمانة وفريق التقييم.")
+        messages.success(request, "تم تسجيل وإرسال رد وإيضاحات المؤسسة بنجاح لمنسّق المجلس وفريق المراجعة.")
 
     return redirect('accreditation:reviewer_clarifications_manage', pk=app.pk)
 
@@ -532,18 +590,20 @@ def reviewer_clarification_respond(request, pk):
 @login_required
 def reviewer_clarification_close(request, pk):
     """
-    إجراء حصري لرئيس فريق التقييم الخارجي (Chairperson ONLY):
+    إجراء لرئيس فريق التقييم (أو رئيس فريق المراجعة الأولية ت أو منسّق المجلس):
     اعتماد استيفاء رد المؤسسة وإغلاق طلب الاستيضاح رسمياً (SATISFIED).
     """
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
+    from .views import _is_council_coordinator_for_app
     clarification = get_object_or_404(ReviewerClarificationRequest.objects.select_related('application'), pk=pk)
     app = clarification.application
     has_access, coi_and_dossier_ok, is_chair, _ = _verify_reviewer_access_strict(request, app)
+    is_coord = _is_council_coordinator_for_app(request.user, app)
 
-    if not (has_access and coi_and_dossier_ok and is_chair):
-        return HttpResponseForbidden("إغلاق واعتماد استيفاء طلبات الاستيضاح محصور برئيس فريق التقييم الخارجي فقط.")
+    if not ((has_access and coi_and_dossier_ok and is_chair) or is_coord or request.user.is_superuser):
+        return HttpResponseForbidden("إغلاق واعتماد استيفاء طلبات الاستيضاح محصور برئيس فريق المراجعة أو منسّق المجلس المعيّن فقط.")
 
     clarification.status = ReviewerClarificationRequest.RequestStatus.SATISFIED
     clarification.save(update_fields=['status', 'updated_at'])

@@ -28,6 +28,8 @@
         </div>
     </div>
 
+    {% include 'accreditation/includes/caqa_6phase_hub_panel.html' %}
+
     <div class="row g-3">
         <!-- Sidebar Navigation -->
         <div class="col-lg-3">
@@ -266,6 +268,75 @@
                     {% empty %}
                     <div class="text-center text-muted py-4">لا توجد برامج تدريبية مسجلة حالياً.</div>
                     {% endfor %}
+
+                    <!-- رصد مراكز التطوير وضمان الجودة الداخلية بالجامعات (القرار الوزاري 16/2020 + PILOs + خطة 7 أعمدة) -->
+                    <div class="border-top pt-3 mt-4">
+                        <h6 class="fw-bold text-success mb-2">
+                            <i class="fa-solid fa-building-shield me-1"></i>
+                            رصد مراكز ضمان الجودة الداخلية في الجامعات (القرار الوزاري 16/2020 — الوحدات الـ 5 + PILOs ص41 + خطة التحسين 7 أعمدة ص51) ({{ sec2_internal_qa_centers|length }})
+                        </h6>
+                        <div class="table-responsive mb-4">
+                            <table class="table table-sm table-bordered align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>المؤسسة التعليمية</th>
+                                        <th>الوحدات الـ 5 (قرار 16/2020)</th>
+                                        <th>نواتج التعلم (PILOs)</th>
+                                        <th>بنود خطة التحسين (7 أعمدة)</th>
+                                        <th>فتح ملف الجودة الداخلي</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in sec2_internal_qa_centers %}
+                                    <tr>
+                                        <td class="fw-bold">{{ row.institution.name }}</td>
+                                        <td>
+                                            <span class="badge {% if row.active_units_count == 5 %}bg-success{% elif row.active_units_count > 0 %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                                                {{ row.active_units_count }} / 5 ({{ row.units_pct }}%)
+                                            </span>
+                                        </td>
+                                        <td><span class="badge bg-info text-dark">{{ row.pilos_count }} ناتج</span></td>
+                                        <td><span class="badge bg-primary">{{ row.plan_items_count }} بند</span></td>
+                                        <td>
+                                            <a href="{% url 'institutions:internal_qa_hub' row.institution.pk %}" class="btn btn-xs btn-outline-success py-0 px-2 fw-bold">
+                                                <i class="fa-solid fa-eye me-1"></i> استعراض مركز الجودة
+                                            </a>
+                                        </td>
+                                    </tr>
+                                    {% empty %}
+                                    <tr><td colspan="5" class="text-center text-muted py-3">لا توجد مؤسسات مسجلة بعد.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <h6 class="fw-bold text-warning-emphasis mb-2">
+                            <i class="fa-solid fa-hands-helping me-1"></i>
+                            ملفات مسار الدعم الفني والتأهيل الاختياري للجامعات (المرحلة 2) ({{ sec2_tech_supports|length }})
+                        </h6>
+                        {% if sec2_tech_supports %}
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr><th>رقم الملف</th><th>الجامعة</th><th>رئيس الفريق</th><th>الحالة</th><th>فتح</th></tr>
+                                </thead>
+                                <tbody>
+                                    {% for ts in sec2_tech_supports %}
+                                    <tr>
+                                        <td class="font-monospace fw-bold">{{ ts.engagement_number }}</td>
+                                        <td>{{ ts.application.institution.name }}</td>
+                                        <td>{% if ts.team_chair %}{{ ts.team_chair.get_full_name|default:ts.team_chair.username }}{% else %}—{% endif %}</td>
+                                        <td><span class="badge bg-warning text-dark">{{ ts.get_status_display }}</span></td>
+                                        <td><a href="{% url 'accreditation:technical_support_console' ts.application.pk %}" class="btn btn-xs btn-outline-primary py-0 px-2">متابعة الدعم</a></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <div class="alert alert-light border text-muted mb-0">لا توجد ملفات دعم فني اختياري نشطة حالياً.</div>
+                        {% endif %}
+                    </div>
                 </div>
             </div>
 
@@ -459,6 +530,128 @@
                             </tbody>
                         </table>
                     </div>
+                </div>
+            </div>
+
+            {% elif active_section == 6 %}
+            <!-- ============================================================== -->
+            <!-- القسم 6: تكليفاتي في لجان الاعتماد (ب، ت، المنسّق، الدعم الفني) -->
+            <!-- ============================================================== -->
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fa-solid fa-clipboard-check me-2 text-warning"></i> القسم السادس: تكليفاتي في لجان الاعتماد (الجاهزية ب، الأولية ت، منسّق المجلس، والدعم الفني)</span>
+                    <span class="badge bg-warning text-dark">تكليفات رئيس المجلس</span>
+                </div>
+                <div class="card-body small">
+                    <!-- 6أ: لجان التحقق من الجاهزية (المرحلة ب) -->
+                    <h6 class="fw-bold text-warning-emphasis mb-2">
+                        <i class="fa-solid fa-clipboard-check me-1 text-warning"></i>
+                        1. لجان التحقق من الجاهزية — المرحلة (ب) (نموذج 2024م — ≤ 30ي) ({{ sec6_readiness_committees|length }})
+                    </h6>
+                    {% if sec6_readiness_committees %}
+                    <div class="table-responsive mb-4">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light"><tr><th>رقم الطلب</th><th>المؤسسة</th><th>صفتي</th><th>الموعد الأقصى</th><th>الحالة</th><th>الإجراء</th></tr></thead>
+                            <tbody>
+                                {% for rc in sec6_readiness_committees %}
+                                <tr>
+                                    <td class="font-monospace fw-bold">{{ rc.application.application_number }}</td>
+                                    <td>{{ rc.application.institution.name }}</td>
+                                    <td>{% if rc.chair_user_id == request.user.id %}<span class="badge bg-primary">رئيس اللجنة</span>{% else %}<span class="badge bg-info text-dark">عضو</span>{% endif %}</td>
+                                    <td class="font-monospace">{{ rc.due_date|date:"Y-m-d"|default:"—" }}</td>
+                                    <td><span class="badge bg-warning text-dark">{{ rc.application.get_status_display }}</span></td>
+                                    <td><a href="{% url 'accreditation:phase3_readiness_workspace' rc.application.pk %}" class="btn btn-sm btn-primary py-0 fw-bold">استمارة الجاهزية</a></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-light border text-muted mb-4">لا توجد تكليفات لك في لجان التحقق من الجاهزية (ب) حالياً.</div>
+                    {% endif %}
+
+                    <!-- 6ب: فرق المراجعة المكتبية الأولية (المرحلة ت) -->
+                    <h6 class="fw-bold text-info-emphasis mb-2">
+                        <i class="fa-solid fa-magnifying-glass-chart me-1"></i>
+                        2. فرق المراجعة المكتبية الأولية — المرحلة (ت) (≤ 30ي) ({{ sec6_prelim_teams|length }})
+                    </h6>
+                    {% if sec6_prelim_teams %}
+                    <div class="table-responsive mb-4">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light"><tr><th>رقم الطلب</th><th>المؤسسة</th><th>صفتي</th><th>منسّق المجلس</th><th>المهلة</th><th>الإجراء</th></tr></thead>
+                            <tbody>
+                                {% for pt in sec6_prelim_teams %}
+                                <tr>
+                                    <td class="font-monospace fw-bold">{{ pt.application.application_number }}</td>
+                                    <td>{{ pt.application.institution.name }}</td>
+                                    <td>{% if pt.chair_user_id == request.user.id %}<span class="badge bg-primary">رئيس الفريق</span>{% else %}<span class="badge bg-info text-dark">عضو</span>{% endif %}</td>
+                                    <td>{% if pt.council_coordinator %}{{ pt.council_coordinator.get_full_name|default:pt.council_coordinator.username }}{% else %}—{% endif %}</td>
+                                    <td class="font-monospace">{{ pt.preliminary_due_date|date:"Y-m-d"|default:"—" }}</td>
+                                    <td><a href="{% url 'accreditation:caqa_phase4_5_console' pt.application.pk %}" class="btn btn-sm btn-info text-dark py-0 fw-bold">شاشة المراجعة الأولية</a></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-light border text-muted mb-4">لا توجد تكليفات لك في فرق المراجعة المكتبية الأولية (ت) حالياً.</div>
+                    {% endif %}
+
+                    <!-- 6ج: مهامي كمنسّق المجلس (المرحلة ت) -->
+                    <h6 class="fw-bold text-dark mb-2">
+                        <i class="fa-solid fa-handshake me-1 text-info"></i>
+                        3. مهامي كمنسّق المجلس مع المؤسسات — المرحلة (ت) ({{ sec6_coordinator_teams|length }})
+                    </h6>
+                    {% if sec6_coordinator_teams %}
+                    <div class="table-responsive mb-4">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light"><tr><th>رقم الطلب</th><th>المؤسسة</th><th>رئيس الفريق</th><th>طلبات بانتظار التنسيق</th><th>الإجراء</th></tr></thead>
+                            <tbody>
+                                {% for item in sec6_coordinator_teams %}
+                                <tr>
+                                    <td class="font-monospace fw-bold">{{ item.team.application.application_number }}</td>
+                                    <td>{{ item.team.application.institution.name }}</td>
+                                    <td>{{ item.team.chair_user.get_full_name|default:item.team.chair_user.username }}</td>
+                                    <td>
+                                        {% if item.to_forward %}<span class="badge bg-danger">{{ item.to_forward }} بانتظار الإحالة</span>{% endif %}
+                                        {% if item.uni_replied %}<span class="badge bg-warning text-dark">{{ item.uni_replied }} رد بانتظار التسليم</span>{% endif %}
+                                        {% if not item.to_forward and not item.uni_replied %}<span class="badge bg-secondary">مستقر</span>{% endif %}
+                                    </td>
+                                    <td><a href="{% url 'accreditation:caqa_phase4_5_console' item.team.application.pk %}#coordinatorBox" class="btn btn-sm btn-outline-dark py-0 fw-bold">إدارة قناة التنسيق</a></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-light border text-muted mb-4">لست معيّناً كمنسّق مجلس في المرحلة (ت) حالياً.</div>
+                    {% endif %}
+
+                    <!-- 6د: تكليفاتي في فرق الدعم الفني الاختياري (COI) -->
+                    <h6 class="fw-bold text-success mb-2">
+                        <i class="fa-solid fa-hands-helping me-1"></i>
+                        4. تكليفاتي في فرق الدعم الفني الاختياري (مع COI Firewall) ({{ sec6_my_tech_supports|length }})
+                    </h6>
+                    {% if sec6_my_tech_supports %}
+                    <div class="table-responsive mb-0">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light"><tr><th>الرقم</th><th>المؤسسة</th><th>صفتي</th><th>الحالة</th><th>الإجراء</th></tr></thead>
+                            <tbody>
+                                {% for ts in sec6_my_tech_supports %}
+                                <tr>
+                                    <td class="font-monospace fw-bold">{{ ts.engagement_number }}</td>
+                                    <td>{{ ts.application.institution.name }}</td>
+                                    <td>{% if ts.team_chair_id == request.user.id %}<span class="badge bg-primary">رئيس الفريق</span>{% else %}<span class="badge bg-info text-dark">عضو</span>{% endif %}</td>
+                                    <td><span class="badge bg-warning text-dark">{{ ts.get_status_display }}</span></td>
+                                    <td><a href="{% url 'accreditation:technical_support_console' ts.application.pk %}" class="btn btn-sm btn-success py-0 fw-bold">توثيق الأنشطة</a></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-light border text-muted mb-0">لا توجد تكليفات لك في فرق الدعم الفني حالياً.</div>
+                    {% endif %}
                 </div>
             </div>
             {% endif %}

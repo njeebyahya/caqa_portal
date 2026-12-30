@@ -12,7 +12,10 @@
             <h3 class="fw-bold text-dark mb-0"><i class="fa-solid fa-list-check text-primary me-2"></i> سجلات التدقيق الأمني والعمليات الإدارية (Audit Logs)</h3>
             <small class="text-muted">سجل تاريخي تدقيقي غير قابل للتعديل أو الحذف، يوثق كافة العمليات الإدارية وتعديلات الحسابات والإعدادات والنسخ الاحتياطي</small>
         </div>
-        <div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'accounts:sysadmin_export_audit_logs_csv' %}?q={{ filters.q|urlencode }}&actor={{ filters.actor|urlencode }}&action={{ filters.action|urlencode }}&target_model={{ filters.target_model|urlencode }}&date_from={{ filters.date_from|urlencode }}&date_to={{ filters.date_to|urlencode }}" class="btn btn-outline-success fw-bold">
+                <i class="fa-solid fa-file-csv me-1"></i> تصدير السجل CSV
+            </a>
             <a href="{% url 'accounts:permission_audit' %}" class="btn btn-outline-info fw-bold">
                 <i class="fa-solid fa-clock-rotate-left me-1"></i> تدقيق الصلاحيات والاستثناءات
             </a>

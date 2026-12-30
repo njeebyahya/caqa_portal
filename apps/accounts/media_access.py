@@ -30,33 +30,66 @@ PUBLIC_PREFIXES = (
     'branding/mohe/',
     'branding/institutions/',
     'branding/colleges/',
+    'media_center/images/',
+    'media_center/videos/',
 )
 
-# Authenticated-user display assets (personal electronic signatures & official stamps shown on profiles & reports)
+# Authenticated-user display assets (avatars, personal electronic signatures & official stamps)
 AUTHENTICATED_DISPLAY_PREFIXES = (
+    'accounts/avatars/',
     'accounts/signatures/',
     'accounts/stamps/',
 )
 
-# (path prefix, model label, file field). Order matters: first match wins.
+# (path prefix, model label, file field). Order matters: more specific prefixes first.
 FILE_OWNERS = (
+    ('accounts/cvs/', 'accounts.User', 'cv_file'),
+    ('accounts/profile_docs/', 'accounts.UserProfileDocument', 'file'),
+    ('evidences/checklist/', 'accreditation.SelfStudyEvidenceChecklistItem', 'evidence_file'),
     ('evidences/', 'accreditation.EvidenceDocument', 'document_file'),
+    ('ssr/accuracy_letters/', 'accreditation.SelfStudyReport', 'president_accuracy_letter_file'),
+    ('accreditation/ministerial_decrees/', 'accreditation.AccreditationApplication', 'ministerial_eligibility_decree_file'),
+    ('applications/renewal_reports/', 'accreditation.AccreditationApplication', 'last_accreditation_report_file'),
     ('applications/licenses/', 'accreditation.AccreditationApplication', 'initial_license_document'),
+    ('reports/preliminary/', 'accreditation.ExternalReviewReport', 'preliminary_report_file'),
     ('reports/drafts/', 'accreditation.ExternalReviewReport', 'draft_report_file'),
     ('reports/replies/', 'accreditation.ExternalReviewReport', 'institution_reply_file'),
     ('reports/final/', 'accreditation.ExternalReviewReport', 'final_report_file'),
-    ('reports/final_external/', 'accreditation.FinalExternalEvaluationReport', 'signed_report_pdf'),
-    ('reviewer_tasks/', 'accreditation.ReviewerTaskAssignment', 'member_attachment'),
-    ('visit_minutes/', 'accreditation.ReviewerVisitMinutes', 'minutes_document_file'),
+    ('reports/final_external/', 'accreditation.FinalExternalEvaluationReport', 'report_pdf_file'),
+    ('reports/uni_rec_replies/', 'accreditation.FinalExternalEvaluationReport', 'uni_recommendations_reply_file'),
+    ('reports/desk_preliminary/', 'accreditation.ReviewerDeskReport', 'report_file'),
     ('desk_reports/', 'accreditation.ReviewerDeskReport', 'report_file'),
+    ('reviewer_tasks/', 'accreditation.ReviewerTaskAssignment', 'member_attachment'),
+    ('site_visits/minutes/', 'accreditation.ReviewerVisitMinutes', 'minutes_document_file'),
+    ('visit_minutes/', 'accreditation.ReviewerVisitMinutes', 'minutes_document_file'),
     ('clarifications/', 'accreditation.ReviewerClarificationRequest', 'response_attachment'),
+    ('institutions/opening/evidences_2023/', 'institutions.OpeningEvidenceResponse', 'evidence_file'),
+    ('institutions/opening/evidences/', 'institutions.OpeningIndicatorResponse', 'evidence_file'),
+    ('institutions/opening/qualifications/', 'institutions.OpeningRequest', 'president_qualification_file'),
+    ('institutions/opening/qualifications/', 'institutions.OpeningRequest', 'dept_chair_qualification_file'),
+    ('institutions/opening/core/', 'institutions.OpeningRequest', 'university_council_decree_file'),
+    ('institutions/opening/core/', 'institutions.OpeningRequest', 'feasibility_study_file'),
+    ('institutions/opening/core/', 'institutions.OpeningRequest', 'curriculum_nars_file'),
+    ('institutions/opening/core/', 'institutions.OpeningRequest', 'faculty_equipment_file'),
+    ('institutions/opening/private_docs/', 'institutions.OpeningRequest', 'bank_guarantee_file'),
+    ('institutions/opening/private_docs/', 'institutions.OpeningRequest', 'bylaws_statute_file'),
+    ('institutions/opening/private_docs/', 'institutions.OpeningRequest', 'premises_ownership_file'),
+    ('institutions/opening/fees/', 'institutions.OpeningRequest', 'fee_receipt_file'),
+    ('institutions/opening/visit_plans/', 'institutions.OpeningRequest', 'visit_plan_file'),
+    ('institutions/opening/conditional/', 'institutions.OpeningRequest', 'conditional_fulfillment_file'),
+    ('institutions/licenses_vault/', 'institutions.HigherEducationLicense', 'license_document_file'),
+    ('institutions/licenses/colleges/', 'institutions.College', 'ministry_license_file'),
+    ('institutions/licenses/departments/', 'institutions.Department', 'ministry_license_file'),
+    ('institutions/licenses/programs/', 'institutions.AcademicProgram', 'ministry_license_file'),
     ('circulars/', 'decisions.OfficialCircular', 'attachment'),
     ('appeals/reports/', 'accreditation.GrievanceAppeal', 'committee_chair_report'),
     ('appeals/', 'accreditation.GrievanceAppeal', 'supporting_document'),
     ('grievances/petitions/', 'grievances.GrievanceAppeal', 'petition_document'),
     ('grievances/evidence/', 'grievances.GrievanceAppeal', 'supporting_evidence_zip'),
     ('grievances/fees/', 'grievances.GrievanceAppeal', 'fee_receipt_document'),
+    ('grievances/refunds/', 'grievances.GrievanceAppeal', 'refund_voucher_document'),
     ('grievances/reports/', 'grievances.GrievanceCommittee', 'committee_report_document'),
+    ('complaints/evidence/', 'grievances.InstitutionComplaint', 'evidence_file'),
     ('invoices/receipts/', 'operations.Invoice', 'proof_of_payment'),
     ('meetings/attachments/', 'decisions.CouncilMeetingAttachment', 'file'),
     ('meetings/agenda/', 'decisions.CouncilAgendaItem', 'attachment'),
@@ -68,6 +101,8 @@ FILE_OWNERS = (
     ('surveillance/reports/', 'surveillance.AnnualMonitoringReport', 'report_file'),
     ('surveillance/corrective_evidence/', 'surveillance.CorrectiveActionItem', 'evidence_document'),
     ('surveillance/evidences/', 'surveillance.ImprovementPlanEvidence', 'evidence_file'),
+    ('surveillance/gap_evidences/', 'surveillance.SurveillanceGapItem', 'evidence_file'),
+    ('surveillance/progress_reports/', 'surveillance.ImprovementProgressReport', 'attachment'),
     ('uploads/library/', 'accounts.UserDocument', 'file'),
 )
 
@@ -91,7 +126,6 @@ INTERNAL_MEDIA_ROLES = {
     'COUNCIL_SECRETARY_GENERAL',
     'COUNCIL_SECRETARY',
     'DG_ACCREDITATION',
-    'DG_EVALUATION',
     'DG_QUALITY',
     'DG_FINANCE_ADMIN',
     'LEGAL_DIRECTOR',
@@ -100,27 +134,54 @@ INTERNAL_MEDIA_ROLES = {
     'SURVEILLANCE_AUDITOR',
 }
 
-# Files an institution may see when they concern its own application.
+# Files an institution may see when they concern its own application / opening / surveillance / license.
 INSTITUTION_VISIBLE = {
     'accreditation.EvidenceDocument',
+    'accreditation.SelfStudyEvidenceChecklistItem',
+    'accreditation.SelfStudyReport',
     'accreditation.AccreditationApplication',
     'accreditation.ExternalReviewReport',
+    'accreditation.FinalExternalEvaluationReport',
+    'accreditation.ReviewerDeskReport',
+    'accreditation.ReviewerClarificationRequest',
     'accreditation.GrievanceAppeal',
+    'institutions.OpeningRequest',
+    'institutions.OpeningIndicatorResponse',
+    'institutions.OpeningEvidenceResponse',
+    'institutions.HigherEducationLicense',
+    'institutions.College',
+    'institutions.Department',
+    'institutions.AcademicProgram',
     'grievances.GrievanceAppeal',
     'grievances.GrievanceCommittee',
+    'grievances.InstitutionComplaint',
     'operations.Invoice',
     'decisions.SovereignTransaction',
     'surveillance.AnnualMonitoringReport',
     'surveillance.CorrectiveActionItem',
     'surveillance.ImprovementPlanEvidence',
+    'surveillance.SurveillanceGapItem',
+    'surveillance.ImprovementProgressReport',
     'accounts.UserDocument',
 }
 
-# Files an assigned external reviewer may see (application dossier only).
+# Files an assigned external reviewer may see (application dossier / opening committee / surveillance / complaint).
 REVIEWER_VISIBLE = {
     'accreditation.EvidenceDocument',
+    'accreditation.SelfStudyEvidenceChecklistItem',
+    'accreditation.SelfStudyReport',
     'accreditation.AccreditationApplication',
     'accreditation.ExternalReviewReport',
+    'accreditation.FinalExternalEvaluationReport',
+    'accreditation.ReviewerDeskReport',
+    'accreditation.ReviewerVisitMinutes',
+    'accreditation.ReviewerClarificationRequest',
+    'institutions.OpeningRequest',
+    'institutions.OpeningIndicatorResponse',
+    'institutions.OpeningEvidenceResponse',
+    'surveillance.SurveillanceGapItem',
+    'surveillance.ImprovementProgressReport',
+    'grievances.InstitutionComplaint',
 }
 
 
@@ -130,7 +191,8 @@ def _resolve_owner(path):
         if path.startswith(prefix):
             model = apps.get_model(label)
             obj = model.objects.filter(**{field: path}).first()
-            return label, obj
+            if obj is not None:
+                return label, obj
     return None, None
 
 
@@ -138,15 +200,28 @@ def _application_of(label, obj):
     try:
         if label == 'accreditation.AccreditationApplication':
             return obj
-        if label in ('accreditation.EvidenceDocument', 'accreditation.ExternalReviewReport',
-                     'accreditation.GrievanceAppeal', 'operations.Invoice',
-                     'decisions.SovereignTransaction', 'decisions.CouncilAgendaItem',
-                     'accounts.UserDocument'):
+        if label in (
+            'accreditation.EvidenceDocument',
+            'accreditation.SelfStudyEvidenceChecklistItem',
+            'accreditation.SelfStudyReport',
+            'accreditation.ExternalReviewReport',
+            'accreditation.FinalExternalEvaluationReport',
+            'accreditation.ReviewerDeskReport',
+            'accreditation.ReviewerVisitMinutes',
+            'accreditation.ReviewerClarificationRequest',
+            'accreditation.GrievanceAppeal',
+            'operations.Invoice',
+            'decisions.SovereignTransaction',
+            'decisions.CouncilAgendaItem',
+            'accounts.UserDocument',
+        ):
             return obj.application
         if label == 'surveillance.AnnualMonitoringReport':
             return obj.decision.application
         if label in ('surveillance.CorrectiveActionItem', 'surveillance.ImprovementPlanEvidence'):
             return obj.plan.decision.application
+        if label in ('surveillance.SurveillanceGapItem', 'surveillance.ImprovementProgressReport'):
+            return obj.cycle.decision.application
         if label == 'grievances.GrievanceAppeal':
             return obj.decision.application
         if label == 'grievances.GrievanceCommittee':
@@ -154,6 +229,39 @@ def _application_of(label, obj):
     except Exception:
         return None
     return None
+
+
+def _opening_request_of(label, obj):
+    try:
+        if label == 'institutions.OpeningRequest':
+            return obj
+        if label in ('institutions.OpeningIndicatorResponse', 'institutions.OpeningEvidenceResponse'):
+            return obj.opening_request
+    except Exception:
+        return None
+    return None
+
+
+def _institution_scope_of(label, obj):
+    """Returns (institution_id, college_id_or_None) for non-AccreditationApplication tenant models."""
+    try:
+        op = _opening_request_of(label, obj)
+        if op is not None:
+            return op.institution_id, op.target_college_id
+        if label == 'institutions.HigherEducationLicense':
+            return obj.institution_id, obj.college_id
+        if label == 'institutions.College':
+            return obj.institution_id, obj.pk
+        if label == 'institutions.Department':
+            return obj.college.institution_id, obj.college_id
+        if label == 'institutions.AcademicProgram':
+            return obj.college.institution_id, obj.college_id
+        if label == 'grievances.InstitutionComplaint':
+            col_id = obj.program.college_id if getattr(obj, 'program_id', None) else None
+            return obj.institution_id, col_id
+    except Exception:
+        return None, None
+    return None, None
 
 
 def _grievance_of(label, obj):
@@ -165,8 +273,24 @@ def _grievance_of(label, obj):
 
 
 def _reviewer_cleared(user, application):
-    """Assigned to the panel and signed a COI declaration without conflict."""
-    from apps.accreditation.models import ConflictOfInterestDeclaration
+    """Assigned to Stage (ت) Preliminary Desk Team OR Stage (ث–ح) External Panel with clean COI and no Technical Support conflict."""
+    from apps.accreditation.models import ConflictOfInterestDeclaration, TechnicalSupportEngagement
+    if user.pk in TechnicalSupportEngagement.get_conflicted_user_ids(application):
+        return False
+
+    # المرحلة (ب): أعضاء لجنة التحقق من الجاهزية المشكّلة من رئيس المجلس
+    readiness_comm = getattr(application, 'readiness_verification_committee', None)
+    if readiness_comm and readiness_comm.is_member(user):
+        return True
+
+    # المرحلة (ت): أعضاء فريق المراجعة المكتبية الأولية المشكّل من رئيس المجلس + منسّق المجلس
+    prelim = getattr(application, 'preliminary_desk_team', None)
+    if prelim and (prelim.is_member(user) or prelim.council_coordinator_id == user.pk):
+        return True
+    if getattr(application, 'council_coordinator_id', None) == user.pk:
+        return True
+
+    # المرحلة (ث–ح): فريق المراجعة الخارجية المعتمد
     team = getattr(application, 'review_team', None)
     if not team:
         return False
@@ -174,7 +298,17 @@ def _reviewer_cleared(user, application):
     if not assigned:
         return False
     coi = ConflictOfInterestDeclaration.objects.filter(application=application, reviewer=user).first()
-    return bool(coi and not coi.is_conflict_acknowledged)
+    if coi and coi.is_conflict_acknowledged:
+        return False
+    if coi and not coi.is_conflict_acknowledged:
+        return True
+    return team.members.filter(user=user, conflict_of_interest_signed=True).exists()
+
+
+def _reviewer_cleared_for_opening(user, op):
+    if op.committee_chair_id == user.pk:
+        return True
+    return op.technical_committee.filter(pk=user.pk).exists()
 
 
 def _grievance_committee_cleared(user, grievance):
@@ -186,6 +320,15 @@ def _grievance_committee_cleared(user, grievance):
 
 
 def can_access_media(user, label, obj):
+    # Personal CV & Profile Documents: strict privacy policy (must run BEFORE general internal-role fallback)
+    if label == 'accounts.User':
+        from apps.accounts.profile_service import can_view_user_profile_assets
+        return can_view_user_profile_assets(user, obj, getattr(obj, 'cv_visibility', 'PRIVATE'))
+
+    if label == 'accounts.UserProfileDocument':
+        from apps.accounts.profile_service import can_view_user_profile_assets
+        return can_view_user_profile_assets(user, obj.user, getattr(obj, 'visibility', 'PRIVATE'))
+
     if user.is_superuser or user.role == 'ADMIN':
         return True
 
@@ -205,17 +348,30 @@ def can_access_media(user, label, obj):
             return False
         if grievance is not None:
             return grievance.institution_id == user.institution_id
-        if application is None or application.institution_id != user.institution_id:
+        if application is not None:
+            if application.institution_id != user.institution_id:
+                return False
+            if user.role in ('COLLEGE_DEAN', 'COLLEGE_QUALITY_OFFICER') and user.college_id:
+                app_col = getattr(application, 'effective_college', None)
+                if not app_col or app_col.pk != user.college_id:
+                    return False
+            return True
+        inst_id, col_id = _institution_scope_of(label, obj)
+        if inst_id is None or inst_id != user.institution_id:
             return False
-        if user.role in ('COLLEGE_DEAN', 'COLLEGE_QUALITY_OFFICER') and user.college_id:
-            app_col = getattr(application, 'effective_college', None)
-            if not app_col or app_col.pk != user.college_id:
+        if user.role in ('COLLEGE_DEAN', 'COLLEGE_QUALITY_OFFICER') and user.college_id and col_id is not None:
+            if col_id != user.college_id:
                 return False
         return True
 
     if user.role == 'EXTERNAL_REVIEWER':
         if grievance is not None:
             return _grievance_committee_cleared(user, grievance)
+        if label == 'grievances.InstitutionComplaint':
+            return obj.investigation_reviewers.filter(pk=user.pk).exists()
+        op = _opening_request_of(label, obj)
+        if op is not None:
+            return label in REVIEWER_VISIBLE and _reviewer_cleared_for_opening(user, op)
         return label in REVIEWER_VISIBLE and application is not None and _reviewer_cleared(user, application)
 
     if user.role == 'GRIEVANCE_COMMITTEE_MEMBER':
@@ -273,6 +429,9 @@ def protected_media(request, path):
         '.jpg': 'image/jpeg',
         '.jpeg': 'image/jpeg',
         '.webp': 'image/webp',
+        '.pdf': 'application/pdf',
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.doc': 'application/msword',
     }.get(ext)
     content_type = explicit_mime or mimetypes.guess_type(full_path)[0] or 'application/octet-stream'
     response = FileResponse(open(full_path, 'rb'), content_type=content_type)

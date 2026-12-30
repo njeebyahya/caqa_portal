@@ -84,6 +84,168 @@ class WorkflowEngine:
             return False, "لا يمكن الموافقة على الطلب قبل تحديد التكلفة المالية من قِبل مدير عام الشؤون المالية والإدارية."
         return True, ""
 
+    @staticmethod
+    def _guard_installment_1_cleared(app):
+        if not app.installment_1_cleared:
+            return False, "لا يمكن الانتقال قبل سداد الدفعة الأولى (30%) وتأكيد المطابقة وإصدار سند الاستلام الإلكتروني من مدير عام الشؤون المالية."
+        return True, ""
+
+    @staticmethod
+    def _guard_installment_2_cleared(app):
+        if not app.installment_2_cleared:
+            return False, "حظر مالي: لا يمكن إعداد خطة الزيارة أو النزول الميداني قبل سداد الدفعة الثانية (40%) وتأكيد المطابقة المالية."
+        return True, ""
+
+    @staticmethod
+    def _guard_installment_3_cleared(app):
+        from apps.operations.fee_service import is_certificate_financially_cleared
+        if not is_certificate_financially_cleared(app):
+            return False, "حظر مالي صارم: لا يجوز إصدار شهادة الاعتماد الرسمية قبل سداد الدفعة الثالثة والأخيرة (30%) وصدور إشعار براءة الذمة النهائية من مدير عام الشؤون المالية."
+        return True, ""
+
+    @staticmethod
+    def _guard_agreement_exists(app):
+        if not hasattr(app, 'agreement') or not app.agreement:
+            return False, "يجب إعداد اتفاقية التقييم والاعتماد أولاً."
+        return True, ""
+
+    @staticmethod
+    def _guard_agreement_uni_signed(app):
+        agr = getattr(app, 'agreement', None)
+        if not agr or not agr.president_signed_at:
+            return False, "يجب توقيع رئيس الجامعة على اتفاقية التقييم والاعتماد أولاً قبل التوقيع النهائي لرئيس المجلس."
+        return True, ""
+
+    @staticmethod
+    def _guard_agreement_not_expired(app):
+        agr = getattr(app, 'agreement', None)
+        if agr and agr.is_expired_now:
+            return False, (
+                f"اتفاقية الدعم الفني للتأهل ({agr.agreement_number}) منتهية الصلاحية وتُعدّ لاغية تلقائياً (ص56) "
+                f"لتجاوز تاريخ الانتهاء ({agr.expires_at}). يرجى طلب التمديد (إن لم يُستخدم) أو التقدم بطلب جديد."
+            )
+        return True, ""
+
+    @staticmethod
+    def _guard_preliminary_desk_team_formed(app):
+        if not hasattr(app, 'preliminary_desk_team'):
+            return False, "يجب تشكيل فريق المراجعة المكتبية الأولية (المرحلة ت) بواسطة رئيس المجلس أولاً."
+        return True, ""
+
+    @staticmethod
+    def _guard_university_panel_cleared(app):
+        prop = app.panel_proposals.order_by('-proposed_at').first()
+        if not prop:
+            return False, "لا يوجد مقترح فريق مراجعة خارجية معتمد لهذا الطلب."
+        if prop.university_response_status == prop.UniversityResponseStatus.NOT_NOTIFIED:
+            return False, "حظر إجرائي (دليل 2022 ص58–59): يجب إخطار المؤسسة بأسماء فريق المراجعة الخارجية أولاً ومنحها مهلة الأسبوع (7 أيام) وتوقيع سياسة عدم تضارب المصالح."
+        if not prop.is_university_cleared_for_appointment:
+            return False, "حظر إجرائي (ص59): بانتظار موافقة المؤسسة وتوقيع سياسة عدم تضارب المصالح أو انقضاء مهلة الـ 7 أيام."
+        return True, ""
+
+    @staticmethod
+    def _guard_technical_review_joint_minutes_ready(app):
+        from .models import TechnicalReportReviewCommittee
+        tr = getattr(app, 'technical_report_review', None)
+        if not tr or tr.status != TechnicalReportReviewCommittee.ReviewStatus.JOINT_MINUTES_READY:
+            return False, (
+                "حظر إجرائي (دليل 2022 ص61–62): يجب استكمال تدقيق «لجنة المراجعة الفنية» لتقرير الفصول الأربعة "
+                "وإصدار «المحضر المشترك لمناقشة رد الجامعة مع فريق المراجعة الخارجية» قبل رفع الملف الجامع للمرحلة (خ)."
+            )
+        return True, ""
+
+    @classmethod
+    def get_seven_letter_stepper(cls, application):
+        """
+        يُرجع المخطط الرسمي ذي المراحل السبع بالرموز العربية (أ، ب، ت، ث، ج، ح، خ)
+        وفق دليل نظام جودة التعليم العالي (أبريل 2022م — ص56–62) لعرضه في ملف الدورة وشاشات المراحل.
+        """
+        st = application.status
+        stage_status_map = {
+            # (أ)
+            ApplicationStatus.DRAFT: 1,
+            ApplicationStatus.PENDING_DEAN_APPROVAL: 1,
+            ApplicationStatus.PENDING_PRESIDENT_APPROVAL: 1,
+            ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT: 1,
+            ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION: 1,
+            ApplicationStatus.PENDING_AGREEMENT_PREPARATION: 1,
+            ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH: 1,
+            ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN: 1,
+            ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN: 1,
+            ApplicationStatus.AGREEMENT_EXPIRED_CANCELLED: 1,
+            # (ب)
+            ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION: 2,
+            ApplicationStatus.SELF_EVALUATION_IN_PROGRESS: 2,
+            ApplicationStatus.SELF_EVALUATION_SUBMITTED: 2,
+            ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN: 2,
+            ApplicationStatus.INITIAL_READINESS_CHECK: 2,
+            ApplicationStatus.READINESS_PENDING_CHAIRMAN_APPROVAL: 2,
+            ApplicationStatus.READINESS_DEFICIENCY_RETURNED: 2,
+            ApplicationStatus.INELIGIBLE_1Y_COOLDOWN: 2,
+            # (ت)
+            ApplicationStatus.PENDING_DESK_REVIEW_TEAM_FORMATION: 3,
+            ApplicationStatus.TECHNICAL_DESK_REVIEW: 3,
+            ApplicationStatus.PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN: 3,
+            ApplicationStatus.PRELIMINARY_REPORT_ISSUED: 3,
+            # (ث)
+            ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN: 4,
+            ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL: 4,
+            ApplicationStatus.PANEL_REPLACEMENT_REQUIRED: 4,
+            ApplicationStatus.PANEL_PENDING_COI: 4,
+            # (ج)
+            ApplicationStatus.PENDING_INSTALLMENT_2_PAYMENT: 5,
+            ApplicationStatus.PENDING_VISIT_PLAN: 5,
+            ApplicationStatus.SITE_VISIT_SCHEDULED: 5,
+            ApplicationStatus.SITE_VISIT_COMPLETED: 5,
+            # (ح)
+            ApplicationStatus.DRAFT_REPORT_ISSUED: 6,
+            ApplicationStatus.WAITING_INSTITUTION_RESPONSE: 6,
+            ApplicationStatus.RESPONSE_SUBMITTED: 6,
+            ApplicationStatus.TECH_REVIEW_AND_UNI_REPLY_PENDING: 6,
+            ApplicationStatus.FINAL_REPORT_READY: 6,
+            # (خ)
+            ApplicationStatus.COMPREHENSIVE_DOSSIER_READY: 7,
+            ApplicationStatus.IN_COUNCIL_REVIEW: 7,
+            ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT: 7,
+            ApplicationStatus.CERTIFICATE_ISSUED: 7,
+            ApplicationStatus.FULL_ACCREDITATION: 7,
+            ApplicationStatus.CONDITIONAL_ACCREDITATION: 7,
+            ApplicationStatus.DENIED: 7,
+        }
+        active_idx = stage_status_map.get(st, application.current_stage or 1)
+        is_terminal_done = st in {
+            ApplicationStatus.CERTIFICATE_ISSUED,
+            ApplicationStatus.FULL_ACCREDITATION,
+            ApplicationStatus.CONDITIONAL_ACCREDITATION,
+        }
+        pk = application.pk
+        defs = [
+            (1, 'أ', 'التقدم والتحقق من التأهل واتفاقية الدعم الفني', f'/accreditation/{pk}/phase1/'),
+            (2, 'ب', 'الجاهزية للاعتماد: التقييم الذاتي ولجنة التحقق (≤30ي)', f'/accreditation/{pk}/phase2/'),
+            (3, 'ت', 'المراجعة المكتبية والتقرير الأولي (فريق رئيس المجلس ≤30ي)', f'/accreditation/{pk}/phase4-5/'),
+            (4, 'ث', 'تشكيل فريق المراجعين، إخطار الجامعة (7أ)، الالتزامات الـ8', f'/accreditation/{pk}/phase3/'),
+            (5, 'ج', 'الزيارة الميدانية (الدفعة 2، الجدولة ≤3ش، المرافق والمقابلات)', f'/accreditation/{pk}/phase4-5/#siteVisitCard'),
+            (6, 'ح', 'التقرير النهائي (4 فصول ≤14ي)، اللجنة الفنية والمحضر المشترك', f'/accreditation/{pk}/phase4-5/#finalReportCard'),
+            (7, 'خ', 'الملف الجامع، جلسة القرار، الدفعة 3 (30%)، والشهادة', f'/accreditation/{pk}/phase6/'),
+        ]
+        result = []
+        for idx, letter, title, url in defs:
+            if is_terminal_done or idx < active_idx:
+                state = 'done'
+            elif idx == active_idx:
+                state = 'active'
+            else:
+                state = 'pending'
+            result.append({
+                'index': idx,
+                'letter': letter,
+                'code': f'({letter})',
+                'title': title,
+                'url': url,
+                'state': state,
+            })
+        return result
+
     @classmethod
     def get_transition_rule(cls, from_status, to_status):
         rules = {
@@ -114,7 +276,420 @@ class WorkflowEngine:
                 'guard': None,
                 'label': 'توقيع عميد الكلية وإرسال تقرير الطلب إلى رئيس الجامعة'
             },
-            # 3. University President signs & officially submits -> DG Accreditation & Licensing ONLY
+            # =====================================================================
+            # NEW CAQA YEMEN OFFICIAL PHASE 1 (تقديم الطلب -> دفعة 1 (30%) -> قرار رئيس المجلس -> الاتفاقية)
+            # =====================================================================
+            (ApplicationStatus.PENDING_PRESIDENT_APPROVAL, ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT): {
+                'allowed_roles': [User.Roles.UNIVERSITY_PRESIDENT],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_dean_signed_if_required,
+                'label': 'توقيع رئيس الجامعة ورفع الطلب إلى رئيس المجلس مع إصدار الدفعة الأولى (30%) آلياً'
+            },
+            (ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT, ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION): {
+                'allowed_roles': [User.Roles.DG_FINANCE_ADMIN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_installment_1_cleared,
+                'label': 'التحقق المالي وإصدار سند استلام الدفعة الأولى (30%) وتفعيل عرض الطلب على رئيس المجلس'
+            },
+            (ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION, ApplicationStatus.PENDING_AGREEMENT_PREPARATION): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_installment_1_cleared,
+                'label': 'قبول رئيس المجلس المبدئي للطلب وتوقيعه وإحالته إلى مدير عام الاعتماد والترخيص لإعداد الاتفاقية'
+            },
+            (ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION, ApplicationStatus.REJECTED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': None,
+                'label': 'رفض رئيس المجلس للطلب وإعادته للجامعة مع توضيح السبب والملاحظات'
+            },
+            (ApplicationStatus.PENDING_AGREEMENT_PREPARATION, ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_agreement_exists,
+                'label': 'إعداد اتفاقية التقييم والاعتماد الرسمية وإعادتها إلى رئيس المجلس'
+            },
+            (ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH, ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_agreement_exists,
+                'label': 'إرسال رئيس المجلس لاتفاقية التقييم والاعتماد إلى الجامعة للمراجعة والتوقيع'
+            },
+            (ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN, ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN): {
+                'allowed_roles': [User.Roles.UNIVERSITY_PRESIDENT],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_agreement_exists,
+                'label': 'توقيع رئيس الجامعة على اتفاقية التقييم والاعتماد وإعادتها إلى رئيس المجلس'
+            },
+            (ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN, ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': cls._guard_agreement_uni_signed,
+                'label': 'التوقيع النهائي لرئيس المجلس على الاتفاقية وبدء مرحلة إعداد التقييم الذاتي والشواهد'
+            },
+
+            # =====================================================================
+            # NEW CAQA YEMEN OFFICIAL PHASE 2 (التقييم الذاتي والشواهد والدعم الفني -> رئيس المجلس -> مدير عام الاعتماد)
+            # =====================================================================
+            (ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION, ApplicationStatus.SELF_EVALUATION_IN_PROGRESS): {
+                'allowed_roles': [User.Roles.COLLEGE_QUALITY_OFFICER, User.Roles.INSTITUTION_OFFICER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': None,
+                'label': 'بدء إعداد التقييم الذاتي وتجميع وربط الشواهد'
+            },
+            (ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION, ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN): {
+                'allowed_roles': [User.Roles.COLLEGE_QUALITY_OFFICER, User.Roles.INSTITUTION_OFFICER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': cls._guard_self_study_submitted,
+                'label': 'تسليم ملف التقييم الذاتي والشواهد رسمياً إلى رئيس المجلس'
+            },
+            (ApplicationStatus.SELF_EVALUATION_IN_PROGRESS, ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN): {
+                'allowed_roles': [User.Roles.COLLEGE_QUALITY_OFFICER, User.Roles.INSTITUTION_OFFICER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': cls._guard_self_study_submitted,
+                'label': 'تسليم ملف التقييم الذاتي والشواهد رسمياً إلى رئيس المجلس'
+            },
+            (ApplicationStatus.READINESS_DEFICIENCY_RETURNED, ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN): {
+                'allowed_roles': [User.Roles.COLLEGE_QUALITY_OFFICER, User.Roles.INSTITUTION_OFFICER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': cls._guard_self_study_submitted,
+                'label': 'إعادة تسليم ملف التقييم الذاتي والشواهد بعد استكمال النواقص إلى رئيس المجلس'
+            },
+            (ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN, ApplicationStatus.INITIAL_READINESS_CHECK): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': cls._guard_self_study_submitted,
+                'label': 'إحالة رئيس المجلس لملف التقييم الذاتي والشواهد إلى مدير عام الاعتماد والترخيص للفحص الأولي للجاهزية'
+            },
+
+            # =====================================================================
+            # OFFICIAL 7-LETTER PHASES TRANSITIONS (أ ← ب ← ت ← ث ← ج ← ح ← خ — دليل 2022 ص56–62)
+            # =====================================================================
+            (ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION, ApplicationStatus.AGREEMENT_EXPIRED_CANCELLED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN, User.Roles.DG_ACCREDITATION, User.Roles.ADMIN],
+                'strict_role': False,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': None,
+                'label': 'إلغاء تلقائي لاتفاقية الدعم الفني لانتهاء المدة النظامية دون استكمال الإجراءات (ص56)'
+            },
+            (ApplicationStatus.SELF_EVALUATION_IN_PROGRESS, ApplicationStatus.AGREEMENT_EXPIRED_CANCELLED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN, User.Roles.DG_ACCREDITATION, User.Roles.ADMIN],
+                'strict_role': False,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': None,
+                'label': 'إلغاء تلقائي لاتفاقية الدعم الفني لانتهاء المدة النظامية دون تسليم التقييم الذاتي (ص56)'
+            },
+            # (ب) لجنة التحقق المشكّلة من رئيس المجلس ترفع التوصية إلى رئيس المجلس للاعتماد (ص58 — مفصولة عن مدير عام الاعتماد)
+            (ApplicationStatus.INITIAL_READINESS_CHECK, ApplicationStatus.READINESS_PENDING_CHAIRMAN_APPROVAL): {
+                'allowed_roles': [
+                    User.Roles.EXTERNAL_REVIEWER,
+                    User.Roles.BOARD_MEMBER,
+                    User.Roles.COUNCIL_VICE_CHAIRMAN,
+                    User.Roles.DG_QUALITY,
+                ],
+                'strict_role': False,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': None,
+                'label': 'رفع توصية لجنة التحقق من الجاهزية إلى رئيس المجلس للاعتماد (ب — ص58)'
+            },
+            (ApplicationStatus.READINESS_PENDING_CHAIRMAN_APPROVAL, ApplicationStatus.PENDING_DESK_REVIEW_TEAM_FORMATION): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'اعتماد رئيس المجلس لتوصية الجاهزية والانتقال لتشكيل فريق المراجعة المكتبية (ب ← ت)'
+            },
+            (ApplicationStatus.READINESS_PENDING_CHAIRMAN_APPROVAL, ApplicationStatus.READINESS_DEFICIENCY_RETURNED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': None,
+                'label': 'اعتماد رئيس المجلس لتأجيل السير لاستكمال نواقص الجاهزية (≤ 3 أشهر / ≤ 6 أشهر — ص58)'
+            },
+            (ApplicationStatus.READINESS_PENDING_CHAIRMAN_APPROVAL, ApplicationStatus.INELIGIBLE_1Y_COOLDOWN): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': None,
+                'label': 'اعتماد رئيس المجلس لعدم الأهلية حالياً ومنح فرصة عام للتأهيل والدعم الفني (ص58)'
+            },
+            (ApplicationStatus.READINESS_PENDING_CHAIRMAN_APPROVAL, ApplicationStatus.INITIAL_READINESS_CHECK): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': None,
+                'label': 'إعادة رئيس المجلس لتقرير لجنة التحقق من الجاهزية للاستكمال والمراجعة'
+            },
+            (ApplicationStatus.INITIAL_READINESS_CHECK, ApplicationStatus.INELIGIBLE_1Y_COOLDOWN): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': None,
+                'label': 'قرار عدم أهلية المؤسسة حالياً ومنح فرصة عام للتأهيل وإعادة التقدم لاتفاقية الدعم الفني (ص58)'
+            },
+            # (ت) رئيس المجلس يشكّل فريق المراجعة المكتبية الأولية (وليس مدير عام الاعتماد) -> الفريق يسلّم التقرير الأولي لرئيس المجلس
+            (ApplicationStatus.PENDING_DESK_REVIEW_TEAM_FORMATION, ApplicationStatus.TECHNICAL_DESK_REVIEW): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': cls._guard_preliminary_desk_team_formed,
+                'label': 'تشكيل رئيس المجلس لفريق المراجعة المكتبية الأولية ومنسق المجلس لبدء الفحص (ت — ≤ 30 يوماً)'
+            },
+            (ApplicationStatus.TECHNICAL_DESK_REVIEW, ApplicationStatus.PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER, User.Roles.BOARD_MEMBER, User.Roles.COUNCIL_VICE_CHAIRMAN, User.Roles.DG_QUALITY],
+                'strict_role': False,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'تسليم فريق المراجعة المكتبية للتقرير الأولي مباشرة إلى رئيس المجلس (ت — ص58)'
+            },
+            # (ت — إرجاع) إرجاع التقرير الأولي من رئيس المجلس لفريق المراجعة الأولية لاستكمال الملاحظات
+            (ApplicationStatus.PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN, ApplicationStatus.TECHNICAL_DESK_REVIEW): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'إرجاع التقرير الأولي من رئيس المجلس لفريق المراجعة المكتبية الأولية لاستكمال الملاحظات (ت)'
+            },
+            # (ت ← ث) بعد استلام التقرير الأولي، مدير عام الاعتماد يرفع مقترح فريق المراجعين الخارجيين
+            (ApplicationStatus.PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN, ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_4,
+                'guard': None,
+                'label': 'رفع مقترح تشكيل فريق المراجعين الخارجيين مشفوعاً بتقرير مضمون الملفات إلى رئيس المجلس (ث — ص58)'
+            },
+            # (ث ← ج) بعد إخطار الجامعة وتوقيع COI والالتزامات الـ 8 -> بدء المرحلة (ج) الدفعة الثانية والزيارة الميدانية
+            (ApplicationStatus.PANEL_PENDING_COI, ApplicationStatus.PENDING_INSTALLMENT_2_PAYMENT): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': cls._guard_panel_assigned,
+                'label': 'اكتمال إقرارات النزاهة والالتزامات الـ 8 وإصدار الدفعة الثانية (40%) لبدء المرحلة (ج)'
+            },
+            # (ج ← ح) تسليم التقرير النهائي ذي الفصول الـ 4 لرئيس المجلس خلال 14 يوماً -> اللجنة الفنية ورد الجامعة والمحضر المشترك -> (خ)
+            (ApplicationStatus.SITE_VISIT_COMPLETED, ApplicationStatus.TECH_REVIEW_AND_UNI_REPLY_PENDING): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': None,
+                'label': 'تسليم التقرير النهائي ذي الفصول الأربعة مباشرة لرئيس المجلس خلال 14 يوماً (ح — ص61–62)'
+            },
+            (ApplicationStatus.WAITING_INSTITUTION_RESPONSE, ApplicationStatus.TECH_REVIEW_AND_UNI_REPLY_PENDING): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': None,
+                'label': 'تسليم التقرير النهائي ذي الفصول الأربعة لرئيس المجلس وإحالته للجنة المراجعة الفنية الإلزامية (ح — ص61–62)'
+            },
+            (ApplicationStatus.RESPONSE_SUBMITTED, ApplicationStatus.TECH_REVIEW_AND_UNI_REPLY_PENDING): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': None,
+                'label': 'تسليم التقرير النهائي ذي الفصول الأربعة لرئيس المجلس وإحالته للجنة المراجعة الفنية الإلزامية (ح — ص61–62)'
+            },
+            (ApplicationStatus.TECH_REVIEW_AND_UNI_REPLY_PENDING, ApplicationStatus.FINAL_REPORT_READY): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN, User.Roles.COUNCIL_VICE_CHAIRMAN, User.Roles.BOARD_MEMBER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': cls._guard_technical_review_joint_minutes_ready,
+                'label': 'اعتماد تقرير اللجنة الفنية والمحضر المشترك لمناقشة رد الجامعة وفتح الملف الجامع (ح ← خ)'
+            },
+
+            # =====================================================================
+            # NEW CAQA YEMEN OFFICIAL PHASE 3 (فحص الجاهزية -> مقترح الفريق -> تصويت المجلس -> إقرار النزاهة -> إطلاق الملفات)
+            # =====================================================================
+            (ApplicationStatus.INITIAL_READINESS_CHECK, ApplicationStatus.READINESS_DEFICIENCY_RETURNED): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_2,
+                'guard': None,
+                'label': 'إعادة ملف التقييم الذاتي والشواهد للجامعة لاستكمال نواقص الفحص الأولي للجاهزية'
+            },
+            (ApplicationStatus.INITIAL_READINESS_CHECK, ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'رفع مقترح تشكيل فريق التقييم الخارجي إلى رئيس المجلس'
+            },
+            (ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN, ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'إدراج مقترح فريق التقييم الخارجي للتصويت في جلسة مجلس الإدارة'
+            },
+            (ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN, ApplicationStatus.PANEL_REPLACEMENT_REQUIRED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'إرجاع مقترح فريق التقييم الخارجي من رئيس المجلس إلى مدير عام الاعتماد للتعديل/الاستبدال قبل الجلسة'
+            },
+            (ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL, ApplicationStatus.PANEL_REPLACEMENT_REQUIRED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'نتيجة تصويت المجلس: رفض عضو/أعضاء ومطلوب استبدالهم من مدير عام الاعتماد والترخيص'
+            },
+            (ApplicationStatus.PANEL_REPLACEMENT_REQUIRED, ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'رفع اسم البديل/البدلاء إلى رئيس المجلس للاعتماد (بجلسة أو بالتمرير)'
+            },
+            (ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL, ApplicationStatus.PANEL_PENDING_COI): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'اعتماد مجلس الإدارة النهائي لفريق التقييم الخارجي وفتح مرحلة التكليف وإقرار النزاهة'
+            },
+            (ApplicationStatus.PANEL_PENDING_COI, ApplicationStatus.PANEL_REPLACEMENT_REQUIRED): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER, User.Roles.DG_ACCREDITATION],
+                'strict_role': False,
+                'target_stage': StageChoices.STAGE_3,
+                'guard': None,
+                'label': 'اعتذار عضو لوجود تعارض مصالح - مطلوب استبداله واعتماد البديل'
+            },
+            (ApplicationStatus.PANEL_PENDING_COI, ApplicationStatus.TECHNICAL_DESK_REVIEW): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_4,
+                'guard': cls._guard_panel_assigned,
+                'label': 'اكتمال إقرارات النزاهة وإرسال ملفات التقييم الذاتي والشواهد لفريق التقييم الخارجي لبدء المراجعة المكتبية'
+            },
+
+            # =====================================================================
+            # NEW CAQA YEMEN OFFICIAL PHASES 4 & 5 (المراجعة المكتبية -> الدفعة 2 (40%) -> الزيارة الميدانية -> حق الرد -> التقرير النهائي)
+            # =====================================================================
+            (ApplicationStatus.TECHNICAL_DESK_REVIEW, ApplicationStatus.PRELIMINARY_REPORT_ISSUED): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_4,
+                'guard': None,
+                'label': 'إصدار التقرير الأولي للمراجعة المكتبية الفنية وإرسال ملاحظات الفريق للجامعة'
+            },
+            (ApplicationStatus.PRELIMINARY_REPORT_ISSUED, ApplicationStatus.PENDING_INSTALLMENT_2_PAYMENT): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION, User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': None,
+                'label': 'إغلاق مهلة استكمال الجامعة وإصدار مطالبة الدفعة الثانية (40%) آلياً قبل الزيارة الميدانية'
+            },
+            (ApplicationStatus.PENDING_INSTALLMENT_2_PAYMENT, ApplicationStatus.PENDING_VISIT_PLAN): {
+                'allowed_roles': [User.Roles.DG_FINANCE_ADMIN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': cls._guard_installment_2_cleared,
+                'label': 'التحقق المالي من سداد الدفعة الثانية (40%) وإصدار السند المالي وإتاحة خطة الزيارة الميدانية'
+            },
+            (ApplicationStatus.PENDING_VISIT_PLAN, ApplicationStatus.SITE_VISIT_SCHEDULED): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': cls._guard_installment_2_cleared,
+                'label': 'إعداد خطة الزيارة الميدانية وإرسالها إلى فريق التقييم الخارجي والجامعة'
+            },
+            (ApplicationStatus.SITE_VISIT_SCHEDULED, ApplicationStatus.SITE_VISIT_COMPLETED): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER, User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': None,
+                'label': 'اكتمال تنفيذ الزيارة الميدانية (اللقاء التحضيري، المعاينة، المقابلات، واللقاء الختامي)'
+            },
+            (ApplicationStatus.SITE_VISIT_COMPLETED, ApplicationStatus.WAITING_INSTITUTION_RESPONSE): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': None,
+                'label': 'إصدار مسودة تقرير الزيارة الميدانية وإرسالها للجامعة لممارسة حق الرد الميداني'
+            },
+            (ApplicationStatus.WAITING_INSTITUTION_RESPONSE, ApplicationStatus.RESPONSE_SUBMITTED): {
+                'allowed_roles': [User.Roles.UNIVERSITY_PRESIDENT, User.Roles.INSTITUTION_OFFICER, User.Roles.COLLEGE_QUALITY_OFFICER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': None,
+                'label': 'تقديم رد وتوضيحات الجامعة على مسودة تقرير الزيارة الميدانية (حق الرد)'
+            },
+            (ApplicationStatus.RESPONSE_SUBMITTED, ApplicationStatus.FINAL_REPORT_READY): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': None,
+                'label': 'إصدار التقرير النهائي للزيارة الميدانية وإرساله إلى مدير عام الاعتماد والترخيص'
+            },
+            (ApplicationStatus.WAITING_INSTITUTION_RESPONSE, ApplicationStatus.FINAL_REPORT_READY): {
+                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_5,
+                'guard': None,
+                'label': 'إصدار التقرير النهائي للزيارة الميدانية بعد انتهاء مهلة حق الرد وإرساله لمدير عام الاعتماد'
+            },
+
+            # =====================================================================
+            # NEW CAQA YEMEN OFFICIAL PHASE 6 (الملف الجامع -> جلسة القرار النهائي -> الدفعة 3 (30%) وبراءة الذمة -> الشهادة والسجل الوطني)
+            # =====================================================================
+            (ApplicationStatus.FINAL_REPORT_READY, ApplicationStatus.COMPREHENSIVE_DOSSIER_READY): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': None,
+                'label': 'تجميع الملف الجامع (6 مكونات) من مدير عام الاعتماد والترخيص وإرساله إلى رئيس المجلس'
+            },
+            (ApplicationStatus.COMPREHENSIVE_DOSSIER_READY, ApplicationStatus.IN_COUNCIL_REVIEW): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': None,
+                'label': 'إدراج الملف الجامع في جدول أعمال جلسة القرار النهائي بمجلس الإدارة ودعوة الأعضاء'
+            },
+            (ApplicationStatus.IN_COUNCIL_REVIEW, ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': cls._guard_decision_issued,
+                'label': 'صدور قرار مجلس الإدارة بمنح الاعتماد وإصدار مطالبة الدفعة الثالثة (30%) آلياً قبل إصدار الشهادة'
+            },
+            (ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT, ApplicationStatus.FULL_ACCREDITATION): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': cls._guard_installment_3_cleared,
+                'label': 'استيفاء الدفعة الثالثة وبراءة الذمة النهائية وإصدار شهادة الاعتماد الكامل ونشرها بالسجل الوطني'
+            },
+            (ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT, ApplicationStatus.CONDITIONAL_ACCREDITATION): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': cls._guard_installment_3_cleared,
+                'label': 'استيفاء الدفعة الثالثة وبراءة الذمة النهائية وإصدار شهادة الاعتماد المشروط ونشرها بالسجل الوطني'
+            },
+            (ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT, ApplicationStatus.CERTIFICATE_ISSUED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_6,
+                'guard': cls._guard_installment_3_cleared,
+                'label': 'استيفاء الدفعة الثالثة وبراءة الذمة النهائية وإصدار الشهادة الرسمية'
+            },
+
+            # 3. University President signs & officially submits (Legacy fallback kept for historical compatibility)
             (ApplicationStatus.PENDING_PRESIDENT_APPROVAL, ApplicationStatus.PENDING_REVIEW): {
                 'allowed_roles': [User.Roles.UNIVERSITY_PRESIDENT],
                 'strict_role': True,
@@ -186,13 +761,6 @@ class WorkflowEngine:
             # =====================================================================
             # PHASE 2: STRICT EVALUATION CYCLE WORKFLOW (المرحلة الثانية المعتمدة)
             # =====================================================================
-            (ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION, ApplicationStatus.SELF_EVALUATION_IN_PROGRESS): {
-                'allowed_roles': [User.Roles.COLLEGE_QUALITY_OFFICER, User.Roles.INSTITUTION_OFFICER],
-                'strict_role': True,
-                'target_stage': StageChoices.STAGE_1,
-                'guard': None,
-                'label': 'بدء استكمال التقييم الذاتي'
-            },
             (ApplicationStatus.SELF_EVALUATION_IN_PROGRESS, ApplicationStatus.SELF_EVALUATION_SUBMITTED): {
                 'allowed_roles': [User.Roles.COLLEGE_QUALITY_OFFICER, User.Roles.INSTITUTION_OFFICER],
                 'strict_role': True,
@@ -266,21 +834,21 @@ class WorkflowEngine:
             },
             # DG Evaluation ONLY selects Chairperson & Team Members
             (ApplicationStatus.REFERRED_TO_EVALUATION, ApplicationStatus.PANEL_ASSIGNED): {
-                'allowed_roles': [User.Roles.DG_EVALUATION],
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
                 'strict_role': True,
                 'target_stage': StageChoices.STAGE_3,
                 'guard': cls._guard_panel_assigned,
                 'label': 'اختيار وتكليف رئيس وأعضاء فريق التقييم الخارجي'
             },
             (ApplicationStatus.DESK_ACCEPTED, ApplicationStatus.PANEL_ASSIGNED): {
-                'allowed_roles': [User.Roles.DG_EVALUATION],
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
                 'strict_role': True,
                 'target_stage': StageChoices.STAGE_3,
                 'guard': cls._guard_panel_assigned,
                 'label': 'اختيار وتكليف رئيس وأعضاء فريق التقييم الخارجي'
             },
             (ApplicationStatus.FINANCIAL_CLEARED, ApplicationStatus.PANEL_ASSIGNED): {
-                'allowed_roles': [User.Roles.DG_EVALUATION],
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
                 'strict_role': True,
                 'target_stage': StageChoices.STAGE_3,
                 'guard': cls._guard_panel_assigned,
@@ -288,7 +856,7 @@ class WorkflowEngine:
             },
             # DG Evaluation ONLY creates Visit Plan & dispatches Visit Plan + SSR & Evidences to Team
             (ApplicationStatus.PANEL_ASSIGNED, ApplicationStatus.SITE_VISIT_SCHEDULED): {
-                'allowed_roles': [User.Roles.DG_EVALUATION],
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
                 'strict_role': True,
                 'target_stage': StageChoices.STAGE_4,
                 'guard': None,
@@ -341,19 +909,6 @@ class WorkflowEngine:
                 'guard': None,
                 'label': 'تأكيد السداد وإصدار سند الإبراء المالي للطلب'
             },
-            (ApplicationStatus.SITE_VISIT_SCHEDULED, ApplicationStatus.SITE_VISIT_COMPLETED): {
-                'allowed_roles': [
-                    User.Roles.EXTERNAL_REVIEWER,
-                    User.Roles.DG_EVALUATION,
-                    User.Roles.COUNCIL_SECRETARY_GENERAL,
-                    User.Roles.COUNCIL_SECRETARY,
-                    User.Roles.ADMIN
-                ],
-                'required_permission': 'can_conduct_site_visit',
-                'target_stage': StageChoices.STAGE_5,
-                'guard': None,
-                'label': 'اختتام الزيارة الميدانية'
-            },
             (ApplicationStatus.SITE_VISIT_COMPLETED, ApplicationStatus.DRAFT_REPORT_ISSUED): {
                 'allowed_roles': [User.Roles.EXTERNAL_REVIEWER, User.Roles.ADMIN],
                 'target_stage': StageChoices.STAGE_5,
@@ -363,7 +918,7 @@ class WorkflowEngine:
             (ApplicationStatus.DRAFT_REPORT_ISSUED, ApplicationStatus.WAITING_INSTITUTION_RESPONSE): {
                 'allowed_roles': [
                     User.Roles.EXTERNAL_REVIEWER,
-                    User.Roles.DG_EVALUATION,
+                    User.Roles.DG_ACCREDITATION,
                     User.Roles.COUNCIL_SECRETARY_GENERAL,
                     User.Roles.COUNCIL_SECRETARY,
                     User.Roles.ADMIN
@@ -372,22 +927,10 @@ class WorkflowEngine:
                 'guard': None,
                 'label': 'إرسال المسودة للمؤسسة لممارسة حق الرد'
             },
-            (ApplicationStatus.WAITING_INSTITUTION_RESPONSE, ApplicationStatus.RESPONSE_SUBMITTED): {
-                'allowed_roles': [User.Roles.INSTITUTION_OFFICER, User.Roles.ADMIN],
-                'target_stage': StageChoices.STAGE_5,
-                'guard': None,
-                'label': 'تسليم رد المؤسسة الرسمي (حق الرد)'
-            },
-            (ApplicationStatus.RESPONSE_SUBMITTED, ApplicationStatus.FINAL_REPORT_READY): {
-                'allowed_roles': [User.Roles.EXTERNAL_REVIEWER, User.Roles.ADMIN],
-                'target_stage': StageChoices.STAGE_6,
-                'guard': cls._guard_final_report_ready,
-                'label': 'اعتماد التقرير النهائي ورفعه للمجلس'
-            },
             (ApplicationStatus.FINAL_REPORT_READY, ApplicationStatus.IN_COUNCIL_REVIEW): {
                 'allowed_roles': [
                     User.Roles.COUNCIL_SECRETARY_GENERAL,
-                    User.Roles.DG_EVALUATION,
+                    User.Roles.DG_ACCREDITATION,
                     User.Roles.COUNCIL_CHAIRMAN,
                     User.Roles.COUNCIL_VICE_CHAIRMAN,
                     User.Roles.BOARD_MEMBER,
@@ -466,12 +1009,16 @@ class WorkflowEngine:
                     if not is_designated:
                         return False, "غير مصرح لك: هذا الطلب يتبع كلية أخرى داخل الجامعة."
 
-        # If user is EXTERNAL_REVIEWER, check if assigned to this panel
+        # If user is EXTERNAL_REVIEWER, check if assigned to this panel, Stage (ب) Readiness Committee, OR Stage (ت) Preliminary Desk Review Team
         if user.role == User.Roles.EXTERNAL_REVIEWER and not user.is_staff:
             has_membership = hasattr(application, 'review_team') and application.review_team.members.filter(user=user).exists()
             is_chair = hasattr(application, 'review_team') and application.review_team.chairperson_id == user.id
-            if not (has_membership or is_chair):
-                return False, "غير مصرح لك: لست عضواً في لجنة المحكمين المكلفة بهذا الطلب."
+            readiness_comm = getattr(application, 'readiness_verification_committee', None)
+            is_readiness_member = bool(readiness_comm and readiness_comm.is_member(user))
+            prelim_team = getattr(application, 'preliminary_desk_team', None)
+            is_prelim_member = bool(prelim_team and prelim_team.is_member(user))
+            if not (has_membership or is_chair or is_readiness_member or is_prelim_member):
+                return False, "غير مصرح لك: لست عضواً في لجنة التحقق من الجاهزية أو فريق المراجعة الأولية أو فريق المحكمين المكلف بهذا الطلب."
 
         rule = cls.get_transition_rule(application.status, target_status)
         if not rule:

@@ -1,0 +1,227 @@
+{% extends 'base.html' %}
+
+{% block title %}السيرة الذاتية الرسمية | {{ target_user.get_full_name|default:target_user.username }}{% endblock %}
+
+{% block content %}
+<style>
+    .cv-sheet {
+        max-width: 900px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid #d1d5db;
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    .cv-banner {
+        background: linear-gradient(135deg, #0b2447 0%, #0b6848 100%);
+        color: #ffffff;
+        padding: 28px 32px;
+    }
+    .cv-avatar-img {
+        width: 108px;
+        height: 108px;
+        object-fit: cover;
+        border-radius: 50%;
+        border: 3px solid #facc15;
+        background: #ffffff;
+    }
+    .cv-avatar-fallback {
+        width: 108px;
+        height: 108px;
+        border-radius: 50%;
+        border: 3px solid #facc15;
+        background: rgba(255,255,255,0.16);
+        color: #ffffff;
+        font-size: 2rem;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .cv-section-title {
+        font-weight: 800;
+        color: #0b2447;
+        border-bottom: 2px solid #0b6848;
+        padding-bottom: 6px;
+        margin-bottom: 14px;
+        font-size: 1.05rem;
+    }
+    @media print {
+        nav, footer, .no-print, #caqaBottomTicker { display: none !important; }
+        body { background: #ffffff !important; }
+        .cv-sheet { border: none !important; box-shadow: none !important; max-width: 100% !important; }
+        .cv-banner { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+</style>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+    <div>
+        <h5 class="fw-bold mb-0 text-dark">
+            <i class="fa-solid fa-file-lines text-success me-1"></i> السيرة الذاتية الرسمية المُولّدة من البوابة الوطنية
+        </h5>
+        <small class="text-muted">جاهزة للطباعة أو الحفظ بصيغة PDF عبر المتصفح</small>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <button type="button" class="btn btn-success btn-sm fw-bold px-3" onclick="window.print()">
+            <i class="fa-solid fa-print me-1"></i> طباعة / حفظ PDF
+        </button>
+        {% if can_see_cv_file %}
+        <a href="{{ target_user.cv_url }}" target="_blank" class="btn btn-outline-primary btn-sm fw-bold">
+            <i class="fa-solid fa-file-arrow-down me-1"></i> فتح ملف السيرة المرفوع ({{ target_user.cv_original_filename|default:"CV" }})
+        </a>
+        {% endif %}
+        {% if is_self_view %}
+        <a href="{% url 'accounts:profile' %}?tab=cv" class="btn btn-outline-secondary btn-sm fw-bold">
+            <i class="fa-solid fa-arrow-right me-1"></i> العودة للملف الشخصي
+        </a>
+        {% else %}
+        <a href="{% url 'accounts:user_official_dossier' target_user.pk %}" class="btn btn-outline-secondary btn-sm fw-bold">
+            <i class="fa-solid fa-arrow-right me-1"></i> العودة لملف المستخدم
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="cv-sheet shadow-sm">
+    <div class="cv-banner">
+        <div class="d-flex align-items-center gap-4 flex-wrap">
+            {% if target_user.has_profile_photo %}
+                <img src="{{ target_user.profile_photo_url }}" alt="{{ target_user.get_full_name }}" class="cv-avatar-img">
+            {% else %}
+                <div class="cv-avatar-fallback">{{ target_user.profile_initials }}</div>
+            {% endif %}
+            <div class="flex-grow-1">
+                <div class="small text-warning fw-bold mb-1">
+                    الجمهورية اليمنية • مجلس الاعتماد الأكاديمي وضمان جودة التعليم العالي
+                </div>
+                <h3 class="fw-bold mb-1">
+                    {% if target_user.academic_title %}{{ target_user.academic_title }} {% endif %}{{ target_user.get_full_name|default:target_user.username }}
+                </h3>
+                <div class="fs-6 text-white-50 mb-2">
+                    {{ target_user.job_title|default:target_user.get_role_display }}
+                    {% if target_user.institution %} — {{ target_user.institution.name }}{% endif %}
+                    {% if target_user.college %} ({{ target_user.college.name }}){% endif %}
+                </div>
+                <div class="d-flex flex-wrap gap-3 small">
+                    {% if target_user.email %}<span><i class="fa-solid fa-envelope text-warning me-1"></i> {{ target_user.email }}</span>{% endif %}
+                    {% if target_user.phone %}<span><i class="fa-solid fa-phone text-warning me-1"></i> {{ target_user.phone }}</span>{% endif %}
+                    {% if target_user.city %}<span><i class="fa-solid fa-location-dot text-warning me-1"></i> {{ target_user.city }}</span>{% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="p-4 p-md-5">
+        {% if target_user.bio %}
+        <div class="mb-4">
+            <h6 class="cv-section-title"><i class="fa-solid fa-user-tie text-success me-1"></i> النبذة التعريفية والموجز المهني</h6>
+            <p class="text-dark mb-0" style="line-height: 1.85; white-space: pre-line;">{{ target_user.bio }}</p>
+        </div>
+        {% endif %}
+
+        <div class="mb-4">
+            <h6 class="cv-section-title"><i class="fa-solid fa-graduation-cap text-success me-1"></i> المؤهلات والبيانات الأكاديمية والوظيفية</h6>
+            <div class="row g-3 small">
+                <div class="col-md-6">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="text-muted">الصفة والدور الرسمي في البوابة</div>
+                        <div class="fw-bold text-dark mt-1">{{ target_user.get_role_display }}</div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="text-muted">أعلى مؤهل علمي</div>
+                        <div class="fw-bold text-dark mt-1">{{ target_user.get_highest_degree_display|default:"غير محدد" }}</div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="text-muted">التخصص الدقيق</div>
+                        <div class="fw-bold text-dark mt-1">{{ target_user.specialization|default:"غير محدد" }}</div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="text-muted">سنوات الخبرة</div>
+                        <div class="fw-bold text-dark mt-1">
+                            {% if target_user.years_of_experience is not None %}{{ target_user.years_of_experience }} سنة{% else %}غير محدد{% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% if target_user.is_certified_evaluator %}
+                <div class="col-md-6">
+                    <div class="border rounded p-3 bg-warning bg-opacity-10 border-warning h-100">
+                        <div class="text-muted">اعتماد السجل الوطني للمحكمين</div>
+                        <div class="fw-bold text-dark mt-1">
+                            محكّم وطني معتمد {% if target_user.evaluator_certificate_number %}(شهادة رقم: {{ target_user.evaluator_certificate_number }}){% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+                {% if target_user.academic_profile_url %}
+                <div class="col-md-6">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="text-muted">الملف الأكاديمي الإلكتروني</div>
+                        <div class="fw-bold mt-1 text-truncate">
+                            <a href="{{ target_user.academic_profile_url }}" target="_blank" rel="noopener">{{ target_user.academic_profile_url }}</a>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="mb-4">
+            <h6 class="cv-section-title"><i class="fa-solid fa-folder-open text-success me-1"></i> الشهادات والوثائق المرفقة ({{ visible_documents|length }})</h6>
+            {% if visible_documents %}
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm align-middle small mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>التصنيف</th>
+                            <th>عنوان الوثيقة</th>
+                            <th>جهة الإصدار</th>
+                            <th>تاريخ الإصدار</th>
+                            <th class="no-print text-center">المرفق</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for doc in visible_documents %}
+                        <tr>
+                            <td><span class="badge bg-secondary">{{ doc.get_category_display }}</span></td>
+                            <td class="fw-bold">{{ doc.title }}</td>
+                            <td>{{ doc.issuing_authority|default:"-" }}</td>
+                            <td class="font-monospace">{{ doc.issue_date|date:"Y-m-d"|default:"-" }}</td>
+                            <td class="no-print text-center">
+                                <a href="{{ doc.file.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2">
+                                    <i class="fa-solid fa-eye me-1"></i> عرض
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted small mb-0">لا توجد وثائق مرفقة متاحة للعرض حالياً.</p>
+            {% endif %}
+        </div>
+
+        {% if target_user.has_signature or target_user.has_stamp %}
+        <div class="border-top pt-3 mt-4 d-flex justify-content-end">
+            <div class="text-center px-4">
+                <div class="small text-muted mb-1">التوقيع الإلكتروني المعتمد</div>
+                <div class="d-flex justify-content-center align-items-center gap-3">
+                    {% if target_user.has_signature %}
+                    <img src="{{ target_user.signature_url }}" alt="توقيع" style="max-height: 60px; max-width: 150px; object-fit: contain;">
+                    {% endif %}
+                    {% if target_user.has_stamp %}
+                    <img src="{{ target_user.stamp_url }}" alt="ختم" style="max-height: 70px; max-width: 90px; object-fit: contain;">
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

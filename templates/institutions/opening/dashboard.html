@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}بوابة طلبات افتتاح الكليات والأقسام والبرامج وتقييم الجاهزية{% endblock %}
+{% block title %}بوابة استحداث البرامج الأكاديمية والترخيص الوزاري (دليل 2023م){% endblock %}
 
 {% block content %}
 <div class="container-fluid py-3">
@@ -9,16 +9,16 @@
         <div class="card-body p-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div>
                 <span class="badge bg-warning text-dark fw-bold mb-2">
-                    <i class="fa-solid fa-door-open me-1"></i> قسم مستقل — دورة طلبات الافتتاح وتقييم الجاهزية (6 مراحل)
+                    <i class="fa-solid fa-graduation-cap me-1"></i> دليل استحداث برنامج أكاديمي (نسخة مايو 2023م) — 8 معايير موزونة (100%)
                 </span>
-                <h3 class="fw-bold mb-1">بوابة افتتاح البرامج والأقسام والكليات والترخيص الوزاري</h3>
+                <h3 class="fw-bold mb-1">بوابة استحداث البرامج الأكاديمية والترخيص الوزاري</h3>
                 <p class="mb-0 text-white-50 small">
-                    دورة متكاملة: التدرج الجامعي (الجودة ← العميد ← الرئيس) ← الفحص المبدئي والترخيص الأولي (الوزارة) ← استكمال التجهيزات ← تقييم مجلس الاعتماد ← المجلس الأعلى والترخيص النهائي والطاقة الاستيعابية.
+                    دورة متكاملة لاستحداث برامج (البكالوريوس / دبلوم 3 سنوات / دبلوم سنتين) بـ 8 معايير موزونة، عتبة توصية ≥ 80%، ضابط الفيتو الحرج لأعضاء هيئة التدريس، وحساب الطاقة الاستيعابية والترخيص الوزاري.
                 </p>
             </div>
             {% if can_create %}
             <button type="button" class="btn btn-warning text-dark fw-bold px-4 shadow-sm" data-bs-toggle="modal" data-bs-target="#newOpeningModal">
-                <i class="fa-solid fa-plus-circle me-1"></i> تقديم طلب افتتاح جديد
+                <i class="fa-solid fa-plus-circle me-1"></i> تقديم طلب استحداث برنامج جديد
             </button>
             {% endif %}
         </div>
@@ -174,7 +174,7 @@
             <form method="post" action="{% url 'institutions:opening_create' %}" enctype="multipart/form-data">
                 {% csrf_token %}
                 <div class="modal-header bg-success text-white">
-                    <h5 class="modal-title fw-bold"><i class="fa-solid fa-file-circle-plus me-2"></i> تقديم طلب افتتاح كيان أكاديمي جديد</h5>
+                    <h5 class="modal-title fw-bold"><i class="fa-solid fa-file-circle-plus me-2"></i> تقديم طلب استحداث برنامج أكاديمي جديد (دليل 2023م)</h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body text-start small">
@@ -191,21 +191,18 @@
                         </div>
                         {% endif %}
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">نوع الكيان المطلوب افتتاحه <span class="text-danger">*</span></label>
-                            <select name="entity_type" id="openingEntityType" class="form-select form-select-sm" onchange="toggleTargetCollege()" required>
+                            <label class="form-label fw-bold">درجة البرنامج المطلوب استحداثه <span class="text-danger">*</span></label>
+                            <select name="entity_type" id="openingEntityType" class="form-select form-select-sm" required>
                                 {% for code, label in allowed_entity_types %}
                                 <option value="{{ code }}">{{ label }}</option>
                                 {% endfor %}
                             </select>
-                            {% if not can_open_new_college %}
-                            <small class="text-muted">صلاحيتك تشمل افتتاح الأقسام والبرامج التابعة لكليتك فقط.</small>
-                            {% endif %}
                         </div>
                         <div class="col-md-6" id="targetCollegeDiv">
-                            <label class="form-label fw-bold">الكلية الحاضنة <span class="text-danger">*</span></label>
-                            <select name="target_college_id" id="targetCollegeSelect" class="form-select form-select-sm">
+                            <label class="form-label fw-bold">الكلية الحاضنة للبرنامج <span class="text-danger">*</span></label>
+                            <select name="target_college_id" id="targetCollegeSelect" class="form-select form-select-sm" required>
                                 {% if user_colleges|length != 1 %}
-                                <option value="">-- اختر الكلية الحاضنة (إلزامي للأقسام والبرامج) --</option>
+                                <option value="">-- اختر الكلية الحاضنة (إلزامي) --</option>
                                 {% endif %}
                                 {% for col in user_colleges %}
                                 <option value="{{ col.pk }}" {% if user_colleges|length == 1 %}selected{% endif %}>
@@ -215,47 +212,42 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">اسم الكلية / القسم / البرنامج المقترح <span class="text-danger">*</span></label>
-                            <input type="text" name="proposed_name" class="form-control form-control-sm" placeholder="مثال: بكالوريوس الذكاء الاصطناعي / كلية الصيدلة" required>
+                            <label class="form-label fw-bold">اسم البرنامج الأكاديمي المستحدث <span class="text-danger">*</span></label>
+                            <input type="text" name="proposed_name" class="form-control form-control-sm" placeholder="مثال: بكالوريوس الأمن السيبراني / بكالوريوس الطب والجراحة" required>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label fw-bold">الرمز المقترح</label>
-                            <input type="text" name="proposed_code" class="form-control form-control-sm font-monospace" placeholder="AI-2026">
+                            <label class="form-label fw-bold">رمز البرنامج المقترح</label>
+                            <input type="text" name="proposed_code" class="form-control form-control-sm font-monospace" placeholder="CS-2026">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-bold">المجال التخصصي</label>
-                            <input type="text" name="specialization_field" class="form-control form-control-sm" placeholder="طبي / هندسي / حاسوب">
+                            <input type="text" name="specialization_field" class="form-control form-control-sm" placeholder="طبي / هندسي / إداري">
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label fw-bold">الدرجة العلمية (للبرامج)</label>
-                            <select name="degree_level" class="form-select form-select-sm">
-                                <option value="">—</option>
-                                {% for code, label in degree_levels %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-success">مسار التخصص والمرافق (لتفعيل معايير المعيار 6 وضوابط السعة والكادر) <span class="text-danger">*</span></label>
+                            <select name="program_facility_track" id="programFacilityTrack" class="form-select form-select-sm" onchange="syncDefaultCapacity()" required>
+                                {% for code, label in facility_track_choices %}
+                                <option value="{{ code }}">{{ label }}</option>
+                                {% endfor %}
                             </select>
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label fw-bold">الطاقة الاستيعابية المقترحة (مقاعد)</label>
-                            <input type="number" name="proposed_capacity" value="60" min="5" class="form-control form-control-sm">
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold">الطاقة الاستيعابية المقترحة</label>
+                            <input type="number" name="proposed_capacity" id="proposedCapacityInput" value="40" min="10" class="form-control form-control-sm">
+                            <small class="text-muted">الابتدائية: 40 علمي / 60 إنساني</small>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <label class="form-label fw-bold">العام الجامعي المستهدف</label>
                             <input type="text" name="academic_year" value="2026/2027" class="form-control form-control-sm">
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold">نطاق الاعتماد المطلوب (قانون 13/2005)</label>
-                            <select name="accreditation_scope" id="accreditationScopeSelect" class="form-select form-select-sm">
-                                {% for code, label in accreditation_scopes %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold text-success">القطاع الأكاديمي التخصصي (لتوليد مؤشرات الجاهزية التخصصية)</label>
-                            <select name="academic_sector" class="form-select form-select-sm">
-                                {% for code, label in sector_choices %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div class="col-md-12" id="foundingProgramsDiv" style="display:none;">
-                            <label class="form-label fw-bold text-primary">الأقسام / البرامج التأسيسية المقترحة مع الكلية الجديدة (برنامجين أو قسمين على الأقل وفق المعيار COL-4)</label>
-                            <textarea name="founding_programs_summary" rows="2" class="form-control form-control-sm" placeholder="مثال: 1- بكالوريوس الصيدلة السريرية، 2- بكالوريوس العلوم الصيدلانية..."></textarea>
+                        <div class="col-md-12">
+                            <div class="form-check form-switch bg-light border rounded p-2 px-5">
+                                <input class="form-check-input" type="checkbox" name="has_labs" value="1" id="programHasLabs" checked>
+                                <input type="hidden" name="has_labs_sentinel" value="1">
+                                <label class="form-check-label fw-bold" for="programHasLabs">
+                                    يتطلب البرنامج مختبرات / معامل / مراسم (المعيار الفرعي 6-3 — 25 درجة؛ عند إلغاء التحديد تُوزَّع الـ 25 درجة تلقائياً على بقية مؤشرات المعيار 6)
+                                </label>
+                            </div>
                         </div>
                     </div>
 
@@ -334,21 +326,20 @@
     </div>
 </div>
 <script>
-function toggleTargetCollege() {
-    const et = document.getElementById('openingEntityType');
-    const div = document.getElementById('targetCollegeDiv');
-    const colSel = document.getElementById('targetCollegeSelect');
-    const fpDiv = document.getElementById('foundingProgramsDiv');
-    const scopeSel = document.getElementById('accreditationScopeSelect');
-    const isCollege = et && et.value === 'COLLEGE';
-    if (div) div.style.display = isCollege ? 'none' : 'block';
-    if (colSel) colSel.required = !isCollege;
-    if (fpDiv) fpDiv.style.display = isCollege ? 'block' : 'none';
-    if (et && scopeSel) {
-        scopeSel.value = isCollege ? 'GENERAL_AND_SPECIAL' : 'SPECIAL_ACCREDITATION';
+function syncDefaultCapacity() {
+    const track = document.getElementById('programFacilityTrack');
+    const cap = document.getElementById('proposedCapacityInput');
+    const labs = document.getElementById('programHasLabs');
+    if (!track || !cap) return;
+    if (track.value === 'HUMANITIES_ADMIN') {
+        if (!cap.value || cap.value === '40') cap.value = '60';
+        if (labs) labs.checked = false;
+    } else {
+        if (!cap.value || cap.value === '60') cap.value = '40';
+        if (labs) labs.checked = true;
     }
 }
-document.addEventListener('DOMContentLoaded', toggleTargetCollege);
+document.addEventListener('DOMContentLoaded', syncDefaultCapacity);
 </script>
 {% endif %}
 {% endblock %}

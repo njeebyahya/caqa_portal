@@ -78,9 +78,8 @@ def secgen_hub_dashboard(request):
     from apps.surveillance.models import ImprovementSurveillanceCycle
     from apps.standards.models import StandardVersion
 
-    sec1_opening_for_secgen = OpeningRequest.objects.filter(
-        stage=OpeningRequest.Stage.STAGE_5_SECGEN_REVIEW
-    ).select_related('institution', 'target_college').order_by('-updated_at')
+    # دور الأمين العام في دورة الافتتاح إشرافي وأرشيفي فقط (نفس دورة الاعتماد المحدّثة — الرفع مباشر من مدير الاعتماد لرئيس المجلس)
+    sec1_opening_for_secgen = OpeningRequest.objects.none()
 
     sec1_cycles_for_secgen = ImprovementSurveillanceCycle.objects.filter(
         current_stage__in=[
@@ -127,37 +126,114 @@ def secgen_hub_dashboard(request):
     sec2_policies = CouncilPolicy.objects.order_by('-updated_at')[:30]
     sec2_nominations = BoardNomination.objects.order_by('-updated_at')[:30]
 
-    # 3. القسم الثالث: لوحة الرقابة التنفيذية الشاملة (قراءة فقط لمؤشرات الأداء عبر جميع الإدارات)
-    hub_qs = SecretariatHubState.objects.all()
+    # 3. القسم الثالث: لوحة الرقابة التنفيذية الشاملة (قراءة ومتابعة حية للمراحل الست المحدّثة + الدورات الأخرى)
+    from .models import (
+        AccreditationAgreement,
+        TechnicalSupportEngagement,
+        ExternalPanelProposal,
+        TechnicalReportReviewCommittee,
+    )
+    from apps.site_visits.models import SiteVisitSchedule, AccreditationVisitRecord
+    from apps.grievances.models import InstitutionComplaint
+
+    sg_agreements = list(
+        AccreditationAgreement.objects.select_related('application__institution').order_by('-updated_at')[:15]
+    )
+    sg_tech_supports = list(
+        TechnicalSupportEngagement.objects.select_related('application__institution', 'team_chair').order_by('-requested_at')[:15]
+    )
+    sg_panel_proposals = list(
+        ExternalPanelProposal.objects.select_related('application__institution', 'council_meeting').order_by('-proposed_at')[:15]
+    )
+    sg_site_visits = list(
+        SiteVisitSchedule.objects.select_related('application__institution').order_by('-start_date')[:15]
+    )
+    sg_official_visits = list(
+        AccreditationVisitRecord.objects.select_related('institution', 'application').order_by('-start_date', '-created_at')[:20]
+    )
+    sg_tech_review_committees = list(
+        TechnicalReportReviewCommittee.objects.select_related('application__institution', 'chair_member').order_by('-formed_at')[:15]
+    )
+    sg_complaints = list(
+        InstitutionComplaint.objects.select_related('institution', 'program', 'investigation_chair').order_by('-submitted_at')[:20]
+    )
+    sg_open_complaints_count = InstitutionComplaint.objects.filter(
+        status__in=[
+            InstitutionComplaint.ComplaintStatus.SUBMITTED,
+            InstitutionComplaint.ComplaintStatus.SENT_TO_INSTITUTION,
+            InstitutionComplaint.ComplaintStatus.INSTITUTION_REPLIED,
+            InstitutionComplaint.ComplaintStatus.UNDER_INVESTIGATION,
+            InstitutionComplaint.ComplaintStatus.COMMITTEE_REPORT_SUBMITTED,
+        ]
+    ).count()
+
     oversight_kpis = [
         {
-            'label': 'السكرتارية — القسم 1 (طلبات جامعات بانتظار الإجراء)',
-            'count': hub_qs.filter(app_intake_status=SecretariatHubState.AppIntakeStatus.RECEIVED_FROM_UNI).count(),
+            'label': 'المرحلة 1: طلبات قيد الدفعة الأولى (30%) والاتفاقية',
+            'count': AccreditationApplication.objects.filter(
+                status__in=[
+                    ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+                    ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
+                    ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+                    ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
+                    ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN,
+                    ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,
+                ]
+            ).count(),
             'color': 'primary',
         },
         {
-            'label': 'مدير عام الاعتماد — بانتظار التوقيع (طلبات + فحص مكتبي)',
-            'count': (
-                hub_qs.filter(app_intake_status=SecretariatHubState.AppIntakeStatus.SENT_TO_DG_ACC).count()
-                + hub_qs.filter(desk_status=SecretariatHubState.DeskReviewFlowStatus.SENT_TO_DG_ACC_FOR_SIGN).count()
-            ),
+            'label': 'المرحلة 2: تقييم ذاتي مدمج وشواهد ودعم فني اختياري',
+            'count': AccreditationApplication.objects.filter(
+                status__in=[
+                    ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION,
+                    ApplicationStatus.SELF_EVALUATION_IN_PROGRESS,
+                    ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN,
+                ]
+            ).count(),
             'color': 'success',
         },
         {
-            'label': 'مدير عام الشؤون المالية — بانتظار التكلفة أو الإخلاء',
-            'count': hub_qs.filter(finance_status__in=[
-                SecretariatHubState.FinanceStatus.SENT_TO_DG_FINANCE,
-                SecretariatHubState.FinanceStatus.PAID_PENDING_CLEARANCE,
-            ]).count(),
+            'label': 'المرحلة 3: فحص الجاهزية واعتماد فرق التقييم (COI)',
+            'count': AccreditationApplication.objects.filter(
+                status__in=[
+                    ApplicationStatus.INITIAL_READINESS_CHECK,
+                    ApplicationStatus.READINESS_DEFICIENCY_RETURNED,
+                    ApplicationStatus.PANEL_PROPOSED_TO_CHAIRMAN,
+                    ApplicationStatus.PANEL_PENDING_BOARD_APPROVAL,
+                    ApplicationStatus.PANEL_REPLACEMENT_REQUIRED,
+                    ApplicationStatus.PANEL_PENDING_COI,
+                ]
+            ).count(),
+            'color': 'info',
+        },
+        {
+            'label': 'المرحلتان 4 و5: مراجعة مكتبية ودفعة 2 (40%) وزيارات ميدانية',
+            'count': AccreditationApplication.objects.filter(
+                status__in=[
+                    ApplicationStatus.TECHNICAL_DESK_REVIEW,
+                    ApplicationStatus.PRELIMINARY_REPORT_ISSUED,
+                    ApplicationStatus.PENDING_INSTALLMENT_2_PAYMENT,
+                    ApplicationStatus.PENDING_VISIT_PLAN,
+                    ApplicationStatus.SITE_VISIT_SCHEDULED,
+                    ApplicationStatus.SITE_VISIT_COMPLETED,
+                    ApplicationStatus.WAITING_INSTITUTION_RESPONSE,
+                    ApplicationStatus.RESPONSE_SUBMITTED,
+                    ApplicationStatus.FINAL_REPORT_READY,
+                ]
+            ).count(),
             'color': 'warning',
         },
         {
-            'label': 'مدير عام التقييم والمراجعة — تشكيل فرق وخطط وتقارير',
-            'count': hub_qs.filter(
-                Q(desk_status=SecretariatHubState.DeskReviewFlowStatus.SENT_TO_DG_EVAL) |
-                Q(final_report_status=SecretariatHubState.ExternalReportBrokerStatus.SENT_TO_DG_EVAL, sent_to_secgen=False)
+            'label': 'المرحلة 6: ملفات جامعة وقرارات نهائية ودفعة 3 (30%) وبراءة ذمة',
+            'count': AccreditationApplication.objects.filter(
+                status__in=[
+                    ApplicationStatus.COMPREHENSIVE_DOSSIER_READY,
+                    ApplicationStatus.IN_COUNCIL_REVIEW,
+                    ApplicationStatus.PENDING_INSTALLMENT_3_PAYMENT,
+                ]
             ).count(),
-            'color': 'info',
+            'color': 'danger',
         },
         {
             'label': 'الشؤون القانونية — تظلمات قيد الفحص الشكلي',
@@ -206,6 +282,16 @@ def secgen_hub_dashboard(request):
             ).count(),
             'color': 'warning',
         },
+        {
+            'label': 'الشكاوى الرسمية المفتوحة ضد مؤسسات معتمدة (ص64–65)',
+            'count': sg_open_complaints_count,
+            'color': 'danger',
+        },
+        {
+            'label': 'سجل الزيارات الـ 7 الرسمية والمفاجئة (ص66–68)',
+            'count': len(sg_official_visits),
+            'color': 'primary',
+        },
     ]
     sec3_recent_licenses = HigherEducationLicense.objects.select_related('institution', 'college').order_by('-created_at')[:12]
     sec3_pending_standards = StandardVersion.objects.filter(
@@ -219,6 +305,39 @@ def secgen_hub_dashboard(request):
 
     # 4. القسم الرابع: سجل قرارات المجلس الصادرة ومتابعة تنفيذها (النشر بالسجل + مذكرات الإخطار الخارجية)
     from apps.decisions.models import AccreditationCertificate, AccreditationExternalNotice
+    from .models import PreliminaryDeskReviewTeam, ReviewerClarificationRequest
+
+    # مهام الأمين العام كـ«منسّق المجلس مع المؤسسة» في المرحلة (ت — دليل 2022م ص58)
+    sg_coordinator_teams_raw = list(
+        PreliminaryDeskReviewTeam.objects.filter(
+            Q(council_coordinator=request.user) | Q(application__council_coordinator=request.user)
+        ).select_related(
+            'application__institution', 'application__program', 'chair_user'
+        ).distinct().order_by('-formed_at')[:20]
+    )
+    sg_coordinator_teams = []
+    sg_pending_coord_actions = 0
+    for pt in sg_coordinator_teams_raw:
+        to_forward = ReviewerClarificationRequest.objects.filter(
+            application=pt.application,
+            status=ReviewerClarificationRequest.RequestStatus.SUBMITTED_TO_COUNCIL,
+        ).count()
+        uni_replied = ReviewerClarificationRequest.objects.filter(
+            application=pt.application,
+            status=ReviewerClarificationRequest.RequestStatus.REPLIED,
+        ).count()
+        awaiting_uni = ReviewerClarificationRequest.objects.filter(
+            application=pt.application,
+            status=ReviewerClarificationRequest.RequestStatus.FORWARDED_TO_INSTITUTION,
+        ).count()
+        if pt.application.status == ApplicationStatus.TECHNICAL_DESK_REVIEW:
+            sg_pending_coord_actions += max(1 if (to_forward or uni_replied) else 0, to_forward + uni_replied)
+        sg_coordinator_teams.append({
+            'team': pt,
+            'to_forward': to_forward,
+            'uni_replied': uni_replied,
+            'awaiting_uni': awaiting_uni,
+        })
     recent_decisions = AccreditationDecision.objects.select_related(
         'application__institution', 'application__program', 'meeting', 'certificate'
     ).order_by('-decision_date', '-created_at')[:30]
@@ -242,6 +361,7 @@ def secgen_hub_dashboard(request):
         ).count()
         + sec1_opening_for_secgen.count()
         + sec1_cycles_for_secgen.count()
+        + sg_pending_coord_actions
     )
     sec2_badge = sec2_grievances.count()
     sec4_badge = pending_registry_certs.count() + draft_notices_count
@@ -277,9 +397,23 @@ def secgen_hub_dashboard(request):
         },
     ]
 
+    from .hub_queues import get_caqa_6phase_queues_for_user
+    caqa_6phase = get_caqa_6phase_queues_for_user(request.user)
+
     context = {
         'active_section': active_section,
         'sections_meta': sections_meta,
+        'caqa_6phase': caqa_6phase,
+        'sg_agreements': sg_agreements,
+        'sg_tech_supports': sg_tech_supports,
+        'sg_panel_proposals': sg_panel_proposals,
+        'sg_site_visits': sg_site_visits,
+        'sg_official_visits': sg_official_visits,
+        'sg_tech_review_committees': sg_tech_review_committees,
+        'sg_complaints': sg_complaints,
+        'sg_open_complaints_count': sg_open_complaints_count,
+        'sg_coordinator_teams': sg_coordinator_teams,
+        'sg_pending_coord_actions': sg_pending_coord_actions,
         'total_pending_all': sec1_badge + sec2_badge + sec4_badge,
         'sec1_ready_dossiers': sec1_ready_dossiers,
         'sec1_sent_dossiers': sec1_sent_dossiers,

@@ -1,0 +1,1230 @@
+{% extends 'base.html' %}
+{% load static l10n %}
+
+{% block title %}المرحلتان 4 و5: المراجعة المكتبية والدفعة الثانية والزيارة الميدانية — {{ app.application_number }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-primary">
+                <i class="fa-solid fa-magnifying-glass-chart me-2"></i>
+                المرحلة الرابعة (المراجعة المكتبية الفنية) والخامسة (الدفعة 2 — 40%، الزيارة الميدانية، حق الرد والتقرير النهائي)
+            </h4>
+            <div class="text-muted small">
+                رقم الطلب: <span class="badge bg-dark font-monospace">{{ app.application_number }}</span>
+                &nbsp;|&nbsp; الجامعة: <strong>{{ app.institution.name }}</strong>
+                &nbsp;|&nbsp; الحالة: <span class="badge bg-primary">{{ app.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'site_visits:official_visits_registry' %}" class="btn btn-outline-primary btn-sm">سجل الزيارات الـ 7 الرسمية</a>
+            <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-outline-info text-dark btn-sm">المرحلة 3</a>
+            <a href="{% url 'accreditation:application_detail' app.pk %}" class="btn btn-outline-secondary btn-sm">ملف الطلب</a>
+        </div>
+    </div>
+
+    <!-- Official 7-Letter Stepper (أ - خ) -->
+    {% include 'accreditation/includes/seven_letter_stepper.html' %}
+
+    <!-- Live Next-Step Guidance & Direct Action Banner (Stages ت -> ج -> ح) -->
+    <div class="card border-2 {% if app.status == 'PRELIMINARY_REPORT_ISSUED' or app.status == 'PENDING_INSTALLMENT_2_PAYMENT' or app.status == 'PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN' or app.status == 'TECH_REVIEW_AND_UNI_REPLY_PENDING' %}border-warning bg-warning-subtle{% elif app.status == 'FINAL_REPORT_READY' %}border-success bg-success-subtle{% else %}border-primary bg-primary-subtle{% endif %} shadow-sm mb-3">
+        <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+            <div>
+                <div class="fw-bold text-dark fs-6 mb-1">
+                    <i class="fa-solid fa-route me-1 text-primary"></i>
+                    {% if app.status == 'TECHNICAL_DESK_REVIEW' %}
+                        الخطوة الحالية (المرحلة ت): المراجعة المكتبية الأولية (فريق رئيس المجلس ≤ 30 يوماً) وإصدار التقرير الأولي
+                    {% elif app.status == 'PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN' %}
+                        الخطوة الحالية (المرحلة ت ← ث): التقرير الأولي لدى رئيس المجلس للاستلام وفتح المرحلة (ث) لتشكيل الفريق الخارجي
+                    {% elif app.status == 'PRELIMINARY_REPORT_ISSUED' %}
+                        الخطوة الحالية (بوابة المرحلة ج): إغلاق مهلة الاستكمال وتثبيت النسخة وإصدار الدفعة الثانية (40%) آلياً
+                    {% elif app.status == 'PENDING_INSTALLMENT_2_PAYMENT' %}
+                        الخطوة الحالية (المرحلة ج — 1): سداد الدفعة الثانية (40%) من الجامعة ومطابقتها مالياً لفك القفل عن الزيارة الميدانية
+                    {% elif app.status == 'PENDING_VISIT_PLAN' %}
+                        الخطوة الحالية (المرحلة ج — 2): إعداد وإرسال خطة الزيارة الميدانية (3–6 أيام وخلال ≤ 3 أشهر) للفريق والجامعة
+                    {% elif app.status == 'SITE_VISIT_SCHEDULED' %}
+                        الخطوة الحالية (المرحلة ج — 3): تنفيذ وتوثيق أعمال الزيارة الميدانية (المرافق والمصادر التعليمية + المقابلات + اللقاء الختامي)
+                    {% elif app.status == 'SITE_VISIT_COMPLETED' %}
+                        الخطوة الحالية (المرحلة ح — 1): إصدار مسودة تقرير الزيارة الميدانية وفتح مهلة حق الرد للجامعة
+                    {% elif app.status == 'WAITING_INSTITUTION_RESPONSE' %}
+                        الخطوة الحالية (المرحلة ح — 2): انتظار رد الجامعة (حق الرد الميداني) قبل إصدار التقرير النهائي ذي الفصول الأربعة
+                    {% elif app.status == 'RESPONSE_SUBMITTED' %}
+                        الخطوة الحالية (المرحلة ح — 3): إصدار التقرير النهائي ذي الفصول الأربعة وتقديمه لرئيس المجلس خلال ≤ 14 يوماً (ص61)
+                    {% elif app.status == 'TECH_REVIEW_AND_UNI_REPLY_PENDING' %}
+                        الخطوة الحالية (المرحلة ح — 4): إرسال توصيات المجلس للجامعة وردها الرسمي + لجنة المراجعة الفنية الإلزامية والمحضر المشترك (ص61–62)
+                    {% elif app.status == 'FINAL_REPORT_READY' %}
+                        الخطوة التالية (المرحلة خ): اكتملت المرحلة (ح) والمحضر المشترك — جاهز لتجميع الملف الجامع (7 مكونات) للعرض على المجلس
+                    {% else %}
+                        تم استكمال المراحل (ت – ح) — الحالة الحالية للطلب: {{ app.get_status_display }}
+                    {% endif %}
+                </div>
+                <div class="text-dark">
+                    <strong>المسؤول عن التنفيذ الآن:</strong>
+                    {% if app.status == 'TECHNICAL_DESK_REVIEW' %}
+                        {% if preliminary_team %}
+                        <strong>فريق المراجعة المكتبية الأولية المشكّل من رئيس المجلس</strong> (دراسة التقييم الذاتي والشواهد وطلب الأدلة الإضافية عبر منسّق المجلس، ثم تسليم التقرير الأولي لرئيس المجلس خلال ≤ 30 يوماً — دون تدخل مدير عام الاعتماد).
+                        {% else %}
+                        فريق التقييم الخارجي (تعبئة الدرجات + الحفظ الجامع ثم إصدار التقرير الأولي).
+                        {% endif %}
+                    {% elif app.status == 'PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN' %}
+                        {% if desk_report and desk_report.chairman_reviewed_at %}
+                        <strong>مدير عام الاعتماد والترخيص</strong> (رفع مقترح فريق المراجعين الخارجيين المعتمدين في المرحلة ث).
+                        {% else %}
+                        <strong>رئيس المجلس حصراً</strong> (استلام واعتماد التقرير الأولي في لوحة المرحلة 3 للضم في الملف الجامع وفتح المرحلة ث).
+                        {% endif %}
+                    {% elif app.status == 'PRELIMINARY_REPORT_ISSUED' %}
+                        مدير عام الاعتماد والترخيص <strong>أو</strong> رئيس فريق التقييم الخارجي (المهلة الاختيارية للجامعة مفتوحة حتى {{ app.desk_revision_deadline|date:"Y-m-d"|default:"—" }}، ويمكن إغلاقها الآن لبدء المرحلة ج).
+                    {% elif app.status == 'PENDING_INSTALLMENT_2_PAYMENT' %}
+                        {% if inst2_invoice and inst2_invoice.payment_reference %}
+                            مدير عام الشؤون المالية والإدارية (مطابقة سند السداد المرفوع وإصدار السند المالي).
+                        {% else %}
+                            رئيس الجامعة أو مسؤول الجودة بالجامعة (سداد الدفعة الثانية 40% ورفع رقم الإشعار البنكي).
+                        {% endif %}
+                    {% elif app.status == 'PENDING_VISIT_PLAN' %}
+                        مدير عام الاعتماد والترخيص (إعداد وإرسال خطة الزيارة الميدانية).
+                    {% elif app.status == 'SITE_VISIT_SCHEDULED' %}
+                        أعضاء فريق التقييم لتوثيق المرافق والمصادر التعليمية والمقابلات، و<strong>رئيس الفريق حصراً</strong> لإعلان اكتمال الزيارة.
+                    {% elif app.status == 'SITE_VISIT_COMPLETED' %}
+                        رئيس فريق التقييم الخارجي حصراً (إصدار مسودة تقرير الزيارة الميدانية).
+                    {% elif app.status == 'WAITING_INSTITUTION_RESPONSE' %}
+                        رئيس الجامعة أو مسؤول الجودة (تقديم حق الرد الميداني) ثم رئيس الفريق لإصدار التقرير النهائي ذي الفصول الأربعة.
+                    {% elif app.status == 'RESPONSE_SUBMITTED' %}
+                        <strong>رئيس فريق التقييم الخارجي حصراً</strong> (اعتماد وإرسال التقرير النهائي ذي الفصول الأربعة مباشرةً إلى <strong>رئيس المجلس</strong> خلال ≤ 14 يوماً).
+                    {% elif app.status == 'TECH_REVIEW_AND_UNI_REPLY_PENDING' %}
+                        <strong>رئيس المجلس</strong> (إرسال التوصيات للجامعة + تشكيل لجنة المراجعة الفنية الإلزامية)، <strong>الجامعة</strong> (الرد على التوصيات)، و<strong>لجنة المراجعة الفنية</strong> (اعتماد المحضر المشترك).
+                    {% elif app.status == 'FINAL_REPORT_READY' %}
+                        <strong>مدير عام الاعتماد والترخيص</strong> (تجميع الملف الجامع ذي المكونات الـ 7 وإرساله لرئيس المجلس في المرحلة خ).
+                    {% else %}
+                        متابعة الإجراءات في المرحلة (خ).
+                    {% endif %}
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                {% if app.status == 'PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN' %}
+                <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-warning btn-sm fw-bold px-3 shadow-sm">
+                    <i class="fa-solid fa-arrow-left me-1"></i> الانتقال للمرحلة (ت ← ث)
+                </a>
+                {% elif can_lock_revision_and_bill_inst2 %}
+                <form method="post" action="{% url 'accreditation:phase4_lock_and_issue_inst2' app.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-warning btn-sm fw-bold px-3 shadow-sm">
+                        <i class="fa-solid fa-lock me-1"></i> إغلاق المهلة وبدء المرحلة (ج) (إصدار الدفعة 2 — 40% آلياً)
+                    </button>
+                </form>
+                {% elif can_issue_preliminary %}
+                <a href="#preliminaryReportBox" class="btn btn-primary btn-sm fw-bold px-3">
+                    <i class="fa-solid fa-arrow-down me-1"></i> الانتقال لإصدار التقرير الأولي (ت)
+                </a>
+                {% elif can_uni_upload_inst2 or can_finance_verify_inst2 %}
+                <a href="#inst2PaymentCard" class="btn btn-warning btn-sm fw-bold px-3">
+                    <i class="fa-solid fa-coins me-1"></i> الانتقال لإجراء الدفعة الثانية (40%)
+                </a>
+                {% elif can_dg_send_visit_plan or can_record_site_visit %}
+                <a href="#siteVisitCard" class="btn btn-primary btn-sm fw-bold px-3">
+                    <i class="fa-solid fa-calendar-check me-1"></i> الانتقال لخطة وتنفيذ الزيارة الميدانية (ج)
+                </a>
+                {% elif can_issue_draft_report or can_uni_right_of_reply or can_submit_final_report or app.status == 'TECH_REVIEW_AND_UNI_REPLY_PENDING' %}
+                <a href="#finalReportCard" class="btn btn-success btn-sm fw-bold px-3">
+                    <i class="fa-solid fa-file-signature me-1"></i> الانتقال للتقرير النهائي ولجنة المراجعة الفنية (ح)
+                </a>
+                {% elif app.status == 'FINAL_REPORT_READY' %}
+                <a href="{% url 'accreditation:caqa_phase6_console' app.pk %}" class="btn btn-success btn-sm fw-bold px-3 shadow-sm">
+                    <i class="fa-solid fa-layer-group me-1"></i> الانتقال للمرحلة (خ): الملف الجامع (7 مكونات)
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Auto-Pulled Internal QA Outputs Card (Reference for External Review Team) -->
+    {% include 'accreditation/_internal_qa_snapshot_card.html' %}
+
+    <!-- Stage (ت): Preliminary Desk Review Team & Council Coordinator Channel (Guide 2022 p.58) -->
+    {% if preliminary_team %}
+    <div id="coordinatorBox" class="card border-info shadow-sm mb-3">
+        <div class="card-header bg-info text-dark fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span>
+                <i class="fa-solid fa-user-check me-1"></i>
+                المرحلة (ت): فريق المراجعة المكتبية الأولية وقناة منسّق المجلس مع المؤسسة
+            </span>
+            <div class="d-flex gap-2 align-items-center small flex-wrap">
+                {% if preliminary_team.council_coordinator %}
+                <span class="badge bg-dark">
+                    <i class="fa-solid fa-handshake me-1"></i>
+                    منسّق المجلس: {{ preliminary_team.council_coordinator.get_full_name|default:preliminary_team.council_coordinator.username }}
+                </span>
+                {% endif %}
+                {% if preliminary_team.preliminary_due_date %}
+                <span class="badge {% if prelim_days_remaining < 0 %}bg-danger{% elif prelim_days_remaining <= 5 %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                    مهلة التقرير الأولي (≤ 30ي): {{ preliminary_team.preliminary_due_date|date:"Y-m-d" }}
+                    {% if prelim_days_remaining is not None %}({{ prelim_days_remaining }} يوم){% endif %}
+                </span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="card-body small">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <div>
+                    <strong>رئيس الفريق:</strong> {{ preliminary_team.chair_user.get_full_name|default:preliminary_team.chair_user.username }}
+                    {% if preliminary_team.members.all %}
+                    &nbsp;|&nbsp; <strong>الأعضاء:</strong> {% for m in preliminary_team.members.all %}{{ m.get_full_name|default:m.username }}{% if not forloop.last %}، {% endif %}{% endfor %}
+                    {% endif %}
+                    &nbsp;|&nbsp; <span class="text-muted">يُسلّم التقرير الأولي مباشرةً إلى رئيس المجلس ليُدرج لاحقاً في الملف الجامع (خ).</span>
+                </div>
+                <div class="d-flex gap-1 flex-wrap">
+                    <a href="{% url 'accreditation:self_study_report_view' app.pk %}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold">
+                        <i class="fa-solid fa-file-lines me-1"></i> تقرير التقييم الذاتي (SSR)
+                    </a>
+                    <a href="{% url 'accreditation:evidence_manage' app.pk %}" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold">
+                        <i class="fa-solid fa-folder-open me-1"></i> الشواهد والأدلة
+                    </a>
+                    <a href="{% url 'accreditation:caqa_phase2_workspace' app.pk %}" class="btn btn-outline-success btn-sm py-0 px-2 fw-bold">
+                        <i class="fa-solid fa-folder-tree me-1"></i> مساحة التقييم الذاتي (ب)
+                    </a>
+                </div>
+            </div>
+
+            {% if is_council_coord %}
+            <div class="alert alert-primary py-2 mb-2">
+                <i class="fa-solid fa-user-tie me-1"></i>
+                <strong>أنت منسّق المجلس المعيّن لهذا الطلب (دليل 2022م ص58):</strong>
+                تتولى استلام طلبات الشواهد والأدلة الإضافية من فريق المراجعة الأولية، مراجعتها وإحالتها رسمياً للجامعة مع تحديد المهلة وفك قفل الرفع، متابعة الرد وإرسال التذكيرات، ثم توثيق استلام رد الجامعة وتسليمه لفريق المراجعة.
+            </div>
+            {% endif %}
+
+            {% if can_request_additional_evidences %}
+            <form method="post" action="{% url 'accreditation:phase4_request_additional_evidences' app.pk %}" class="border rounded p-2 bg-light mt-2">
+                {% csrf_token %}
+                <div class="fw-bold text-primary mb-2">
+                    <i class="fa-solid fa-paper-plane me-1"></i>
+                    رفع طلب شواهد أو أدلة إضافية إلى منسّق المجلس لمخاطبة المؤسسة (دليل 2022م ص58)
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <input type="text" name="request_subject" class="form-control form-control-sm" placeholder="موضوع الشواهد المطلوبة (مثال: محاضر مجلس القسم)...">
+                    </div>
+                    <div class="col-md-6">
+                        <input type="text" name="request_body" class="form-control form-control-sm" required placeholder="تفاصيل الشواهد أو الأدلة الإضافية المطلوبة من المؤسسة...">
+                    </div>
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">رفع للمنسّق</button>
+                    </div>
+                </div>
+            </form>
+            {% endif %}
+
+            {% if clarification_requests %}
+            <div class="mt-3 pt-2 border-top">
+                <div class="fw-bold mb-2">
+                    <i class="fa-solid fa-comments me-1 text-info"></i>
+                    سجل قناة التواصل عبر منسّق المجلس — طلبات الشواهد والأدلة الإضافية ({{ clarification_requests|length }}):
+                </div>
+                {% for cr in clarification_requests|slice:":10" %}
+                <div class="bg-white border rounded p-2 mb-2 shadow-xs">
+                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                        <div>
+                            <strong>{{ cr.document_name }}</strong>
+                            <span class="text-muted">({{ cr.created_at|date:"Y-m-d" }}{% if cr.deadline %} — المهلة: {{ cr.deadline|date:"Y-m-d" }}{% endif %})</span>
+                            <div class="mt-1">{{ cr.inquiry_text }}</div>
+                            {% if cr.request_reason %}
+                            <div class="text-muted small mt-1"><i class="fa-solid fa-circle-info me-1"></i> {{ cr.request_reason }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="text-nowrap">
+                            {% if cr.status == 'SUBMITTED_TO_COUNCIL' %}
+                            <span class="badge bg-warning text-dark">بانتظار إحالة منسّق المجلس للجامعة</span>
+                            {% elif cr.status == 'FORWARDED_TO_INSTITUTION' %}
+                            <span class="badge bg-primary">مُحال للجامعة — بانتظار الرد</span>
+                            {% elif cr.status == 'REPLIED' %}
+                            <span class="badge bg-info text-dark">تم رد الجامعة — بانتظار توثيق التسليم للفريق</span>
+                            {% elif cr.status == 'SATISFIED' %}
+                            <span class="badge bg-success">مُستوفى ومُسلّم للفريق</span>
+                            {% else %}
+                            <span class="badge bg-secondary">{{ cr.get_status_display }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    {% if cr.institution_response_text %}
+                    <div class="border-top mt-2 pt-2 bg-light rounded p-2">
+                        <div class="fw-bold text-success small mb-1">
+                            <i class="fa-solid fa-reply me-1"></i> رد المؤسسة ({{ cr.replied_at|date:"Y-m-d H:i" }}):
+                        </div>
+                        <div>{{ cr.institution_response_text }}</div>
+                        {% if cr.response_attachment %}
+                        <a href="{{ cr.response_attachment.url }}" target="_blank" class="btn btn-outline-success btn-sm py-0 px-2 mt-1">
+                            <i class="fa-solid fa-paperclip me-1"></i> عرض المرفق الداعم
+                        </a>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <!-- إجراءات منسّق المجلس الفعلية -->
+                    {% if can_coordinator_manage_clarifications and cr.status == 'SUBMITTED_TO_COUNCIL' %}
+                    <form method="post" action="{% url 'accreditation:phase4_coordinator_clarification_action' app.pk cr.pk %}" class="border-top mt-2 pt-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="coord_action" value="FORWARD_TO_UNI">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-2">
+                                <input type="number" name="deadline_days" value="7" min="1" max="30" class="form-control form-control-sm" title="مهلة الرد بالأيام">
+                            </div>
+                            <div class="col-md-5">
+                                <input type="text" name="coordinator_note" class="form-control form-control-sm" placeholder="مذكرة/ملاحظة منسّق المجلس الموجهة للجامعة (اختياري)...">
+                            </div>
+                            <div class="col-md-2">
+                                <div class="form-check small">
+                                    <input class="form-check-input" type="checkbox" name="unlock_ssr" value="1" id="unlockSsr{{ cr.pk }}" checked>
+                                    <label class="form-check-label" for="unlockSsr{{ cr.pk }}">فك قفل الرفع</label>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold text-dark">
+                                    <i class="fa-solid fa-share me-1"></i> إحالة رسمية للجامعة
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                    {% elif can_coordinator_manage_clarifications and cr.status == 'FORWARDED_TO_INSTITUTION' %}
+                    <form method="post" action="{% url 'accreditation:phase4_coordinator_clarification_action' app.pk cr.pk %}" class="border-top mt-2 pt-2 d-flex gap-2 align-items-center flex-wrap">
+                        {% csrf_token %}
+                        <input type="hidden" name="coord_action" value="REMIND_UNI">
+                        <input type="text" name="coordinator_note" class="form-control form-control-sm flex-grow-1" placeholder="ملاحظة متابعة وتذكير للجامعة (اختياري)...">
+                        <button type="submit" class="btn btn-outline-warning btn-sm fw-bold text-dark">
+                            <i class="fa-solid fa-bell me-1"></i> إرسال تذكير متابعة للجامعة
+                        </button>
+                    </form>
+                    {% endif %}
+
+                    <!-- رد الجامعة المباشر داخل الشاشة -->
+                    {% if can_uni_reply_clarifications and cr.status == 'FORWARDED_TO_INSTITUTION' %}
+                    <form method="post" enctype="multipart/form-data" action="{% url 'accreditation:phase4_uni_reply_clarification' app.pk cr.pk %}" class="border-top mt-2 pt-2">
+                        {% csrf_token %}
+                        <div class="fw-bold text-success small mb-1"><i class="fa-solid fa-upload me-1"></i> إرسال رد المؤسسة وإرفاق الشاهد المطلوب عبر منسّق المجلس:</div>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <input type="text" name="institution_response_text" class="form-control form-control-sm" required placeholder="نص رد المؤسسة وتفاصيل الشواهد المستكملة...">
+                            </div>
+                            <div class="col-md-4">
+                                <input type="file" name="response_attachment" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-2">
+                                <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">إرسال الرد</button>
+                            </div>
+                        </div>
+                    </form>
+                    {% endif %}
+
+                    <!-- توثيق استلام الرد وتسليمه للفريق (منسّق المجلس أو رئيس الفريق) -->
+                    {% if can_close_clarifications and cr.status == 'REPLIED' %}
+                    <form method="post" action="{% url 'accreditation:phase4_coordinator_clarification_action' app.pk cr.pk %}" class="border-top mt-2 pt-2 d-flex gap-2 align-items-center flex-wrap">
+                        {% csrf_token %}
+                        <input type="hidden" name="coord_action" value="CLOSE_SATISFIED">
+                        <input type="text" name="coordinator_note" class="form-control form-control-sm flex-grow-1" placeholder="توثيق تسليم الرد والشواهد لفريق المراجعة الأولية (اختياري)...">
+                        <div class="form-check small">
+                            <input class="form-check-input" type="checkbox" name="relock_ssr" value="1" id="relockSsr{{ cr.pk }}">
+                            <label class="form-check-label" for="relockSsr{{ cr.pk }}">إعادة قفل التقييم الذاتي</label>
+                        </div>
+                        <button type="submit" class="btn btn-success btn-sm fw-bold">
+                            <i class="fa-solid fa-check-double me-1"></i> توثيق التسليم والاستيفاء
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Official Weighted Results Summary Table (CAQA 2021/2022 Guides + April 2022 Unified Tier Scale) -->
+    {% if weighted_results.categories %}
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-primary text-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span><i class="fa-solid fa-calculator me-2"></i> جدول النتائج الختامي الموزون للمعايير (حساب الدرجة الفعلية = الدرجة الإجمالية × الوزن النسبي)</span>
+            <span class="badge bg-warning text-dark fs-6">
+                المجموع الموزون: {{ weighted_results.grand_weighted_score|floatformat:2 }}%
+                — التقدير المقترح (دليل أبريل 2022):
+                {% if weighted_results.tier_code == 'DIAMOND' %}ماسي (7 سنوات)
+                {% elif weighted_results.tier_code == 'GOLD' %}ذهبي (7 سنوات)
+                {% elif weighted_results.tier_code == 'SILVER' %}فضي مشروط (4 سنوات)
+                {% elif weighted_results.tier_code == 'BRONZE' %}برونزي مشروط (سنتان)
+                {% else %}عدم استيفاء / رفض (&lt; 40%){% endif %}
+            </span>
+        </div>
+        <div class="card-body p-2">
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle small mb-0 text-center">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="text-start">المعيار الرئيسي</th>
+                            <th>المؤشرات المقيّمة</th>
+                            <th>الدرجة المحققة / العظمى</th>
+                            <th>النسبة (من 100)</th>
+                            <th>الوزن النسبي (%)</th>
+                            <th>الدرجة الفعلية الموزونة</th>
+                            <th>الحكم اللفظي</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for wc in weighted_results.categories %}
+                        <tr>
+                            <td class="text-start"><strong>{{ wc.code }}</strong> — {{ wc.title }}</td>
+                            <td>{{ wc.evaluated_count }} / {{ wc.applicable_count }}</td>
+                            <td class="font-monospace">{{ wc.raw_awarded|floatformat:2 }} / {{ wc.raw_max|floatformat:2 }}</td>
+                            <td class="font-monospace">{{ wc.category_score_100|floatformat:2 }}%</td>
+                            <td class="font-monospace">{{ wc.weight_percentage|floatformat:0 }}%</td>
+                            <td class="font-monospace fw-bold text-primary">{{ wc.weighted_score|floatformat:2 }}</td>
+                            <td>
+                                <span class="badge {% if wc.verbal_code == 'MET' %}bg-success{% elif wc.verbal_code == 'PARTIALLY_MET' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                                    {{ wc.verbal_label }}
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot class="table-secondary fw-bold">
+                        <tr>
+                            <td class="text-start">الإجمالي العام للمعايير</td>
+                            <td>{{ weighted_results.evaluated_indicators_count }} / {{ weighted_results.total_applicable_indicators }}</td>
+                            <td>—</td>
+                            <td>—</td>
+                            <td>100%</td>
+                            <td class="font-monospace text-primary fs-6">{{ weighted_results.grand_weighted_score|floatformat:2 }}%</td>
+                            <td>
+                                {% if weighted_results.tier_code %}<span class="badge bg-dark">{{ weighted_results.tier_code }} ({{ weighted_results.validity_years }} سنوات)</span>{% else %}<span class="badge bg-danger">غير مجتاز</span>{% endif %}
+                            </td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Unified Section 1: Technical Desk Review (SSR + Linked Evidences side-by-side) -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+            <span><i class="fa-solid fa-table-list me-2"></i> المرحلة الرابعة: صفحة المراجعة المكتبية الموحّدة (التقييم الذاتي + الشواهد لكل معيار ومؤشر)</span>
+            {% if app.desk_revision_locked_at %}
+            <span class="badge bg-success">النسخة مثبتة ومغلقة قبل الزيارة الميدانية</span>
+            {% elif app.desk_revision_deadline %}
+            <span class="badge bg-warning text-dark">مهلة استكمال الجامعة حتى {{ app.desk_revision_deadline|date:"Y-m-d" }}</span>
+            {% endif %}
+        </div>
+        <div class="card-body">
+            {% if can_panel_score_indicators %}
+            <form id="phase4UnifiedPanelForm" method="post" action="{% url 'accreditation:phase4_save_all_evaluations' app.pk %}" novalidate>
+                {% csrf_token %}
+                <div class="alert alert-success bg-success-subtle border-success py-2 px-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                    <div>
+                        <i class="fa-solid fa-layer-group text-success me-1"></i>
+                        <strong>نموذج التقييم الجامع للمقيم الخارجي:</strong>
+                        يمكنك تعبئة درجات جميع المعايير والمؤشرات وأدوات التحقق الأربع ومطابقة الشواهد المرجعية وخلاصات المعايير (يدوياً أو بزر «✨ تعبئة ذكية») ثم الحفظ مرة واحدة.
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button type="button" class="btn btn-outline-dark btn-sm py-1 fw-bold" onclick="caqaToggleAllDeskAccordions(true)">
+                            <i class="fa-solid fa-angles-down me-1"></i> توسيع الكل
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-1 fw-bold" onclick="caqaToggleAllDeskAccordions(false)">
+                            <i class="fa-solid fa-angles-up me-1"></i> طي الكل
+                        </button>
+                        <button type="submit" class="btn btn-success btn-sm py-1 px-3 fw-bold shadow-sm">
+                            <i class="fa-solid fa-floppy-disk me-1"></i> حفظ الكل دفعة واحدة
+                        </button>
+                    </div>
+                </div>
+            {% endif %}
+
+            <div class="accordion mb-3" id="deskReviewAccordion">
+                {% for std in unified_standards %}
+                <div class="accordion-item">
+                    <h2 class="accordion-header">
+                        <button class="accordion-button collapsed py-2 small fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#deskStd{{ std.category.id }}">
+                            <span class="badge bg-primary me-2">{{ std.category.code }}</span> {{ std.category.title }}
+                            {% if std.weighted %}
+                            <span class="badge bg-light text-dark border ms-auto me-2 font-monospace">
+                                مقيّم: {{ std.weighted.evaluated_count }}/{{ std.weighted.applicable_count }} ({{ std.weighted.category_score_100|floatformat:1 }}%)
+                            </span>
+                            {% endif %}
+                        </button>
+                    </h2>
+                    <div id="deskStd{{ std.category.id }}" class="accordion-collapse collapse caqa-desk-std-collapse">
+                        <div class="accordion-body p-2">
+                            <table class="table table-sm table-bordered small mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:22%;">المؤشر والدرجة النهائية</th>
+                                        <th style="width:23%;">تقييم وتبرير الجامعة</th>
+                                        <th style="width:20%;">الشواهد المرتبطة</th>
+                                        <th style="width:35%;">تقييم لجنة المقيمين (الدرجة + أدوات التحقق الأربع)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in std.rows %}
+                                    {% if row.indicator.sub_standard_code %}
+                                    {% ifchanged row.indicator.sub_standard_code %}
+                                    <tr style="background:#fff3e0;">
+                                        <td colspan="4" class="fw-bold py-1" style="color:#7c2d12;">
+                                            <span class="badge bg-warning text-dark font-monospace me-1">{{ row.indicator.sub_standard_code }}</span>
+                                            المعيار الفرعي: {{ row.indicator.sub_standard_title }}
+                                            {% if row.indicator.applicable_sector and row.indicator.applicable_sector != 'GENERAL' %}
+                                            <span class="badge bg-info text-dark ms-1">{{ row.indicator.get_applicable_sector_display }}</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endifchanged %}
+                                    {% endif %}
+                                    <tr>
+                                        <td>
+                                            <span class="badge bg-secondary font-monospace">{{ row.indicator.code }}</span>
+                                            <span class="badge bg-light text-dark border font-monospace">الدرجة: {{ row.effective_max_score|floatformat:-2 }}</span>
+                                            <div class="mt-1">{{ row.indicator.title }}</div>
+                                        </td>
+                                        <td>
+                                            {% if row.response %}
+                                                {% if row.response.institutional_likert_rating %}
+                                                <span class="badge bg-primary mb-1">{{ row.response.get_institutional_likert_rating_display }}</span>
+                                                {% else %}
+                                                <span class="badge bg-info text-dark mb-1">{{ row.response.get_compliance_level_display }}</span>
+                                                {% endif %}
+                                                <div>{{ row.response.justification }}</div>
+                                            {% else %}
+                                                <span class="text-muted">غير معبأ</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% for ev in row.evidences %}
+                                                <div class="mb-1">
+                                                    <span class="badge bg-light text-dark border font-monospace">{{ ev.code }}</span>
+                                                    {{ ev.title }}
+                                                    {% if ev.document_file %}<a href="{{ ev.document_file.url }}" target="_blank" class="ms-1">[ملف]</a>{% endif %}
+                                                    {% if ev.external_url %}<a href="{{ ev.external_url }}" target="_blank" class="ms-1">[رابط]</a>{% endif %}
+                                                </div>
+                                            {% empty %}
+                                                <span class="text-danger">لا يوجد شاهد مرتبط</span>
+                                            {% endfor %}
+                                        </td>
+                                        <td>
+                                            {% if can_panel_score_indicators %}
+                                            <div class="d-flex flex-column gap-1">
+                                                <div class="d-flex align-items-center gap-1">
+                                                    <label class="small fw-bold text-nowrap">الدرجة (من {{ row.effective_max_score|floatformat:-2 }}):</label>
+                                                    <input type="number" step="0.01" min="0" max="{{ row.effective_max_score|unlocalize }}" name="ind_score_{{ row.indicator.id }}"
+                                                           class="form-control form-control-sm" style="max-width:95px;"
+                                                           value="{% if row.my_score and row.my_score.awarded_score is not None %}{{ row.my_score.awarded_score|unlocalize }}{% endif %}" placeholder="0-{{ row.effective_max_score|floatformat:-2 }}">
+                                                    <input type="text" name="ind_attach_{{ row.indicator.id }}" class="form-control form-control-sm"
+                                                           value="{{ row.my_score.attachment_ref|default:'' }}" placeholder="رقم المرفق">
+                                                </div>
+                                                <div class="d-flex flex-wrap gap-2 small">
+                                                    <label class="form-check-label"><input type="checkbox" class="form-check-input" name="ind_src_doc_{{ row.indicator.id }}" value="1" {% if row.my_score.source_document_review %}checked{% endif %}> فحص الوثائق</label>
+                                                    <label class="form-check-label"><input type="checkbox" class="form-check-input" name="ind_src_obs_{{ row.indicator.id }}" value="1" {% if row.my_score.source_observation %}checked{% endif %}> ملاحظة</label>
+                                                    <label class="form-check-label"><input type="checkbox" class="form-check-input" name="ind_src_indv_{{ row.indicator.id }}" value="1" {% if row.my_score.source_individual_interview %}checked{% endif %}> مقابلة فردية</label>
+                                                    <label class="form-check-label"><input type="checkbox" class="form-check-input" name="ind_src_grp_{{ row.indicator.id }}" value="1" {% if row.my_score.source_group_interview %}checked{% endif %}> مقابلة جماعية</label>
+                                                </div>
+                                                <input type="text" name="ind_notes_{{ row.indicator.id }}" class="form-control form-control-sm"
+                                                       value="{{ row.my_score.evidence_verification_notes|default:'' }}" placeholder="ملاحظات اللجنة على المؤشر...">
+                                            </div>
+                                            {% else %}
+                                                {% for sc in row.all_scores %}
+                                                <div class="mb-1 border-bottom pb-1">
+                                                    <strong>{{ sc.awarded_score|default:"—" }} / {{ row.effective_max_score|floatformat:-2 }}</strong>
+                                                    {% if sc.source_document_review %}<span class="badge bg-secondary">وثائق</span>{% endif %}
+                                                    {% if sc.source_observation %}<span class="badge bg-secondary">ملاحظة</span>{% endif %}
+                                                    {% if sc.source_individual_interview %}<span class="badge bg-secondary">مقابلة فردية</span>{% endif %}
+                                                    {% if sc.source_group_interview %}<span class="badge bg-secondary">مقابلة جماعية</span>{% endif %}
+                                                </div>
+                                                {% empty %}
+                                                <span class="text-muted">لم يُقيّم بعد</span>
+                                                {% endfor %}
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+
+                            <!-- Official Reference Evidences Checklist Match (✓ / ✗) by External Committee -->
+                            {% if std.required_evidences %}
+                            <div class="mt-2 p-2 bg-light border rounded">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong class="small text-dark"><i class="fa-solid fa-check-double me-1 text-success"></i> مطابقة الشواهد والأدلة المرجعية الرسمية للمعيار ({{ std.required_evidences|length }})</strong>
+                                    <button class="btn btn-outline-secondary btn-sm py-0" type="button" data-bs-toggle="collapse" data-bs-target="#revChecklist{{ std.category.id }}">عرض / مطابقة</button>
+                                </div>
+                                <div id="revChecklist{{ std.category.id }}" class="collapse caqa-desk-ev-collapse">
+                                    <table class="table table-sm table-bordered bg-white small mb-0">
+                                        <thead class="table-light">
+                                            <tr><th>الرمز</th><th>الشاهد المرجعي</th><th>إفادة الجامعة</th><th>مطابقة اللجنة (✓ / ✗)</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for er in std.required_evidences %}
+                                            <tr>
+                                                <td class="font-monospace">{{ er.required.code }}</td>
+                                                <td>{{ er.required.title }}</td>
+                                                <td>{% if er.item %}{{ er.item.get_availability_display }} ({{ er.item.attachment_ref|default:"—" }}){% else %}—{% endif %}</td>
+                                                <td>
+                                                    {% if can_panel_score_indicators %}
+                                                    <div class="d-flex gap-1 align-items-center">
+                                                        <select name="ev_match_{{ er.required.id }}" class="form-select form-select-sm" style="max-width:140px;">
+                                                            {% for mv, ml in reviewer_match_choices %}
+                                                            <option value="{{ mv }}" {% if er.item and er.item.reviewer_match == mv %}selected{% endif %}>{{ ml }}</option>
+                                                            {% endfor %}
+                                                        </select>
+                                                        <input type="text" name="ev_notes_{{ er.required.id }}" class="form-control form-control-sm" value="{{ er.item.reviewer_notes|default:'' }}" placeholder="ملاحظة">
+                                                    </div>
+                                                    {% else %}
+                                                        {% if er.item %}{{ er.item.get_reviewer_match_display }}{% else %}بانتظار المطابقة{% endif %}
+                                                    {% endif %}
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            {% endif %}
+
+                            <!-- Per-Main-Standard Summary (Verbal Judgment + Strengths + Weaknesses + Improvement Suggestions) -->
+                            <div class="mt-2 p-2 bg-white border rounded">
+                                <div class="fw-bold small text-primary mb-2">
+                                    <i class="fa-solid fa-clipboard-list me-1"></i> خلاصة لجنة المقيمين للمعيار الرئيسي (الحكم اللفظي + نقاط القوة + الضعف + مقترحات التحسين)
+                                </div>
+                                {% if can_panel_score_indicators %}
+                                <div class="row g-2 small">
+                                    <div class="col-md-3">
+                                        <label class="form-label mb-1 fw-bold">الحكم اللفظي للمعيار</label>
+                                        <select name="cat_judgment_{{ std.category.id }}" class="form-select form-select-sm">
+                                            <option value="">— اختر الحكم اللفظي —</option>
+                                            {% for jv, jl in verbal_judgment_choices %}
+                                            <option value="{{ jv }}" {% if std.summary and std.summary.verbal_judgment == jv %}selected{% endif %}>{{ jl }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3"><label class="form-label mb-1 fw-bold">نقاط القوة</label><input type="text" name="cat_strengths_{{ std.category.id }}" class="form-control form-control-sm" value="{{ std.summary.strengths|default:'' }}"></div>
+                                    <div class="col-md-3"><label class="form-label mb-1 fw-bold">نقاط الضعف</label><input type="text" name="cat_weaknesses_{{ std.category.id }}" class="form-control form-control-sm" value="{{ std.summary.weaknesses|default:'' }}"></div>
+                                    <div class="col-md-3"><label class="form-label mb-1 fw-bold">مقترحات التحسين</label><input type="text" name="cat_improve_{{ std.category.id }}" class="form-control form-control-sm" value="{{ std.summary.improvement_suggestions|default:'' }}"></div>
+                                </div>
+                                {% elif std.summary %}
+                                <div class="small">
+                                    <span class="badge bg-info text-dark me-2">{{ std.summary.get_verbal_judgment_display }}</span>
+                                    <strong>القوة:</strong> {{ std.summary.strengths|default:"—" }} |
+                                    <strong>الضعف:</strong> {{ std.summary.weaknesses|default:"—" }} |
+                                    <strong>التحسين:</strong> {{ std.summary.improvement_suggestions|default:"—" }}
+                                </div>
+                                {% else %}
+                                <div class="small text-muted">لم تُحرّر خلاصة هذا المعيار من قِبل اللجنة بعد.</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+
+            {% if can_panel_score_indicators %}
+                <div class="card border-success border-2 bg-success-subtle mb-3 shadow-sm">
+                    <div class="card-body py-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div>
+                            <h6 class="fw-bold text-success mb-1">
+                                <i class="fa-solid fa-floppy-disk me-1"></i> الحفظ الجامع لتقييمات المراجعة الخارجية (المرحلة الرابعة)
+                            </h6>
+                            <div class="small text-dark">
+                                يحفظ دفعة واحدة جميع درجات المؤشرات وأدوات التحقق الأربع ومطابقة الشواهد المرجعية وخلاصات كافة المعايير، ويُحدّث جدول النتائج الختامي الموزون تلقائياً.
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-success btn-lg fw-bold px-4 shadow-sm">
+                            <i class="fa-solid fa-check-double me-1"></i> حفظ الكل دفعة واحدة (جميع المعايير والمؤشرات والشواهد)
+                        </button>
+                    </div>
+                </div>
+            </form>
+            {% endif %}
+
+            <!-- Preliminary Desk Report Form (Panel) -->
+            <div id="preliminaryReportBox">
+            {% if can_issue_preliminary %}
+            <form method="post" action="{% url 'accreditation:phase4_issue_preliminary' app.pk %}" class="border rounded p-3 bg-light">
+                {% csrf_token %}
+                <h6 class="fw-bold text-primary mb-2">إصدار التقرير الأولي للمراجعة المكتبية الفنية وإرسال ملاحظات للجامعة</h6>
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">نتائج فحص المعايير والمؤشرات المكتبية *</label>
+                        <textarea name="desk_findings" class="form-control form-control-sm" rows="3" required></textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">تحليل كفاية الشواهد والأدلة</label>
+                        <textarea name="received_documents_analysis" class="form-control form-control-sm" rows="3"></textarea>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">الفجوات والملاحظات المرسلة للجامعة</label>
+                        <textarea name="identified_deficiencies" class="form-control form-control-sm" rows="2"></textarea>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">موضوعات التحقق الميداني</label>
+                        <textarea name="critical_issues_for_visit" class="form-control form-control-sm" rows="2"></textarea>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">مهلة استكمال الجامعة (أيام)</label>
+                        <input type="number" name="revision_days" class="form-control form-control-sm" value="7" min="1" max="30">
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold mt-2">
+                            <i class="fa-solid fa-paper-plane me-1"></i> إصدار التقرير الأولي وإشعار الإدارة والجامعة
+                        </button>
+                    </div>
+                </div>
+            </form>
+            {% elif desk_report %}
+            <div class="alert alert-info small mb-2">
+                <strong>التقرير الأولي للمراجعة المكتبية ({{ desk_report.submitted_at|date:"Y-m-d" }}):</strong>
+                <div>{{ desk_report.desk_findings }}</div>
+                {% if desk_report.identified_deficiencies %}<div class="text-danger mt-1"><strong>الفجوات والملاحظات للجامعة:</strong> {{ desk_report.identified_deficiencies }}</div>{% endif %}
+            </div>
+            {% endif %}
+
+            {% if can_lock_revision_and_bill_inst2 %}
+            <form method="post" action="{% url 'accreditation:phase4_lock_and_issue_inst2' app.pk %}" class="mt-2">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-warning fw-bold btn-sm">
+                    <i class="fa-solid fa-lock me-1"></i> إغلاق مهلة الاستكمال وتثبيت النسخة + إصدار مطالبة الدفعة الثانية (40%) آلياً
+                </button>
+            </form>
+            {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 2: Phase 5 — Installment 2 (40%) + Disbursements + Site Visit Plan -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-5">
+            <div id="inst2PaymentCard" class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-warning-subtle fw-bold">
+                    <i class="fa-solid fa-coins me-1"></i> المرحلة الخامسة (1): الدفعة الثانية الآلية (40%) وأوامر الصرف
+                </div>
+                <div class="card-body small">
+                    {% if inst2_invoice %}
+                    <div class="border rounded p-2 bg-light mb-3">
+                        <div>رقم المطالبة: <strong class="font-monospace">{{ inst2_invoice.invoice_number }}</strong></div>
+                        <div>المبلغ المحتسب آلياً (40%): <strong class="font-monospace text-primary">{{ inst2_invoice.total_amount|floatformat:0 }} ر.ي</strong></div>
+                        <div>الحالة: <span class="badge {% if app.installment_2_cleared %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ inst2_invoice.get_status_display }}</span></div>
+                        {% if inst2_invoice.payment_reference %}<div>المرجع البنكي: <span class="font-monospace">{{ inst2_invoice.payment_reference }}</span></div>{% endif %}
+                        {% if inst2_invoice.receipt_voucher_number %}<div class="text-success fw-bold">سند الاستلام: <span class="font-monospace">{{ inst2_invoice.receipt_voucher_number }}</span></div>{% endif %}
+                    </div>
+                    {% else %}
+                    <div class="text-muted">تُصدر مطالبة الدفعة الثانية (40%) تلقائياً فور إغلاق المراجعة المكتبية.</div>
+                    {% endif %}
+
+                    {% if can_uni_upload_inst2 %}
+                    <form method="post" action="{% url 'accreditation:phase5_upload_inst2' app.pk %}" enctype="multipart/form-data" class="border-top pt-2">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">رقم إشعار التوريد البنكي للدفعة الثانية *</label>
+                            <input type="text" name="payment_reference" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="mb-2">
+                            <input type="file" name="proof_of_payment" class="form-control form-control-sm">
+                        </div>
+                        <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">رفع سند سداد الدفعة الثانية للمالية</button>
+                    </form>
+                    {% endif %}
+
+                    {% if can_finance_verify_inst2 %}
+                    <form method="post" action="{% url 'accreditation:phase5_finance_verify_inst2' app.pk %}" class="border-top pt-2 mt-2">
+                        {% csrf_token %}
+                        <textarea name="finance_notes" class="form-control form-control-sm mb-2" rows="2" placeholder="ملاحظات المطابقة البنكية للدفعة الثانية..."></textarea>
+                        <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">تأكيد الدفعة الثانية (40%) وإصدار السند وإتاحة الصرف وخطة الزيارة</button>
+                    </form>
+                    {% endif %}
+
+                    {% if can_finance_manage_disbursements %}
+                    <div class="border-top pt-3 mt-3">
+                        <h6 class="fw-bold text-success small">أوامر صرف مستحقات فريق التقييم والزيارة الميدانية</h6>
+                        <form method="post" action="{% url 'accreditation:phase5_finance_disbursement' app.pk %}" class="row g-2 mb-2">
+                            {% csrf_token %}
+                            <div class="col-6">
+                                <select name="disbursement_type" class="form-select form-select-sm">
+                                    {% for v, l in disbursement_types %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select name="recipient_user_id" class="form-select form-select-sm">
+                                    <option value="">— اختر من الفريق —</option>
+                                    {% for pu in panel_users %}<option value="{{ pu.id }}">{{ pu.get_full_name|default:pu.username }}</option>{% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-6"><input type="text" name="recipient_name" class="form-control form-control-sm" placeholder="أو اسم المستفيد/الجهة"></div>
+                            <div class="col-6"><input type="number" name="amount_yer" class="form-control form-control-sm" placeholder="المبلغ (ر.ي)" required></div>
+                            <div class="col-6"><input type="text" name="voucher_number" class="form-control form-control-sm" placeholder="رقم سند الصرف"></div>
+                            <div class="col-6"><button type="submit" class="btn btn-outline-success btn-sm w-100 fw-bold">اعتماد أمر صرف</button></div>
+                        </form>
+                    </div>
+                    {% endif %}
+
+                    {% if disbursements %}
+                    <ul class="list-group list-group-flush mt-2">
+                        {% for d in disbursements %}
+                        <li class="list-group-item px-0 py-1 d-flex justify-content-between">
+                            <span>{{ d.disbursement_number }} — {{ d.recipient_name }}</span>
+                            <strong class="font-monospace">{{ d.amount_yer|floatformat:0 }} ر.ي</strong>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <!-- Site Visit Plan + Execution -->
+            <div id="siteVisitCard" class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-primary text-white fw-bold">
+                    <i class="fa-solid fa-calendar-check me-1"></i> المرحلة الخامسة (2 و3): خطة الزيارة الميدانية والتنفيذ الميداني
+                </div>
+                <div class="card-body small">
+                    {% if can_dg_send_visit_plan %}
+                    <form method="post" action="{% url 'accreditation:phase5_dg_send_visit_plan' app.pk %}">
+                        {% csrf_token %}
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-6"><label class="form-label fw-bold">تاريخ البدء</label><input type="date" name="start_date" class="form-control form-control-sm" required></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">تاريخ الاختتام</label><input type="date" name="end_date" class="form-control form-control-sm" required></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">المقر والمنشآت</label><input type="text" name="visit_location" class="form-control form-control-sm" value="{{ app.institution.name }}"></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">منسق الزيارة من الجامعة</label><input type="text" name="logistics_coordinator" class="form-control form-control-sm"></div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">أجندة الزيارة (اللقاء التحضيري، المعاينة، المقابلات، واللقاء الختامي) *</label>
+                            <textarea name="agenda_details" class="form-control form-control-sm" rows="3" required placeholder="اليوم 1: اللقاء التحضيري ومطابقة الشواهد... اليوم 2: مقابلات الطلبة والخريجين ومعاينة المعامل..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">إرسال خطة الزيارة الميدانية للفريق والجامعة</button>
+                    </form>
+                    {% elif site_visit %}
+                    <div class="alert alert-light border mb-3">
+                        <div class="fw-bold">{{ site_visit.plan_title }} ({{ site_visit.start_date }} ← {{ site_visit.end_date }})</div>
+                        <div class="text-muted">المقر: {{ site_visit.visit_location }} | الحالة: <span class="badge bg-info text-dark">{{ site_visit.get_status_display }}</span></div>
+                        <div class="mt-1" style="white-space: pre-wrap;">{{ site_visit.agenda_details }}</div>
+                    </div>
+                    {% else %}
+                    <div class="text-muted">خطة الزيارة الميدانية مقفلة حتى تأكيد سداد الدفعة الثانية (40%).</div>
+                    {% endif %}
+
+                    {% if can_record_site_visit %}
+                    <form id="phase5UnifiedSiteVisitForm" method="post" action="{% url 'accreditation:phase5_save_all_site_visit' app.pk %}" class="border-top pt-3 mt-2">
+                        {% csrf_token %}
+                        <div class="row g-2">
+                            <!-- Dynamic Facility Inspections -->
+                            <div class="col-md-6">
+                                <div class="border rounded p-2 bg-light h-100">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold text-primary"><i class="fa-solid fa-flask me-1"></i> معاينة المرافق / المعامل / المواقع السريرية</span>
+                                        <button type="button" class="btn btn-outline-primary btn-xs py-0 px-2 fw-bold" onclick="caqaAddSiteVisitRow('facilityRowsHolder')">+ إضافة مرفق</button>
+                                    </div>
+                                    <div id="facilityRowsHolder" class="d-flex flex-column gap-2">
+                                        <div class="p-2 bg-white border rounded caqa-sv-row">
+                                            <div class="row g-1 mb-1">
+                                                <div class="col-7">
+                                                    <select name="facility_category[]" class="form-select form-select-sm">{% for v, l in facility_categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+                                                </div>
+                                                <div class="col-5">
+                                                    <input type="number" name="capacity_students[]" class="form-control form-control-sm" value="30" min="1" placeholder="السعة">
+                                                </div>
+                                            </div>
+                                            <input type="text" name="facility_name[]" class="form-control form-control-sm mb-1" placeholder="اسم المرفق/المعمل">
+                                            <select name="adequacy_rating[]" class="form-select form-select-sm mb-1">{% for v, l in adequacy_levels %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+                                            <textarea name="detailed_observations[]" class="form-control form-control-sm" rows="2" placeholder="ملاحظات المعاينة الميدانية..."></textarea>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Dynamic Stakeholder Interviews -->
+                            <div class="col-md-6">
+                                <div class="border rounded p-2 bg-light h-100">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold text-success"><i class="fa-solid fa-comments me-1"></i> توثيق المقابلات (طلبة / خريجين / لجان)</span>
+                                        <button type="button" class="btn btn-outline-success btn-xs py-0 px-2 fw-bold" onclick="caqaAddSiteVisitRow('interviewRowsHolder')">+ إضافة مقابلة</button>
+                                    </div>
+                                    <div id="interviewRowsHolder" class="d-flex flex-column gap-2">
+                                        <div class="p-2 bg-white border rounded caqa-sv-row">
+                                            <div class="row g-1 mb-1">
+                                                <div class="col-8">
+                                                    <select name="target_group[]" class="form-select form-select-sm">{% for v, l in stakeholder_groups %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+                                                </div>
+                                                <div class="col-4">
+                                                    <input type="number" name="attendees_count[]" class="form-control form-control-sm" value="15" min="1" placeholder="العدد">
+                                                </div>
+                                            </div>
+                                            <textarea name="key_findings[]" class="form-control form-control-sm" rows="3" placeholder="مخرجات المقابلة ومواءمة سوق العمل..."></textarea>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-2">
+                            <label class="form-label fw-bold mb-1">تقييم المصادر التعليمية والمكتبات والاختبارات ومشاريع التخرج (المرحلة ج — ص61):</label>
+                            <textarea name="educational_resources_evaluation" class="form-control form-control-sm" rows="2" placeholder="نتائج فحص المراجع والمصادر الرقمية ونماذج الاختبارات ومشاريع التخرج والتدريب العملي...">{{ site_visit.educational_resources_evaluation|default:'' }}</textarea>
+                        </div>
+
+                        <div class="mt-2">
+                            <label class="form-label fw-bold mb-1">محضر اللقاء التحضيري واللقاء الختامي الشفوي:</label>
+                            <textarea name="final_exit_meeting_notes" class="form-control form-control-sm" rows="2" placeholder="محضر اللقاء التحضيري واللقاء الختامي الشفوي...">{{ site_visit.final_exit_meeting_notes|default:'' }}</textarea>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2 mt-3 pt-2 border-top justify-content-between align-items-center">
+                            <button type="submit" name="action_type" value="save_all" class="btn btn-primary btn-sm fw-bold px-3 shadow-sm">
+                                <i class="fa-solid fa-floppy-disk me-1"></i> حفظ جميع المعاينات والمقابلات دفعة واحدة
+                            </button>
+                            {% if can_complete_site_visit %}
+                            <button type="submit" name="action_type" value="save_and_complete" class="btn btn-success btn-sm fw-bold px-3 shadow-sm">
+                                <i class="fa-solid fa-flag-checkered me-1"></i> حفظ الكل + إعلان اكتمال الزيارة الميدانية
+                            </button>
+                            {% endif %}
+                        </div>
+                    </form>
+                    {% endif %}
+
+                    {% if inspections or interviews %}
+                    <div class="mt-3 pt-2 border-top small">
+                        <div class="fw-bold text-dark mb-2">
+                            <i class="fa-solid fa-clipboard-check text-success me-1"></i>
+                            ملخص التوثيق الميداني المحفوظ: معاينات مرافق ({{ inspections|length }}) | مقابلات ({{ interviews|length }})
+                        </div>
+                        {% if inspections %}
+                        <div class="mb-2">
+                            {% for insp in inspections %}
+                            <div class="p-1 px-2 mb-1 bg-light border rounded d-flex justify-content-between flex-wrap gap-1">
+                                <span><span class="badge bg-primary me-1">{{ insp.get_category_display }}</span> <strong>{{ insp.facility_name }}</strong> — {{ insp.detailed_observations|truncatechars:100 }}</span>
+                                <span class="badge bg-info text-dark">{{ insp.get_adequacy_rating_display }}</span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% if interviews %}
+                        <div>
+                            {% for iv in interviews %}
+                            <div class="p-1 px-2 mb-1 bg-light border rounded d-flex justify-content-between flex-wrap gap-1">
+                                <span><span class="badge bg-success me-1">{{ iv.get_target_group_display }}</span> {{ iv.feedback_summary|truncatechars:110 }}</span>
+                                <span class="badge bg-secondary">{{ iv.attendees_count }} مشارك</span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <!-- Stage (ج) Guide 2022 (p.60-61): University Visit Coordinator, Duration/Extension & Unscheduled Surprise Visit -->
+                    {% if site_visit or can_chairman_order_unscheduled %}
+                    <div class="mt-3 pt-2 border-top small">
+                        {% if site_visit %}
+                        <div class="d-flex flex-wrap gap-2 mb-2 align-items-center">
+                            <span class="badge bg-primary">المدة المجدولة: {{ site_visit.planned_duration_days|default:"3" }} أيام</span>
+                            {% if site_visit.scheduling_within_3_months %}
+                            <span class="badge bg-success">مجدولة ضمن مهلة الـ 3 أشهر (ص60) ✓</span>
+                            {% else %}
+                            <span class="badge bg-warning text-dark">تجاوزت مهلة الـ 3 أشهر</span>
+                            {% endif %}
+                            {% if site_visit.university_appointed_coordinator %}
+                            <span class="badge bg-info text-dark">منسّق الجامعة: {{ site_visit.university_appointed_coordinator.get_full_name|default:site_visit.university_appointed_coordinator.username }} ({{ site_visit.university_coordinator_phone|default:"—" }})</span>
+                            {% endif %}
+                            {% if site_visit.extension_approved %}
+                            <span class="badge bg-success">تمديد معتمد: +{{ site_visit.extension_requested_days }} أيام</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+
+                        {% if can_uni_appoint_coordinator %}
+                        <form method="post" action="{% url 'accreditation:phase5_uni_visit_coordinator' app.pk %}" class="border rounded p-2 bg-light mb-2">
+                            {% csrf_token %}
+                            <div class="fw-bold text-primary mb-1"><i class="fa-solid fa-user-tie me-1"></i> تكليف/تحديث منسّق الزيارة الميدانية من الجامعة (ص60):</div>
+                            <div class="row g-2">
+                                <div class="col-md-5">
+                                    <select name="university_appointed_coordinator_id" class="form-select form-select-sm" required>
+                                        <option value="">— اختر منسّق الزيارة من كادر الجامعة —</option>
+                                        {% for cu in uni_coordinator_candidates %}
+                                        <option value="{{ cu.id }}" {% if site_visit.university_appointed_coordinator_id == cu.id %}selected{% endif %}>{{ cu.get_full_name|default:cu.username }} ({{ cu.get_role_display }})</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="col-md-4"><input type="text" name="university_coordinator_phone" class="form-control form-control-sm" value="{{ site_visit.university_coordinator_phone }}" placeholder="رقم الهاتف/الواتساب"></div>
+                                <div class="col-md-3"><button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-bold">تثبيت المنسّق</button></div>
+                            </div>
+                        </form>
+                        {% endif %}
+
+                        {% if can_chair_request_extension %}
+                        <form method="post" action="{% url 'accreditation:phase5_visit_extension' app.pk %}" class="border rounded p-2 bg-warning-subtle mb-2">
+                            {% csrf_token %}
+                            <input type="hidden" name="ext_action" value="REQUEST">
+                            <div class="fw-bold mb-1"><i class="fa-solid fa-clock-rotate-left me-1"></i> طلب تمديد مدة الزيارة الميدانية (رئيس الفريق — ص60):</div>
+                            <div class="row g-2">
+                                <div class="col-md-3"><input type="number" name="extension_requested_days" class="form-control form-control-sm" value="2" min="1" max="7" required></div>
+                                <div class="col-md-6"><input type="text" name="extension_request_reason" class="form-control form-control-sm" placeholder="مبررات طلب التمديد الموضوعية..." required></div>
+                                <div class="col-md-3"><button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">رفع طلب التمديد</button></div>
+                            </div>
+                        </form>
+                        {% endif %}
+
+                        {% if can_approve_extension %}
+                        <form method="post" action="{% url 'accreditation:phase5_visit_extension' app.pk %}" class="border border-success rounded p-2 bg-success-subtle mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            {% csrf_token %}
+                            <input type="hidden" name="ext_action" value="APPROVE">
+                            <div><strong>طلب تمديد مرفوع (+{{ site_visit.extension_requested_days }} أيام):</strong> {{ site_visit.extension_request_reason }}</div>
+                            <button type="submit" class="btn btn-success btn-sm fw-bold">اعتماد تمديد الزيارة</button>
+                        </form>
+                        {% endif %}
+
+                        {% if can_chairman_order_unscheduled %}
+                        <form method="post" action="{% url 'accreditation:phase5_chairman_unscheduled_visit' app.pk %}" class="border border-danger rounded p-2 bg-danger-subtle mb-2">
+                            {% csrf_token %}
+                            <div class="fw-bold text-danger mb-1"><i class="fa-solid fa-user-secret me-1"></i> أمر رئيس المجلس بزيارة مفاجئة غير مجدولة (دون إخطار المؤسسة — ص61 و68):</div>
+                            <div class="row g-2">
+                                <div class="col-md-3"><input type="date" name="unscheduled_visit_date" class="form-control form-control-sm"></div>
+                                <div class="col-md-6"><input type="text" name="unscheduled_scope_notes" class="form-control form-control-sm" placeholder="نطاق ومبررات الزيارة المفاجئة غير المجدولة..." required></div>
+                                <div class="col-md-3"><button type="submit" class="btn btn-danger btn-sm w-100 fw-bold">إصدار أمر زيارة مفاجئة</button></div>
+                            </div>
+                        </form>
+                        {% endif %}
+
+                        {% if unscheduled_visits %}
+                        <div class="mt-1">
+                            <strong>الزيارات المفاجئة المسجلة ({{ unscheduled_visits|length }}):</strong>
+                            {% for uv in unscheduled_visits %}
+                            <span class="badge bg-danger me-1">{{ uv.visit_code }} ({{ uv.start_date|date:"Y-m-d" }})</span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Draft Report, Right of Reply & Final 4-Chapter Report (Stage ح — ≤ 14 Days) -->
+            <div id="finalReportCard" class="card border-0 shadow-sm">
+                <div class="card-header bg-success text-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span><i class="fa-solid fa-file-signature me-1"></i> المرحلة (ح): التقرير النهائي ذو الفصول الأربعة (≤ 14 يوماً) ومخاطبة ورد الجامعة</span>
+                    {% if final_report_14d_deadline %}
+                    <span class="badge bg-warning text-dark">مهلة الـ 14 يوماً: {{ final_report_14d_deadline|date:"Y-m-d" }}{% if final_report_days_remaining is not None %} ({{ final_report_days_remaining }}ي){% endif %}</span>
+                    {% endif %}
+                </div>
+                <div class="card-body small">
+                    {% if can_issue_draft_report %}
+                    <form method="post" action="{% url 'accreditation:phase5_issue_draft_report' app.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-2"><label class="form-label fw-bold">الملخص التنفيذي لمسودة تقرير الزيارة *</label><textarea name="draft_executive_summary" class="form-control form-control-sm" rows="2" required></textarea></div>
+                        <div class="mb-2"><label class="form-label fw-bold">نتائج المعايير والملاحظات الميدانية *</label><textarea name="draft_findings_per_standard" class="form-control form-control-sm" rows="3" required></textarea></div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-5"><input type="text" name="preliminary_strengths" class="form-control form-control-sm" placeholder="نقاط القوة"></div>
+                            <div class="col-md-5"><input type="text" name="preliminary_gaps" class="form-control form-control-sm" placeholder="الفجوات والتوصيات التطويرية"></div>
+                            <div class="col-md-2"><input type="number" name="reply_days" class="form-control form-control-sm" value="7" min="3" max="30"></div>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">إصدار مسودة التقرير وفتح حق الرد للجامعة</button>
+                    </form>
+                    {% endif %}
+
+                    {% if ext_report %}
+                    <div class="alert alert-light border mb-2">
+                        <div class="fw-bold">مسودة التقرير:</div>
+                        <div>{{ ext_report.draft_executive_summary }}</div>
+                        {% if ext_report.institution_reply_text %}
+                        <div class="mt-2 pt-2 border-top text-primary"><strong>رد الجامعة (حق الرد الميداني):</strong> {{ ext_report.institution_reply_text }}</div>
+                        {% endif %}
+                        {% if ext_report.final_report_text %}
+                        <div class="mt-2 pt-2 border-top text-success">
+                            <strong>التقرير النهائي للزيارة الميدانية ({{ ext_report.get_final_recommendation_display }}):</strong>
+                            <div>{{ ext_report.final_report_text }}</div>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    {% if can_uni_right_of_reply %}
+                    <form method="post" action="{% url 'accreditation:phase5_uni_right_of_reply' app.pk %}" enctype="multipart/form-data" class="border-top pt-2">
+                        {% csrf_token %}
+                        <label class="form-label fw-bold">تقديم رد وتوضيحات الجامعة (حق الرد الميداني) *</label>
+                        <textarea name="institution_reply_text" class="form-control form-control-sm mb-2" rows="3" required></textarea>
+                        <input type="file" name="institution_reply_file" class="form-control form-control-sm mb-2">
+                        <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">إرسال رد الجامعة لفريق التقييم الخارجي</button>
+                    </form>
+                    {% endif %}
+
+                    {% if can_submit_final_report %}
+                    <form method="post" action="{% url 'accreditation:phase5_submit_final_report' app.pk %}" class="border-top pt-2 mt-2">
+                        {% csrf_token %}
+                        <div class="alert alert-success py-1 px-2 mb-2" style="font-size:.78rem;">
+                            <i class="fa-solid fa-book me-1"></i>
+                            <strong>هيكلة التقرير النهائي الرسمية (دليل 2022م ص62 — يُسلّم مباشرةً لرئيس المجلس خلال 14 يوماً):</strong>
+                            يتكوّن من 4 فصول رسمية تُدققها لجنة المراجعة الفنية الإلزامية وتُخاطَب بها الجامعة لإعداد المحضر المشترك.
+                        </div>
+                        <div class="mb-2"><label class="form-label fw-bold">موقف الفريق من رد الجامعة الميداني (إن وُجد)</label><textarea name="team_response_to_reply" class="form-control form-control-sm" rows="2"></textarea></div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-6"><label class="form-label fw-bold mb-1">الفصل الأول: المقدمة، الوصف التعريفي، ومنهجية الزيارة *</label><textarea name="chapter_1_intro" class="form-control form-control-sm" rows="2" placeholder="البيانات التعريفية بالمؤسسة/البرنامج، تشكيل الفريق، ومنهجية الزيارة الميدانية..."></textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold mb-1">الفصل الثاني: مدى استيفاء المعايير والمؤشرات الوطنية *</label><textarea name="chapter_2_standards_compliance" class="form-control form-control-sm" rows="2" placeholder="تحليل استيفاء كل معيار ومؤشر ونتائج التحقق من الأدلة والمرافق والمقابلات..."></textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold mb-1">الفصل الثالث: نقاط القوة ومقترحات التحسين والتطوير *</label><textarea name="chapter_3_strengths_and_proposals" class="form-control form-control-sm" rows="2" placeholder="أبرز مكامن القوة ومجالات التحسين المقترحة لتعزيز جودة الأداء..."></textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold mb-1">الفصل الرابع: التوصيات النهائية للاعتماد الأكاديمي *</label><textarea name="chapter_4_accreditation_recommendations" class="form-control form-control-sm" rows="2" placeholder="توصية الفريق النهائية بمنح/تأجيل/رفض الاعتماد ومسارها الموصى به..."></textarea></div>
+                        </div>
+                        <div class="mb-2"><label class="form-label fw-bold">خلاصة التقرير النهائي الشاملة *</label><textarea name="final_report_text" class="form-control form-control-sm" rows="2" required></textarea></div>
+                        <div class="mb-2"><label class="form-label fw-bold">التوصيات التطويرية لتحسين الأداء</label><textarea name="actionable_recommendations" class="form-control form-control-sm" rows="2"></textarea></div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">التوصية الختامية للفريق</label>
+                            <select name="final_recommendation" class="form-select form-select-sm">
+                                {% for v, l in recommendation_choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">اعتماد وتسليم التقرير النهائي ذي الفصول الأربعة مباشرةً إلى رئيس المجلس (≤ 14 يوماً)</button>
+                    </form>
+                    {% endif %}
+
+                    <!-- Stage (ح — Guide 2022 p.62): Council Chairman Sends Recommendations Memo to University & University Replies -->
+                    {% if final_eval_report %}
+                    <div class="mt-3 pt-2 border-top">
+                        {% if final_eval_report.council_sent_recommendations_at %}
+                        <div class="alert alert-info py-2 mb-2">
+                            <div class="fw-bold"><i class="fa-solid fa-envelope-open-text me-1"></i> مخاطبة المجلس للجامعة بتوصيات التقرير النهائي ({{ final_eval_report.council_sent_recommendations_at|date:"Y-m-d" }}):</div>
+                            <div>{{ final_eval_report.council_recommendations_memo }}</div>
+                        </div>
+                        {% endif %}
+                        {% if final_eval_report.uni_recommendations_reply_at %}
+                        <div class="alert alert-success py-2 mb-2">
+                            <div class="fw-bold"><i class="fa-solid fa-reply me-1"></i> رد الجامعة الرسمي على توصيات المجلس ({{ final_eval_report.uni_recommendations_reply_at|date:"Y-m-d" }}):</div>
+                            <div>{{ final_eval_report.uni_recommendations_reply_text }}</div>
+                            {% if final_eval_report.uni_recommendations_reply_file %}
+                            <a href="{{ final_eval_report.uni_recommendations_reply_file.url }}" target="_blank" class="btn btn-xs btn-outline-success mt-1 py-0 px-2">عرض مرفق رد الجامعة</a>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+
+                        {% if can_chairman_send_recs_to_uni %}
+                        <form method="post" action="{% url 'accreditation:phase5_council_send_recommendations' app.pk %}" class="border rounded p-2 bg-light mb-2">
+                            {% csrf_token %}
+                            <label class="form-label fw-bold mb-1 text-primary"><i class="fa-solid fa-paper-plane me-1"></i> مخاطبة رئيس المجلس للجامعة بتوصيات التقرير النهائي (دليل 2022م ص62):</label>
+                            <textarea name="council_recommendations_memo" class="form-control form-control-sm mb-2" rows="2" required placeholder="نص مخاطبة المجلس الموجهة لرئيس الجامعة بالتوصيات الواردة في التقرير النهائي للرد عليها...">{{ final_eval_report.council_recommendations_memo }}</textarea>
+                            <button type="submit" class="btn btn-primary btn-sm fw-bold">إرسال مخاطبة التوصيات إلى الجامعة</button>
+                        </form>
+                        {% endif %}
+
+                        {% if can_uni_reply_recs %}
+                        <form method="post" action="{% url 'accreditation:phase5_uni_reply_recommendations' app.pk %}" enctype="multipart/form-data" class="border border-warning rounded p-2 bg-warning-subtle mb-2">
+                            {% csrf_token %}
+                            <label class="form-label fw-bold mb-1"><i class="fa-solid fa-reply-all me-1"></i> تقديم رد الجامعة الرسمي على توصيات مجلس الاعتماد (للمحضر المشترك — ص62):</label>
+                            <textarea name="uni_recommendations_reply_text" class="form-control form-control-sm mb-2" rows="2" required placeholder="رد الجامعة الرسمي وخطة استيعاب التوصيات الموجهة من مجلس الاعتماد...">{{ final_eval_report.uni_recommendations_reply_text }}</textarea>
+                            <input type="file" name="uni_recommendations_reply_file" class="form-control form-control-sm mb-2">
+                            <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">إرسال رد الجامعة الرسمي إلى لجنة المراجعة الفنية والمجلس</button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Official Guide 2022 (p. 55, 61-62): Technical Report Review Committee & Joint Discussion Minutes -->
+            {% if ext_report or final_eval_report or tech_review_committee %}
+            <div class="card border-0 shadow-sm mt-4">
+                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="fa-solid fa-magnifying-glass-chart me-1 text-info"></i> لجنة المراجعة الفنية للتقرير (أعضاء المجلس) والمحضر المشترك — دليل 2022 ص61–62</span>
+                    {% if tech_review_committee %}<span class="badge bg-info text-dark">{{ tech_review_committee.get_status_display }}</span>{% endif %}
+                </div>
+                <div class="card-body small">
+                    {% if can_chairman_form_tech_committee %}
+                    <form method="post" action="{% url 'accreditation:phase5_form_tech_committee' app.pk %}" class="border rounded p-2 bg-light mb-3">
+                        {% csrf_token %}
+                        <div class="fw-bold mb-2">تشكيل / تحديث لجنة المراجعة الفنية من أعضاء مجلس الإدارة</div>
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-5">
+                                <label class="form-label mb-1 fw-bold">رئيس لجنة المراجعة الفنية *</label>
+                                <select name="chair_member_id" class="form-select form-select-sm" required>
+                                    <option value="">— اختر عضو مجلس —</option>
+                                    {% for bm in board_members_for_review %}
+                                    <option value="{{ bm.id }}" {% if tech_review_committee and tech_review_committee.chair_member_id == bm.id %}selected{% endif %}>{{ bm.get_full_name|default:bm.username }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label mb-1 fw-bold">أعضاء اللجنة (اختياري)</label>
+                                <select name="committee_member_ids" class="form-select form-select-sm" multiple size="2">
+                                    {% for bm in board_members_for_review %}
+                                    <option value="{{ bm.id }}">{{ bm.get_full_name|default:bm.username }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <button type="submit" class="btn btn-dark btn-sm w-100 fw-bold">تشكيل اللجنة الفنية</button>
+                            </div>
+                        </div>
+                    </form>
+                    {% endif %}
+
+                    {% if tech_review_committee %}
+                    <div class="alert alert-light border mb-2">
+                        <div><strong>رئيس اللجنة الفنية:</strong> {% if tech_review_committee.chair_member %}{{ tech_review_committee.chair_member.get_full_name|default:tech_review_committee.chair_member.username }}{% else %}—{% endif %}</div>
+                        <div class="mt-1 d-flex flex-wrap gap-1">
+                            <span class="badge {% if tech_review_committee.ch1_intro_verified %}bg-success{% else %}bg-secondary{% endif %}">ف1: الوصف التعريفي</span>
+                            <span class="badge {% if tech_review_committee.ch2_compliance_verified %}bg-success{% else %}bg-secondary{% endif %}">ف2: استيفاء المعايير</span>
+                            <span class="badge {% if tech_review_committee.ch3_strengths_recs_verified %}bg-success{% else %}bg-secondary{% endif %}">ف3: القوة والتوصيات</span>
+                            <span class="badge {% if tech_review_committee.ch4_accreditation_rec_verified %}bg-success{% else %}bg-secondary{% endif %}">ف4: توصيات الاعتماد</span>
+                            <span class="badge {% if tech_review_committee.report_delivery_within_2weeks %}bg-info text-dark{% else %}bg-warning text-dark{% endif %}">مهلة الأسبوعين</span>
+                        </div>
+                        {% if tech_review_committee.technical_review_findings %}
+                        <div class="mt-2"><strong>نتائج المراجعة الفنية:</strong> {{ tech_review_committee.technical_review_findings }}</div>
+                        {% endif %}
+                        {% if tech_review_committee.joint_discussion_minutes %}
+                        <div class="mt-2 pt-2 border-top text-success"><strong>المحضر المشترك (رد الجامعة مع فريق المراجعة):</strong> {{ tech_review_committee.joint_discussion_minutes }}</div>
+                        {% endif %}
+                    </div>
+
+                    {% if can_submit_tech_review %}
+                    <form method="post" action="{% url 'accreditation:phase5_submit_tech_review' app.pk %}" class="border-top pt-2">
+                        {% csrf_token %}
+                        <div class="fw-bold mb-1">تدقيق الفصول الأربعة الرسمية لتقرير المراجعة الخارجية (ص62):</div>
+                        <div class="d-flex flex-wrap gap-3 mb-2">
+                            <label><input type="checkbox" name="ch1_intro_verified" value="1" {% if tech_review_committee.ch1_intro_verified %}checked{% endif %}> الفصل 1: الوصف التعريفي</label>
+                            <label><input type="checkbox" name="ch2_compliance_verified" value="1" {% if tech_review_committee.ch2_compliance_verified %}checked{% endif %}> الفصل 2: استيفاء المعايير</label>
+                            <label><input type="checkbox" name="ch3_strengths_recs_verified" value="1" {% if tech_review_committee.ch3_strengths_recs_verified %}checked{% endif %}> الفصل 3: القوة والتوصيات</label>
+                            <label><input type="checkbox" name="ch4_accreditation_rec_verified" value="1" {% if tech_review_committee.ch4_accreditation_rec_verified %}checked{% endif %}> الفصل 4: توصيات الاعتماد</label>
+                            <label><input type="checkbox" name="report_delivery_within_2weeks" value="1" {% if tech_review_committee.report_delivery_within_2weeks %}checked{% endif %}> التزام التسليم خلال أسبوعين</label>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">تقرير ونتائج لجنة المراجعة الفنية *</label>
+                            <textarea name="technical_review_findings" class="form-control form-control-sm" rows="2" required>{{ tech_review_committee.technical_review_findings }}</textarea>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold">المحضر المشترك لمناقشة رد الجامعة على التوصيات مع فريق المراجعة الخارجية</label>
+                            <textarea name="joint_discussion_minutes" class="form-control form-control-sm" rows="2" placeholder="خلاصة المناقشة المشتركة لرد الجامعة قبل رفع الأوليات للتصويت النهائي...">{{ tech_review_committee.joint_discussion_minutes }}</textarea>
+                        </div>
+                        <button type="submit" class="btn btn-info btn-sm w-100 fw-bold">اعتماد تقرير المراجعة الفنية والمحضر المشترك ورفعه للمجلس</button>
+                    </form>
+                    {% endif %}
+                    {% else %}
+                    <div class="text-muted">لم يشكّل رئيس المجلس لجنة المراجعة الفنية للتقرير بعد.</div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script>
+function caqaToggleAllDeskAccordions(expand) {
+    document.querySelectorAll('.caqa-desk-std-collapse, .caqa-desk-ev-collapse').forEach(function(el) {
+        if (expand) {
+            el.classList.add('show');
+        } else {
+            el.classList.remove('show');
+        }
+    });
+}
+function caqaAddSiteVisitRow(holderId) {
+    const holder = document.getElementById(holderId);
+    if (!holder) return;
+    const first = holder.querySelector('.caqa-sv-row');
+    if (!first) return;
+    const clone = first.cloneNode(true);
+    clone.querySelectorAll('input[type="text"], textarea').forEach(function(el) { el.value = ''; });
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn btn-outline-danger btn-xs py-0 px-2 mt-1';
+    removeBtn.innerHTML = '<i class="fa-solid fa-trash-can me-1"></i> إزالة الصف';
+    removeBtn.onclick = function() { clone.remove(); };
+    clone.appendChild(removeBtn);
+    holder.appendChild(clone);
+}
+</script>
+{% endblock %}

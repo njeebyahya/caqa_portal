@@ -1,242 +1,206 @@
 """
-Idempotent Seeder & Entity-Scope + Academic-Sector Resolver for the 7 Opening & Licensing
-Readiness Standards:
-  - 36 Unified Baseline Indicators (21 Core + 3 Bachelor + 3 Postgrad + 4 Dept + 5 College)
-  - 13 Sector-Specific Indicators (5 Medical/Health + 4 Engineering/Tech + 4 Humanities/Admin/Education)
+Official Seeder & Program-Track Resolver for the Yemeni CAQA
+«دليل استحداث برنامج أكاديمي — نسخة مايو 2023م» (Program Establishment Guide 2023):
+  - 8 Weighted Main Standards (Total = 100.00%):
+      1. رسالة البرنامج وأهدافه ومخرجات التعلم (12%)
+      2. البرنامج الأكاديمي والمقررات الدراسية (16%)
+      3. إدارة البرنامج الأكاديمي (10%)
+      4. أعضاء هيئة التدريس (20% — معيار حرج مانع للافتتاح)
+      5. الطلبة (10%)
+      6. مرافق ومنشآت البرنامج الأكاديمي (18% — مع قواعد إعادة التوزيع)
+      7. موارد البرنامج الأكاديمي المالية (8%)
+      8. ضمان الجودة والتحسين المستمر (6%)
+  - 42 Sub-Standards, 126 Weighted Indicators (each Standard = 100 internal pts)
+  - 190 Official Required Evidence & Document Checklist Items
+  - Automatically purges obsolete legacy OPEN-STD-1..7 records (College/Dept/Postgrad removed).
 """
+import json
+import os
+from decimal import Decimal
+
+from django.db import transaction
+
 from apps.institutions.models import (
     OpeningReadinessIndicator,
     OpeningReadinessStandard,
+    OpeningRequiredEvidence,
     OpeningRequest,
 )
 from apps.standards.models import AcademicSector
 
-CORE_STANDARDS = [
-    ('OPEN-STD-1', 'المعيار 1: المبررات، الجدوى، والرسالة والأهداف', 1),
-    ('OPEN-STD-2', 'المعيار 2: الحوكمة، الهيكل التنظيمي، والقيادة الأكاديمية', 2),
-    ('OPEN-STD-3', 'المعيار 3: المنهج، الخطة الدراسية، وتوصيف المقررات (NQF / NARS)', 3),
-    ('OPEN-STD-4', 'المعيار 4: الكادر الأكاديمي والفني المتفرغ والطاقة الاستيعابية', 4),
-    ('OPEN-STD-5', 'المعيار 5: البنية التحتية، القاعات، المعامل، والأمن والسلامة', 5),
-    ('OPEN-STD-6', 'المعيار 6: المكتبة ومصادر التعلم وقواعد البيانات العلمية', 6),
-    ('OPEN-STD-7', 'المعيار 7: الموازنة التقديرية والاستدامة المالية', 7),
-]
+DATA_JSON_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    'data',
+    'program_establishment_2023.json',
+)
 
-Scope = OpeningReadinessIndicator.EntityScope
-
-INDICATORS_SPEC = [
-    # --- 21 Core Baseline Indicators (1.1 .. 7.2) ---
-    ('OPEN-STD-1', '1.1', 'وجود قرار رسمي معتمد من مجلس الجامعة بإنشاء الكلية أو القسم أو البرنامج.', Scope.ALL_CORE, 1),
-    ('OPEN-STD-1', '1.2', 'تقديم دراسة جدوى علمية ومجتمعية تثبت حاجة سوق العمل للتخصص وعدم تكراره غير المبرر.', Scope.ALL_CORE, 2),
-    ('OPEN-STD-1', '1.3', 'وضوح الرؤية والرسالة والأهداف للكلية أو البرنامج وانسجامها مع رسالة الجامعة واستراتيجية التعليم العالي.', Scope.ALL_CORE, 3),
-
-    ('OPEN-STD-2', '2.1', 'وجود هيكل تنظيمي واضح للكلية أو القسم يحدد الصلاحيات والمسؤوليات الإدارية والأكاديمية.', Scope.ALL_CORE, 1),
-    ('OPEN-STD-2', '2.2', 'تعيين قيادة أكاديمية متفرغة ومؤهلة (عميد للكلية أو رئيس للقسم) يحمل درجة الدكتوراه في التخصص وبخبرة أكاديمية مناسبة.', Scope.ALL_CORE, 2),
-    ('OPEN-STD-2', '2.3', 'توفر لوائح داخلية منظمة للقبول والتسجيل، الدراسة والامتحانات، والإرشاد الأكاديمي.', Scope.ALL_CORE, 3),
-
-    ('OPEN-STD-3', '3.1', 'إعداد وثيقة توصيف البرنامج متوافقة مع الإطار الوطني للمؤهلات (NQF) والمعايير المرجعية الوطنية (NARS).', Scope.ALL_CORE, 1),
-    ('OPEN-STD-3', '3.2', 'اكتمال الخطة الدراسية وتوزيع الساعات المعتمدة (متطلبات الجامعة، الكلية، التخصص الإجبارية والاختيارية).', Scope.ALL_CORE, 2),
-    ('OPEN-STD-3', '3.3', 'توفر توصيف تفصيلي (Course Specifications) لجميع مقررات المستوى الأول والثاني بنسبة 100%، ومخطط عام لبقية المستويات.', Scope.ALL_CORE, 3),
-    ('OPEN-STD-3', '3.4', 'تحديد استراتيجيات التدريس والتعلم وأساليب تقويم الطلاب بما يتناسب مع مخرجات التعلم المستهدفة (ILOs).', Scope.ALL_CORE, 4),
-
-    ('OPEN-STD-4', '4.1', 'توفر الحد الأدنى من أعضاء هيئة التدريس المتفرغين (حملة الدكتوراه) في التخصص الدقيق قبل بدء الدراسة (لا يقل عن 3 إلى 5 متفرغين ويزداد في الكليات الطبية والهندسية).', Scope.ALL_CORE, 1),
-    ('OPEN-STD-4', '4.2', 'وجود عقود عمل رسمية ومعتمدة للكادر الأكاديمي والفني (معيدين، فنيي مختبرات) تثبت تفرغهم للعمل بالجامعة.', Scope.ALL_CORE, 2),
-    ('OPEN-STD-4', '4.3', 'تناسب نسبة أعضاء هيئة التدريس إلى الطاقة الاستيعابية المقترحة للطلبة وفق المعايير المعتمدة لكل تخصص.', Scope.ALL_CORE, 3),
-
-    ('OPEN-STD-5', '5.1', 'توفر قاعات دراسية كافية ومجهزة بوسائل العرض الحديثة والتهوية والإضاءة ومطابقة لمعايير المساحة لكل طالب.', Scope.ALL_CORE, 1),
-    ('OPEN-STD-5', '5.2', 'تجهيز المختبرات والمعامل والورش التخصصية بالأجهزة والأدوات والمواد التشغيلية للمستويين الأول والثاني على الأقل، مع خطة زمنية للمستويات المتقدمة.', Scope.ALL_CORE, 2),
-    ('OPEN-STD-5', '5.3', 'توفر معامل حاسوب مجهزة بالبرمجيات التخصصية والإنترنت، وتوفر العيادات أو المستشفيات التعليمية (في الكليات الطبية والصحية).', Scope.ALL_CORE, 3),
-    ('OPEN-STD-5', '5.4', 'استيفاء اشتراطات الأمن والسلامة المهنية في المباني والمعامل والمخازن الكيميائية.', Scope.ALL_CORE, 4),
-
-    ('OPEN-STD-6', '6.1', 'توفر مكتبة مركزية أو فرعية تحتوي على مراجع وكتب حديثة (ورقية وإلكترونية) تغطي كافة مقررات البرنامج بالعربية والإنجليزية.', Scope.ALL_CORE, 1),
-    ('OPEN-STD-6', '6.2', 'الاشتراك في قواعد بيانات علمية رقمية وتوفير قاعات مطالعة تتناسب مع أعداد الطلبة المتوقعة.', Scope.ALL_CORE, 2),
-
-    ('OPEN-STD-7', '7.1', 'وجود موازنة تقديرية معتمدة ومخصصة للبرنامج أو الكلية للسنوات الأربع/الخمس الأولى تغطي رواتب الكادر والصيانة وتطوير المعامل.', Scope.ALL_CORE, 1),
-    ('OPEN-STD-7', '7.2', 'ضمان الاستدامة المالية وعدم الاعتماد الكلي على رسوم الطلاب في السنة الأولى لتغطية التجهيزات الأساسية.', Scope.ALL_CORE, 2),
-
-    # --- 3 Additional Program-Specific Indicators ---
-    ('OPEN-STD-3', 'PROG-1', 'مصفوفة اتساق مخرجات التعلم المستهدفة (ILOs) للبرنامج مع المعايير المرجعية الوطنية (NARS).', Scope.BACHELOR_PROGRAM, 10),
-    ('OPEN-STD-5', 'PROG-2', 'خطة التدريب الميداني أو السريري (التدريب الصيفي / الامتياز) واتفاقيات المستشفيات أو المصانع المستضيفة.', Scope.BACHELOR_PROGRAM, 10),
-    ('OPEN-STD-1', 'PROG-3', 'إثبات عدم الازدواجية الأكاديمية للبرنامج مع برامج قائمة في نفس الكلية.', Scope.BACHELOR_PROGRAM, 10),
-
-    # --- 3 Additional Postgraduate-Specific Indicators ---
-    ('OPEN-STD-1', 'PG-1', 'حصول برنامج البكالوريوس المناظر على الاعتماد الأكاديمي أو مرور دفعتين على تخرجه على الأقل.', Scope.POSTGRAD_PROGRAM, 20),
-    ('OPEN-STD-4', 'PG-2', 'توفر كادر أكاديمي متفرغ برتبة أستاذ (Professor) وأستاذ مشارك (Associate Professor) للإشراف على الرسائل العلمية.', Scope.POSTGRAD_PROGRAM, 20),
-    ('OPEN-STD-6', 'PG-3', 'توفر مختبرات بحثية متقدمة وقواعد بيانات بحثية عالمية ومجلة علمية محكمة.', Scope.POSTGRAD_PROGRAM, 20),
-
-    # --- 4 Additional Department-Specific Indicators ---
-    ('OPEN-STD-2', 'DEPT-1', 'تعيين رئيس قسم متفرغ يحمل درجة الدكتوراه في التخصص الدقيق.', Scope.DEPARTMENT, 30),
-    ('OPEN-STD-2', 'DEPT-2', 'تشكيل مجلس القسم ولجانه الفرعية (لجنة المناهج، لجنة الجودة، لجنة المعامل).', Scope.DEPARTMENT, 31),
-    ('OPEN-STD-4', 'DEPT-3', 'توفر الحد الأدنى للكادر التأسيسي للقسم (لا يقل عن 4 إلى 5 أعضاء هيئة تدريس متفرغين من حملة الدكتوراه لتغطية مجالات القسم).', Scope.DEPARTMENT, 30),
-    ('OPEN-STD-5', 'DEPT-4', 'تخصيص جناح إداري ومكاتب لأعضاء هيئة التدريس بالقسم ومخازن للمواد المختبرية.', Scope.DEPARTMENT, 30),
-
-    # --- 5 Additional College-Specific Sovereign Indicators ---
-    ('OPEN-STD-2', 'COL-1', 'القيادة والحوكمة: تعيين عميد للكلية ونواب للعميد (الشؤون الأكاديمية وشؤون الطلاب) وأمين عام للكلية وتشكيل مجلس الكلية.', Scope.COLLEGE, 40),
-    ('OPEN-STD-2', 'COL-2', 'وحدة ضمان الجودة: إنشاء وحدة لضمان الجودة والتطوير الأكاديمي داخل الكلية وتعيين مدير لها.', Scope.COLLEGE, 41),
-    ('OPEN-STD-5', 'COL-3', 'البنية التحتية المستقلة: مبنى متكامل للكلية، مدرجات كبرى، مكتبة فرعية، مرافق خدمية وصحية، وأنظمة إطفاء وسلامة معتمدة من الدفاع المدني.', Scope.COLLEGE, 40),
-    ('OPEN-STD-3', 'COL-4', 'تعدد الأقسام والبرامج: وجود خطة واضحة لافتتاح قسمين أو برنامجين أكاديميين على الأقل في آن واحد أو وفق جدول زمني ملزم.', Scope.COLLEGE, 40),
-    ('OPEN-STD-7', 'COL-5', 'الملاءة المالية المستقلة: وجود حساب وموازنة تشغيلية واستثمارية مستقلة للكلية تغطي تجهيزات 4 سنوات دراسية كاملة.', Scope.COLLEGE, 40),
-]
-
-# --- 13 Sector-Specific Opening Readiness Indicators (Medical / Engineering / Humanities) ---
-SECTOR_INDICATORS_SPEC = [
-    # 1. Medical & Health Sciences Sector (5 specialized indicators)
-    (
-        'OPEN-STD-5', 'MED-OPEN-1',
-        'توفر مستشفى تعليمي تابع للجامعة أو اتفاقية تدريب سريري رسمية وموثقة مع مستشفى معتمد بسعة سريرية تتناسب مع الطاقة الاستيعابية.',
-        Scope.ALL_CORE, AcademicSector.MEDICAL_HEALTH, 50,
-        'ملكية المستشفى التعليمي أو اتفاقية التدريب السريري المعتمدة من وزارة الصحة والسعة السريرية المخصصة.'
-    ),
-    (
-        'OPEN-STD-5', 'MED-OPEN-2',
-        'تجهيز معامل العلوم الطبية الأساسية (التشريح، الأنسجة، الفسيولوجيا، الكيمياء الحيوية، الأحياء الدقيقة) ومعمل المهارات والمحاكاة السريرية (Skills Lab).',
-        Scope.ALL_CORE, AcademicSector.MEDICAL_HEALTH, 51,
-        'كشوفات جرد أجهزة ومجسمات معامل التشريح والمحاكاة السريرية وفواتير التوريد ومحاضر المعاينة.'
-    ),
-    (
-        'OPEN-STD-4', 'MED-OPEN-3',
-        'توفر الكادر الأكاديمي والسريري المتفرغ (أطباء استشاريون واختصاصيون وحملة الدكتوراه في العلوم الأساسية والسريرية) وفق النسب المعتمدة من المجلس الطبي والوزارة.',
-        Scope.ALL_CORE, AcademicSector.MEDICAL_HEALTH, 50,
-        'كشوفات الكادر الطبي المتفرغ، تراخيص مزاولة المهنة من المجلس الطبي الأعلى، وعقود التفرغ.'
-    ),
-    (
-        'OPEN-STD-5', 'MED-OPEN-4',
-        'استيفاء معايير السلامة الحيوية (Biosafety) والتخلص الآمن من النفايات الطبية والكيماوية والتهوية المعملية وأنظمة التعقيم.',
-        Scope.ALL_CORE, AcademicSector.MEDICAL_HEALTH, 52,
-        'شهادة السلامة الحيوية، عقود التخلص من النفايات الطبية، وتجهيزات خزانات الأمان الحيوي.'
-    ),
-    (
-        'OPEN-STD-3', 'MED-OPEN-5',
-        'تضمين خطة التدريب السريري وسنة الامتياز (Internship / Clinical Rotations) وسجل المهارات السريرية (Logbook) ونظام التقييم الإكلينيكي (OSCE/OSPE).',
-        Scope.ALL_CORE, AcademicSector.MEDICAL_HEALTH, 50,
-        'دليل التدريب السريري وسنة الامتياز، نماذج سجل المهارات (Logbook)، ولائحة اختبارات OSCE.'
-    ),
-
-    # 2. Engineering & Technology Sector (4 specialized indicators)
-    (
-        'OPEN-STD-5', 'ENG-OPEN-1',
-        'تجهيز الورش الهندسية والمختبرات التخصصية ومعامل الحاسوب والبرمجيات الهندسية المرخصة (CAD/Simulation) بما يغطي مساقات التخصص.',
-        Scope.ALL_CORE, AcademicSector.ENGINEERING_TECH, 60,
-        'كشوفات الأجهزة الهندسية والورش، تراخيص البرمجيات التخصصية، ومخططات توزيع المعامل.'
-    ),
-    (
-        'OPEN-STD-4', 'ENG-OPEN-2',
-        'توفر مهندسي معامل وفنيي ورش متفرغين ومؤهلين لتشغيل وصيانة الأجهزة الهندسية والإشراف على السلامة أثناء التطبيق العملي.',
-        Scope.ALL_CORE, AcademicSector.ENGINEERING_TECH, 60,
-        'عقود توظيف مهندسي وفنيي المعامل، مؤهلاتهم، وجداول الإشراف المخبري.'
-    ),
-    (
-        'OPEN-STD-5', 'ENG-OPEN-3',
-        'تطبيق اشتراطات السلامة المهنية والصناعية ومعايرة الأجهزة القياسية في الورش والمعامل الكهربائية والميكانيكية والكيميائية.',
-        Scope.ALL_CORE, AcademicSector.ENGINEERING_TECH, 61,
-        'دليل السلامة المهنية بالورش، شهادات معايرة الأجهزة، وتجهيزات الإطفاء والإسعاف الأولي.'
-    ),
-    (
-        'OPEN-STD-3', 'ENG-OPEN-4',
-        'تضمين الخطة الدراسية لمقررات العلوم الأساسية والرياضيات والتصميم الهندسي ومشروع التخرج (Capstone Design) والتدريب الميداني الهندسي وفق NARS الهندسي.',
-        Scope.ALL_CORE, AcademicSector.ENGINEERING_TECH, 60,
-        'مصفوفة الساعات المعتمدة للعلوم الأساسية والتصميم الهندسي، لائحة مشروع التخرج، واتفاقيات التدريب.'
-    ),
-
-    # 3. Humanities, Education, Administration & Sharia/Law Sector (4 specialized indicators)
-    (
-        'OPEN-STD-6', 'HUM-OPEN-1',
-        'توفر مكتبة تخصصية غنية بالمراجع العربية والأجنبية والدوريات المحكمة وقواعد البيانات التربوية أو القانونية أو الإدارية الحديثة.',
-        Scope.ALL_CORE, AcademicSector.HUMANITIES_ADMIN, 70,
-        'فهرس المقتنيات الورقية والرقمية التخصصية واشتراكات قواعد البيانات العربية والعالمية.'
-    ),
-    (
-        'OPEN-STD-5', 'HUM-OPEN-2',
-        'توفر مرافق التطبيق العملي المناسبة للتخصص (معامل لغات، اتفاقيات مدارس للتربية العملية، محكمة صورية للقانون، أو معامل محاسبة وإحصاء للإدارة).',
-        Scope.ALL_CORE, AcademicSector.HUMANITIES_ADMIN, 70,
-        'اتفاقيات المدارس والمؤسسات للتدريب الميداني أو كشوفات معامل اللغات/المحاكاة الإدارية والقانونية.'
-    ),
-    (
-        'OPEN-STD-3', 'HUM-OPEN-3',
-        'مواءمة مخرجات التعلم ومواصفات الخريج مع المعايير المرجعية الوطنية (NARS الإنساني/الإداري/التربوي) واحتياجات سوق العمل المحلي والإقليمي.',
-        Scope.ALL_CORE, AcademicSector.HUMANITIES_ADMIN, 70,
-        'وثيقة مواصفات الخريج ومصفوفة المواءمة مع NARS واستطلاعات أرباب العمل والمستفيدين.'
-    ),
-    (
-        'OPEN-STD-1', 'HUM-OPEN-4',
-        'وجود خطة واضحة لتنمية مهارات البحث النوعي والكمي والتفكير النقدي وخدمة المجتمع والتوجيه المهني والتربوي للطلبة.',
-        Scope.ALL_CORE, AcademicSector.HUMANITIES_ADMIN, 70,
-        'خطة البحث العلمي وخدمة المجتمع للكلية/القسم وبرامج الأنشطة والتطبيق الميداني.'
-    ),
-]
+_CACHED_GUIDE_DATA = None
 
 
-def ensure_opening_standards_seeded():
-    """Idempotently seeds all 7 Opening Readiness Standards, 36 Baseline Indicators, and 13 Sector-Specific Indicators."""
-    std_map = {}
-    for code, title, order in CORE_STANDARDS:
-        obj, _ = OpeningReadinessStandard.objects.get_or_create(
-            code=code,
-            defaults={'title': title, 'order': order, 'is_active': True},
-        )
-        std_map[code] = obj
-
-    for std_code, ind_code, ind_title, scope, order in INDICATORS_SPEC:
-        OpeningReadinessIndicator.objects.get_or_create(
-            code=ind_code,
-            defaults={
-                'standard': std_map[std_code],
-                'title': ind_title,
-                'entity_scope': scope,
-                'academic_sector': AcademicSector.GENERAL,
-                'is_mandatory': True,
-                'is_active': True,
-                'order': order,
-            },
-        )
-
-    for std_code, ind_code, ind_title, scope, sector, order, evidences in SECTOR_INDICATORS_SPEC:
-        OpeningReadinessIndicator.objects.get_or_create(
-            code=ind_code,
-            defaults={
-                'standard': std_map[std_code],
-                'title': ind_title,
-                'entity_scope': scope,
-                'academic_sector': sector,
-                'suggested_evidences': evidences,
-                'is_mandatory': True,
-                'is_active': True,
-                'order': order,
-            },
-        )
+def load_program_establishment_2023_data():
+    global _CACHED_GUIDE_DATA
+    if _CACHED_GUIDE_DATA is None:
+        with open(DATA_JSON_PATH, 'r', encoding='utf-8') as f:
+            _CACHED_GUIDE_DATA = json.load(f)
+    return _CACHED_GUIDE_DATA
 
 
-def get_indicators_for_entity_type(entity_type, academic_sector=None):
+def ensure_opening_standards_seeded(force_sync=False):
     """
-    Returns the exact tailored queryset of active OpeningReadinessIndicators for the given
-    (entity_type, academic_sector):
-      - Base scopes: ALL_CORE + entity-specific scope (BACHELOR_PROGRAM / POSTGRAD_PROGRAM / DEPARTMENT / COLLEGE)
-      - Sector filter:
-          * When academic_sector is None or GENERAL -> returns GENERAL baseline indicators (100% backward compatible).
-          * When academic_sector is MEDICAL_HEALTH / ENGINEERING_TECH / HUMANITIES_ADMIN -> returns GENERAL + that sector's indicators!
+    Idempotently seeds all 8 Standards, 126 Weighted Indicators, and 190 Required Evidences
+    of «دليل استحداث برنامج أكاديمي 2023م», and removes legacy non-2023 OPEN-STD-* records.
+    """
+    # Fast-path check if already seeded with 2023 Guide and no legacy OPEN-STD-* exist
+    if (
+        not force_sync
+        and OpeningReadinessStandard.objects.filter(code__startswith='EST-STD-').count() == 8
+        and OpeningReadinessIndicator.objects.filter(code__startswith='EST-').count() >= 126
+        and OpeningRequiredEvidence.objects.filter(code__startswith='EV-').count() >= 190
+        and not OpeningReadinessStandard.objects.filter(code__startswith='OPEN-STD-').exists()
+    ):
+        return
+
+    guide_data = load_program_establishment_2023_data()
+
+    with transaction.atomic():
+        # 1. Remove obsolete legacy OPEN-STD-* standards (College / Dept / Postgrad tracks removed)
+        legacy_qs = OpeningReadinessStandard.objects.filter(code__startswith='OPEN-STD-')
+        if legacy_qs.exists():
+            legacy_qs.delete()
+
+        # 2. Seed / sync the 8 Weighted Standards, 126 Indicators, and 190 Evidences
+        for std_data in guide_data:
+            std_obj, _ = OpeningReadinessStandard.objects.update_or_create(
+                code=std_data['code'],
+                defaults={
+                    'title': std_data['title'],
+                    'description': std_data.get('description', ''),
+                    'weight_percent': Decimal(str(std_data['weight'])),
+                    'order': std_data['num'],
+                    'is_active': True,
+                },
+            )
+
+            ind_order = 0
+            for sub in std_data['sub_standards']:
+                sub_code = sub['code']
+                sub_title = sub['title']
+                sub_desc = sub.get('description', '')
+                evidences = sub.get('evidences', [])
+                ev_summary = ' | '.join(evidences[:3])
+                if len(evidences) > 3:
+                    ev_summary += f" (+{len(evidences) - 3} وثائق أخرى في قائمة الأدلة)"
+
+                # Seed indicators under this sub-standard
+                for ind in sub['indicators']:
+                    ind_order += 1
+                    OpeningReadinessIndicator.objects.update_or_create(
+                        code=ind['code'],
+                        defaults={
+                            'standard': std_obj,
+                            'sub_standard_code': sub_code,
+                            'sub_standard_title': sub_title,
+                            'sub_standard_description': sub_desc,
+                            'title': ind['title'],
+                            'max_score': Decimal(str(ind['max_score'])),
+                            'is_critical_veto': bool(ind.get('is_critical_veto', False)),
+                            'facility_group': ind.get('facility_group', OpeningReadinessIndicator.FacilityGroup.NONE),
+                            'entity_scope': OpeningReadinessIndicator.EntityScope.BACHELOR_PROGRAM,
+                            'academic_sector': ind.get('academic_sector', AcademicSector.GENERAL),
+                            'suggested_evidences': ev_summary,
+                            'is_mandatory': True,
+                            'is_active': True,
+                            'order': ind_order,
+                        },
+                    )
+
+                # Seed official numbered evidences under this sub-standard
+                for ev_idx, ev_text in enumerate(evidences, start=1):
+                    ev_code = f"EV-{sub_code}-{ev_idx:02d}"
+                    OpeningRequiredEvidence.objects.update_or_create(
+                        code=ev_code,
+                        defaults={
+                            'standard': std_obj,
+                            'sub_standard_code': sub_code,
+                            'sub_standard_title': sub_title,
+                            'title': ev_text,
+                            'facility_group': sub.get('facility_group', OpeningReadinessIndicator.FacilityGroup.NONE),
+                            'academic_sector': sub.get('academic_sector', AcademicSector.GENERAL),
+                            'order': ev_idx,
+                            'is_active': True,
+                        },
+                    )
+
+
+def _infer_facility_track(program_facility_track=None, academic_sector=None):
+    Track = OpeningRequest.ProgramFacilityTrack
+    if program_facility_track and program_facility_track in dict(Track.choices):
+        return program_facility_track
+    if academic_sector == AcademicSector.ENGINEERING_TECH:
+        return Track.ENGINEERING_TECH
+    if academic_sector == AcademicSector.MEDICAL_HEALTH:
+        return Track.MEDICAL_HEALTH
+    if academic_sector == AcademicSector.HUMANITIES_ADMIN:
+        return Track.HUMANITIES_ADMIN
+    return Track.GENERAL_SCIENTIFIC
+
+
+def _allowed_facility_groups(program_facility_track, has_labs=True):
+    FG = OpeningReadinessIndicator.FacilityGroup
+    Track = OpeningRequest.ProgramFacilityTrack
+
+    allowed = [FG.NONE, FG.CLASSROOMS, FG.OTHER_FACILITY]
+    if has_labs:
+        allowed.append(FG.LABS)
+
+    if program_facility_track == Track.ENGINEERING_TECH:
+        allowed.append(FG.WORKSHOPS_ENG)
+    elif program_facility_track == Track.AGRICULTURAL:
+        allowed.append(FG.FARMS_AGRI)
+    elif program_facility_track in (Track.MEDICAL_HEALTH, Track.MEDICAL_SURGERY):
+        allowed.append(FG.HOSPITALS_MED)
+    return allowed
+
+
+def get_indicators_for_entity_type(
+    entity_type=None,
+    academic_sector=None,
+    program_facility_track=None,
+    has_labs=True,
+):
+    """
+    Returns the exact active OpeningReadinessIndicators from the 2023 Program Establishment Guide
+    matching (program_facility_track, has_labs):
+      - All indicators of Standards 1, 2, 3, 4, 5, 7, 8
+      - Standard 6 baseline + LABS (if has_labs) + ONE sector-specific sub-standard
+        (6-4 Workshops for Engineering / 6-9 Farms for Agricultural / 6-10 Hospitals for Medical).
     """
     ensure_opening_standards_seeded()
-    scopes = [Scope.ALL_CORE]
-    if entity_type == OpeningRequest.EntityType.BACHELOR_PROGRAM:
-        scopes.append(Scope.BACHELOR_PROGRAM)
-    elif entity_type == OpeningRequest.EntityType.POSTGRAD_PROGRAM:
-        scopes.extend([Scope.BACHELOR_PROGRAM, Scope.POSTGRAD_PROGRAM])
-    elif entity_type == OpeningRequest.EntityType.DEPARTMENT:
-        scopes.append(Scope.DEPARTMENT)
-    elif entity_type == OpeningRequest.EntityType.COLLEGE:
-        scopes.append(Scope.COLLEGE)
+    track = _infer_facility_track(program_facility_track, academic_sector)
+    allowed_fg = _allowed_facility_groups(track, has_labs=has_labs)
 
-    allowed_sectors = [AcademicSector.GENERAL]
-    if academic_sector and academic_sector != AcademicSector.GENERAL:
-        allowed_sectors.append(academic_sector)
-
-    qs = OpeningReadinessIndicator.objects.select_related('standard').filter(
+    return OpeningReadinessIndicator.objects.select_related('standard').filter(
         is_active=True,
         standard__is_active=True,
-        entity_scope__in=scopes,
-        academic_sector__in=allowed_sectors,
+        facility_group__in=allowed_fg,
     ).order_by('standard__order', 'order', 'code')
 
-    # For single program opening inside an existing college, lighten full-college org structure (2.1)
-    if entity_type in [OpeningRequest.EntityType.BACHELOR_PROGRAM, OpeningRequest.EntityType.POSTGRAD_PROGRAM]:
-        qs = qs.exclude(code='2.1')
-    return qs
+
+def get_evidences_for_program(
+    academic_sector=None,
+    program_facility_track=None,
+    has_labs=True,
+):
+    """
+    Returns the exact active OpeningRequiredEvidence items (~175–180 items)
+    matching (program_facility_track, has_labs).
+    """
+    ensure_opening_standards_seeded()
+    track = _infer_facility_track(program_facility_track, academic_sector)
+    allowed_fg = _allowed_facility_groups(track, has_labs=has_labs)
+
+    return OpeningRequiredEvidence.objects.select_related('standard').filter(
+        is_active=True,
+        standard__is_active=True,
+        facility_group__in=allowed_fg,
+    ).order_by('standard__order', 'sub_standard_code', 'order', 'code')

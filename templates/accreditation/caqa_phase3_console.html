@@ -1,0 +1,863 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}المرحلة الثالثة: فحص الجاهزية وتشكيل واعتماد فريق التقييم الخارجي — {{ app.application_number }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-primary">
+                <i class="fa-solid fa-users-gear me-2"></i>
+                المرحلة الثالثة: الفحص الأولي للجاهزية وتشكيل واعتماد فريق التقييم الخارجي
+            </h4>
+            <div class="text-muted small">
+                رقم الطلب: <span class="badge bg-dark font-monospace">{{ app.application_number }}</span>
+                &nbsp;|&nbsp; الجامعة: <strong>{{ app.institution.name }}</strong>
+                &nbsp;|&nbsp; الحالة: <span class="badge bg-primary">{{ app.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'accreditation:caqa_phase2_workspace' app.pk %}" class="btn btn-outline-success btn-sm">
+                <i class="fa-solid fa-folder-tree me-1"></i> ملف التقييم الذاتي والشواهد
+            </a>
+            <a href="{% url 'accreditation:application_detail' app.pk %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fa-solid fa-arrow-right me-1"></i> ملف الطلب
+            </a>
+        </div>
+    </div>
+
+    <!-- Official 7-Letter Stepper (أ - خ) -->
+    {% include 'accreditation/includes/seven_letter_stepper.html' %}
+
+    <!-- 5-Step Sub-Stepper (Stages ب -> ت -> ث) -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body py-3">
+            <div class="row row-cols-2 row-cols-md-5 g-2 text-center small">
+                <div class="col">
+                    <div class="p-2 rounded border h-100 {% if readiness_passed %}bg-success-subtle border-success{% elif readiness_pending_chairman %}bg-warning-subtle border-warning{% elif latest_readiness %}bg-light border-warning{% else %}bg-light{% endif %}">
+                        <div class="fw-bold">1. لجنة الجاهزية وقرار الرئيس (ب)</div>
+                        <div class="text-muted" style="font-size:.75rem;">
+                            {% if readiness_passed %}معتمدة من رئيس المجلس ✓{% elif readiness_pending_chairman %}بانتظار اعتماد رئيس المجلس{% elif latest_readiness %}{{ latest_readiness.get_result_display }}{% else %}فحص ≤ 30 يوماً{% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="p-2 rounded border h-100 {% if prelim_chairman_accepted %}bg-success-subtle border-success{% elif preliminary_team %}bg-info-subtle border-info{% elif app.status == 'PENDING_DESK_REVIEW_TEAM_FORMATION' %}bg-warning-subtle border-warning{% else %}bg-light{% endif %}">
+                        <div class="fw-bold">2. فريق المراجعة الأولية (ت)</div>
+                        <div class="text-muted" style="font-size:.75rem;">
+                            {% if prelim_chairman_accepted %}استلم الرئيس التقرير الأولي ✓{% elif preliminary_team %}قيد الفحص والتقرير الأولي (≤ 30ي){% elif app.status == 'PENDING_DESK_REVIEW_TEAM_FORMATION' %}تشكيل الفريق من رئيس المجلس{% else %}بعد اعتماد الجاهزية{% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="p-2 rounded border h-100 {% if proposal %}bg-success-subtle border-success{% elif prelim_chairman_accepted %}bg-warning-subtle border-warning{% else %}bg-light{% endif %}">
+                        <div class="fw-bold">3. مقترح الفريق الخارجي (ث)</div>
+                        <div class="text-muted" style="font-size:.75rem;">
+                            {% if proposal %}{{ proposal.proposal_number }}{% elif prelim_chairman_accepted %}مدير عام الاعتماد (≥3/≥5){% else %}بعد التقرير الأولي{% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="p-2 rounded border h-100 {% if proposal and proposal.approved_at %}bg-success-subtle border-success{% elif proposal and proposal.status == 'IN_BOARD_VOTING' %}bg-warning-subtle border-warning{% else %}bg-light{% endif %}">
+                        <div class="fw-bold">4. تصويت المجلس وإخطار 7ي (ث)</div>
+                        <div class="text-muted" style="font-size:.75rem;">
+                            {% if proposal %}{{ proposal.get_status_display }}{% else %}اعتماد المجلس + مهلة 7 أيام{% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="p-2 rounded border h-100 {% if proposal and proposal.status == 'RELEASED_TO_PANEL' %}bg-success-subtle border-success{% elif all_coi_signed %}bg-info-subtle border-info{% else %}bg-light{% endif %}">
+                        <div class="fw-bold">5. التكليف والنزاهة والالتزامات (ث)</div>
+                        <div class="text-muted" style="font-size:.75rem;">
+                            {% if proposal and proposal.status == 'RELEASED_TO_PANEL' %}أُطلق الملف للزيارة (ج){% elif all_coi_signed %}اكتمل COI — جاهز للإطلاق{% else %}توقيع النزاهة والالتزامات الـ 8{% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Auto-Pulled Internal QA Outputs Card (Reference for 2024 Readiness Verification) -->
+    {% include 'accreditation/_internal_qa_snapshot_card.html' %}
+
+    <div class="row g-4">
+        <!-- Left Column: Step 1 Readiness Check + Step 2 Panel Proposal -->
+        <div class="col-lg-5">
+            <!-- Step 1: Initial Administrative & Field Readiness Check (Oct 2024 Official Form) -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-light fw-bold d-flex justify-content-between align-items-center flex-wrap gap-1">
+                    <span>
+                        <i class="fa-solid fa-clipboard-check text-primary me-1"></i>
+                        1. لجنة التحقق من الجاهزية (المرحلة ب — مهلة ≤ 30 يوماً — دليل 2022م ص58)
+                    </span>
+                    <div class="d-flex gap-1 align-items-center">
+                        {% if readiness_30d_deadline and not readiness_passed %}
+                        <span class="badge {% if readiness_days_remaining < 0 %}bg-danger{% elif readiness_days_remaining <= 7 %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">
+                            <i class="fa-solid fa-hourglass-half me-1"></i>
+                            موعد اللجنة: {{ readiness_30d_deadline|date:"Y-m-d" }}
+                            ({% if readiness_days_remaining >= 0 %}متبقي {{ readiness_days_remaining }} يوم{% else %}متجاوز {{ readiness_days_remaining }} يوم{% endif %})
+                        </span>
+                        {% endif %}
+                        {% if draft_readiness %}
+                        <span class="badge bg-warning text-dark">مسودة محفوظة</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="card-body">
+                    <!-- Formed Readiness Verification Committee Box (Stage ب) -->
+                    {% if readiness_committee %}
+                    <div class="border border-primary rounded p-2 mb-3 bg-primary-subtle bg-opacity-25 small">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                            <strong class="text-primary">
+                                <i class="fa-solid fa-users-viewfinder me-1"></i> لجنة التحقق من الجاهزية المشكّلة من رئيس المجلس
+                            </strong>
+                            {% if readiness_committee.due_date %}
+                            <span class="badge bg-dark font-monospace">الموعد الأقصى: {{ readiness_committee.due_date|date:"Y-m-d" }}</span>
+                            {% endif %}
+                        </div>
+                        <div><strong>رئيس اللجنة:</strong> {{ readiness_committee.chair_user.get_full_name|default:readiness_committee.chair_user.username }} <span class="badge bg-light text-dark border">{{ readiness_committee.chair_user.get_role_display }}</span></div>
+                        {% if readiness_committee.members.all %}
+                        <div class="mt-1">
+                            <strong>الأعضاء:</strong>
+                            {% for rm in readiness_committee.members.all %}
+                            <span class="badge bg-white text-dark border me-1">{{ rm.get_full_name|default:rm.username }} ({{ rm.get_role_display }})</span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% if readiness_committee.formation_notes %}
+                        <div class="text-muted mt-1">{{ readiness_committee.formation_notes }}</div>
+                        {% endif %}
+                    </div>
+                    {% elif app.status == 'INITIAL_READINESS_CHECK' and not can_chairman_form_readiness_committee %}
+                    <div class="alert alert-warning py-2 small mb-3">
+                        <i class="fa-solid fa-user-clock me-1"></i>
+                        بانتظار قيام <strong>رئيس المجلس</strong> بتشكيل «لجنة التحقق من الجاهزية» (رئيس + أعضاء) لبدء الفحص المكتبي والميداني (≤ 30 يوماً).
+                    </div>
+                    {% endif %}
+
+                    <!-- Chairman Form / Update Readiness Verification Committee (Stage ب) -->
+                    {% if can_chairman_form_readiness_committee %}
+                    <div class="border border-warning rounded p-3 mb-3 bg-warning-subtle bg-opacity-25 small">
+                        <div class="fw-bold text-dark mb-2">
+                            <i class="fa-solid fa-user-plus text-primary me-1"></i>
+                            {% if readiness_committee %}تحديث تشكيل لجنة التحقق من الجاهزية (رئيس المجلس حصراً){% else %}تشكيل لجنة التحقق من الجاهزية (رئيس المجلس حصراً — دليل 2022م ص58){% endif %}
+                        </div>
+                        <form method="post" action="{% url 'accreditation:phase3_chairman_form_readiness_committee' app.pk %}" class="row g-2">
+                            {% csrf_token %}
+                            <div class="col-12">
+                                <label class="form-label small fw-bold mb-1">رئيس اللجنة <span class="text-danger">*</span></label>
+                                <select name="readiness_chair_user_id" class="form-select form-select-sm" required>
+                                    <option value="">-- اختر رئيس لجنة التحقق --</option>
+                                    {% for u in eligible_readiness_committee_users %}
+                                    <option value="{{ u.pk }}" {% if readiness_committee and readiness_committee.chair_user_id == u.pk %}selected{% endif %}>{{ u.get_full_name|default:u.username }} — {{ u.get_role_display }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold mb-1">أعضاء اللجنة (Ctrl للاختيار المتعدد)</label>
+                                <select name="readiness_member_user_ids" class="form-select form-select-sm" multiple size="3">
+                                    {% for u in eligible_readiness_committee_users %}
+                                    <option value="{{ u.pk }}" {% if readiness_committee and u in readiness_committee.members.all %}selected{% endif %}>{{ u.get_full_name|default:u.username }} — {{ u.get_role_display }}</option>
+                                    {% endfor %}
+                                </select>
+                                <div class="form-text" style="font-size:.72rem;">فصل صلاحيات صارم: مستبعد تلقائياً مدير عام الاعتماد والترخيص + أعضاء الدعم الفني (COI) + منسوبو الجامعة.</div>
+                            </div>
+                            <div class="col-12">
+                                <input type="text" name="formation_notes" class="form-control form-control-sm" value="{{ readiness_committee.formation_notes|default:'' }}" placeholder="توجيهات رئيس المجلس للجنة (اختياري)...">
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">
+                                    <i class="fa-solid fa-users-gear me-1"></i> {% if readiness_committee %}حفظ تحديث تشكيل لجنة التحقق{% else %}اعتماد تشكيل لجنة التحقق وإرسال التكليف (≤ 30 يوماً){% endif %}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                    {% endif %}
+
+                    <!-- Chairman Sovereign Ratification of Readiness Committee Recommendation (Guide 2022 p.58) -->
+                    {% if readiness_pending_chairman and latest_readiness %}
+                    <div class="card border-warning bg-warning-subtle mb-3 shadow-sm">
+                        <div class="card-body py-3">
+                            <h6 class="fw-bold text-dark mb-1">
+                                <i class="fa-solid fa-gavel text-warning me-1"></i>
+                                توصية لجنة التحقق من الجاهزية مرفوعة إلى رئيس المجلس للاعتماد النهائي (دليل 2022م ص58)
+                            </h6>
+                            <div class="small mb-2">
+                                التوصية المرفوعة: <span class="badge bg-dark">{{ latest_readiness.get_result_display }}</span>
+                                {% if latest_readiness.computed_readiness_summary %}
+                                &nbsp;|&nbsp; نسبة الجاهزية: <strong>{{ latest_readiness.computed_readiness_summary.composite_pct|default:"0" }}%</strong>
+                                {% endif %}
+                                &nbsp;|&nbsp; <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk latest_readiness.pk %}" target="_blank" class="fw-bold">عرض التقرير الرسمي A4 ↗</a>
+                            </div>
+                            <div class="small text-muted mb-2">{{ latest_readiness.report_summary }}</div>
+                            {% if can_chairman_approve_readiness %}
+                            <form method="post" action="{% url 'accreditation:phase3_chairman_approve_readiness' app.pk latest_readiness.pk %}" class="border-top border-warning pt-2 mt-2">
+                                {% csrf_token %}
+                                <div class="row g-2 mb-2">
+                                    <div class="col-md-12">
+                                        <label class="form-label small fw-bold mb-1">القرار النهائي لرئيس المجلس (وفق الخيارات النظامية الثلاثة — ص58):</label>
+                                        <select name="override_result" class="form-select form-select-sm fw-bold">
+                                            {% for val, lbl in readiness_result_choices %}
+                                            <option value="{{ val }}" {% if latest_readiness.result == val %}selected{% endif %}>{{ lbl }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="col-md-12">
+                                        <label class="form-label small fw-bold mb-1">توجيهات وملاحظات رئيس المجلس:</label>
+                                        <textarea name="chairman_notes" class="form-control form-control-sm" rows="2" placeholder="يُعتمد السير في استكمال إجراءات الاعتماد والانتقال للمرحلة (ت) لتشكيل فريق المراجعة المكتبية الأولية..."></textarea>
+                                    </div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="submit" name="chairman_action" value="APPROVE" class="btn btn-success btn-sm fw-bold flex-grow-1">
+                                        <i class="fa-solid fa-stamp me-1"></i> اعتماد القرار النهائي لرئيس المجلس
+                                    </button>
+                                    <button type="submit" name="chairman_action" value="RETURN_TO_COMMITTEE" class="btn btn-outline-danger btn-sm fw-bold">
+                                        <i class="fa-solid fa-rotate-left me-1"></i> إرجاع للجنة التحقق للتدقيق
+                                    </button>
+                                </div>
+                            </form>
+                            {% else %}
+                            <div class="alert alert-light border py-1 px-2 small mb-0">
+                                <i class="fa-solid fa-clock me-1 text-warning"></i> بانتظار اعتماد رئيس مجلس الاعتماد الأكاديمي لتوصية لجنة التحقق.
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if can_run_readiness_check and not readiness_passed %}
+                    <div class="alert alert-primary py-2 small mb-3">
+                        <i class="fa-solid fa-table-columns me-1"></i>
+                        <strong>الاستمارة الشاملة الواسعة (نموذج 2024م):</strong>
+                        تضم جدول المعلومات الأساسية (T2)، الوضع القانوني (T3)، المرفقات التأسيسية أ–و (T8)، الـ 18 بنداً (T4)،
+                        وفحص كل معيار ومؤشر وشاهد على حدة (<strong>نموذج 1–9</strong> للمؤسسي أو <strong>1–8</strong> للبرامجي) مع زر <strong>حفظ الكل دفعة واحدة</strong>.
+                    </div>
+                    <div class="d-grid gap-2 mb-3">
+                        <a href="{% url 'accreditation:phase3_readiness_workspace' app.pk %}" class="btn btn-primary fw-bold shadow-sm">
+                            <i class="fa-solid fa-clipboard-list me-1"></i>
+                            {% if draft_readiness %}
+                                استكمال استمارة الفحص الأولي الشاملة (مسودة محفوظة)
+                            {% else %}
+                                فتح استمارة الفحص الأولي الشاملة (معياراً بمعيار ومؤشراً بمؤشر وشاهداً بشاهد)
+                            {% endif %}
+                        </a>
+                    </div>
+                    {% elif readiness_checks %}
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <a href="{% url 'accreditation:phase3_readiness_workspace' app.pk %}" class="btn btn-outline-primary btn-sm fw-bold">
+                            <i class="fa-solid fa-eye me-1"></i> استعراض استمارة الفحص التفصيلية
+                        </a>
+                        {% if latest_readiness %}
+                        <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk latest_readiness.pk %}" target="_blank" class="btn btn-dark btn-sm fw-bold">
+                            <i class="fa-solid fa-print me-1"></i> تقرير الفحص الأولي (A4)
+                        </a>
+                        <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk latest_readiness.pk %}?download=doc" class="btn btn-outline-primary btn-sm fw-bold">
+                            <i class="fa-solid fa-file-word me-1"></i> حفظ Word
+                        </a>
+                        {% endif %}
+                    </div>
+                    {% elif is_dg_acc and app.status == 'INITIAL_READINESS_CHECK' %}
+                    <div class="alert alert-light border py-2 small mb-2">
+                        <i class="fa-solid fa-shield-halved text-primary me-1"></i>
+                        <strong>فصل الصلاحيات (المرحلة ب):</strong> تعبئة استمارة التحقق من الجاهزية (2024م) ورفع التوصية مخصصة حصراً لأعضاء «لجنة التحقق من الجاهزية» المشكّلة من رئيس المجلس؛ يقتصر دور مدير عام الاعتماد والترخيص هنا على الاطلاع والمتابعة الإدارية فقط.
+                        {% if draft_readiness %}
+                        <div class="mt-2">
+                            <a href="{% url 'accreditation:phase3_readiness_workspace' app.pk %}" class="btn btn-outline-secondary btn-sm py-0 fw-bold">
+                                <i class="fa-solid fa-eye me-1"></i> استعراض مسودة اللجنة (للقراءة فقط)
+                            </a>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    {% for chk in readiness_checks %}
+                    <div class="border rounded p-2 mt-2 small {% if chk.result == 'READY' %}bg-success-subtle border-success{% elif chk.result == 'INELIGIBLE_1Y' %}bg-danger-subtle border-danger{% else %}bg-warning-subtle border-warning{% endif %}">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 fw-bold">
+                            <span>{{ chk.get_result_display }}</span>
+                            <span class="text-muted font-monospace">{{ chk.checked_at|date:"Y-m-d" }}</span>
+                        </div>
+                        <div class="mt-1">{{ chk.report_summary }}</div>
+                        {% if chk.computed_readiness_summary %}
+                        <div class="mt-1 d-flex flex-wrap gap-1">
+                            <span class="badge bg-dark">الجاهزية التجميعية: {{ chk.computed_readiness_summary.composite_pct|default:0 }}%</span>
+                            <span class="badge bg-primary">مؤشرات مفحوصة: {{ chk.computed_readiness_summary.checked_ind|default:0 }}/{{ chk.computed_readiness_summary.total_ind|default:0 }}</span>
+                            <span class="badge bg-success">شواهد متوفرة: {{ chk.computed_readiness_summary.avail_ev|default:0 }}/{{ chk.computed_readiness_summary.total_ev|default:0 }}</span>
+                            {% if chk.computed_readiness_summary.claim_gap_count %}
+                            <span class="badge bg-danger">فجوة مطابقة: {{ chk.computed_readiness_summary.claim_gap_count }}</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                        {% if chk.check_deadline_date %}
+                        <div class="text-muted mt-1" style="font-size:.75rem;">الموعد النظامي لفحص الجاهزية (30 يوماً): <span class="font-monospace">{{ chk.check_deadline_date }}</span></div>
+                        {% endif %}
+                        {% if chk.deferral_until_date %}
+                        <div class="text-warning-emphasis mt-1"><strong>نهاية مهلة التأجيل (≤3 أشهر):</strong> <span class="font-monospace">{{ chk.deferral_until_date }}</span></div>
+                        {% endif %}
+                        {% if chk.reverify_until_date %}
+                        <div class="text-warning-emphasis mt-1"><strong>مهلة التأجيل وزيارة التحقق الثانية (≤6 أشهر — نموذج 2024م):</strong> حتى <span class="font-monospace">{{ chk.reverify_until_date }}</span></div>
+                        {% endif %}
+                        {% if chk.committee_chair_name or chk.readiness_visit_date %}
+                        <div class="mt-1 pt-1 border-top" style="font-size:.78rem;">
+                            <strong>لجنة التحقق الميداني (2024):</strong>
+                            {% if chk.readiness_visit_date %}تاريخ الزيارة: <span class="font-monospace">{{ chk.readiness_visit_date }}</span>{% endif %}
+                            {% if chk.is_second_verification_visit %}<span class="badge bg-info text-dark">زيارة ثانية</span>{% endif %}
+                            {% if chk.committee_members_list %}
+                            <div>الأعضاء: {% for cm in chk.committee_members_list %}{{ cm.name }} ({{ cm.role }}){% if not forloop.last %}، {% endif %}{% endfor %}</div>
+                            {% endif %}
+                            <div>مرحلة الدراسة الذاتية: {{ chk.get_ssr_progress_stage_display }} | بنود الوضع القانوني: {{ chk.legal_status_checklist|length }}/3 | بنود الجاهزية: {{ chk.ssr_readiness_18_items|length }}/18 | المرفقات أ–و: {{ chk.foundational_attachments_check|length }}/6</div>
+                        </div>
+                        {% endif %}
+                        {% if chk.ineligible_until_date %}
+                        <div class="text-danger mt-1"><strong>فرصة التأهيل والدعم الفني (عام كامل):</strong> حتى <span class="font-monospace">{{ chk.ineligible_until_date }}</span></div>
+                        {% endif %}
+                        {% if chk.deficiency_notes %}
+                        <div class="text-danger mt-1"><strong>التفاصيل والملاحظات:</strong> {{ chk.deficiency_notes }}</div>
+                        {% endif %}
+                        <div class="mt-2 pt-1 border-top d-flex gap-2">
+                            <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk chk.pk %}" target="_blank" class="btn btn-outline-dark btn-sm py-0 px-2 fw-bold">
+                                <i class="fa-solid fa-print me-1"></i> فتح تقرير الفحص A4
+                            </a>
+                            <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk chk.pk %}?download=doc" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold">
+                                <i class="fa-solid fa-file-word me-1"></i> تصدير Word
+                            </a>
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="text-muted small">لم يصدر تقرير فحص أولي رسمي للجاهزية بعد.</div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Stage (ت): Chairman Forms Preliminary Desk Review Team (≤ 30 Days — Strictly Chairman + Team, NOT DG Accreditation!) -->
+            {% if can_chairman_form_prelim_team or preliminary_team %}
+            <div class="card border-info shadow-sm mb-4">
+                <div class="card-header bg-info text-dark fw-bold d-flex justify-content-between align-items-center flex-wrap gap-1">
+                    <span>
+                        <i class="fa-solid fa-magnifying-glass-chart me-1"></i>
+                        المرحلة (ت): فريق المراجعة المكتبية الأولية والتقرير الأولي (≤ 30 يوماً — دليل 2022م ص58)
+                    </span>
+                    {% if preliminary_team %}
+                    <span class="badge bg-dark font-monospace">فريق (ت) مُشكّل</span>
+                    {% endif %}
+                </div>
+                <div class="card-body small">
+                    {% if can_chairman_form_prelim_team %}
+                    <div class="alert alert-info py-2 mb-3">
+                        <i class="fa-solid fa-shield-halved me-1"></i>
+                        <strong>صلاحية رئيس المجلس الحصرية (المرحلة ت):</strong>
+                        تشكيل فريق المراجعة المكتبية الأولية وتعيين منسّق المجلس للتواصل مع المؤسسة. يتولى هذا الفريق (وليس مدير عام الاعتماد) فحص التقييم الذاتي والشواهد وإصدار التقرير الأولي لرئيس المجلس خلال (30) يوماً.
+                    </div>
+                    <form method="post" action="{% url 'accreditation:phase3_chairman_form_prelim_team' app.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">رئيس فريق المراجعة المكتبية الأولية (مقيم معتمد أو عضو مجلس) *</label>
+                            <select name="prelim_chair_user_id" class="form-select form-select-sm" required>
+                                <option value="">— اختر رئيس فريق المراجعة الأولية —</option>
+                                {% for u in eligible_prelim_team_users %}
+                                <option value="{{ u.id }}">{{ u.get_full_name|default:u.username }} — {{ u.get_role_display }}{% if u.specialization %} ({{ u.specialization }}){% endif %}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">أعضاء فريق المراجعة الأولية الإضافيون (اختياري)</label>
+                            <select name="prelim_member_user_ids" class="form-select form-select-sm" multiple size="4">
+                                {% for u in eligible_prelim_team_users %}
+                                <option value="{{ u.id }}">{{ u.get_full_name|default:u.username }} — {{ u.get_role_display }}{% if u.specialization %} ({{ u.specialization }}){% endif %}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">منسّق المجلس مع المؤسسة (لقناة طلب الشواهد الإضافية — ص58)</label>
+                            <select name="council_coordinator_id" class="form-select form-select-sm">
+                                <option value="">— رئيس المجلس / اختر منسّقاً من المجلس —</option>
+                                {% for cu in coordinator_candidates %}
+                                <option value="{{ cu.id }}">{{ cu.get_full_name|default:cu.username }} ({{ cu.get_role_display }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold mb-1">توجيهات رئيس المجلس لفريق المراجعة الأولية</label>
+                            <textarea name="formation_notes" class="form-control form-control-sm" rows="2" placeholder="فحص ملفات الدراسة الذاتية والشواهد وطلب أي أدلة إضافية عبر منسّق المجلس وتسليم التقرير الأولي خلال 30 يوماً..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-info text-dark w-100 fw-bold shadow-sm">
+                            <i class="fa-solid fa-users-gear me-1"></i> تشكيل فريق المراجعة المكتبية الأولية وبدء مهلة الـ 30 يوماً
+                        </button>
+                    </form>
+                    {% elif preliminary_team %}
+                    <div class="mb-2">
+                        <div><strong>رئيس الفريق:</strong> {{ preliminary_team.chair_user.get_full_name|default:preliminary_team.chair_user.username }}</div>
+                        {% if preliminary_team.members.all %}
+                        <div><strong>الأعضاء:</strong> {% for pm in preliminary_team.members.all %}{{ pm.get_full_name|default:pm.username }}{% if not forloop.last %}، {% endif %}{% endfor %}</div>
+                        {% endif %}
+                        <div><strong>منسّق المجلس:</strong> {% if preliminary_team.council_coordinator %}{{ preliminary_team.council_coordinator.get_full_name|default:preliminary_team.council_coordinator.username }}{% else %}—{% endif %}</div>
+                        <div><strong>الموعد النظامي للتقرير الأولي (≤ 30 يوماً):</strong> <span class="font-monospace fw-bold">{{ preliminary_team.preliminary_due_date|date:"Y-m-d" }}</span></div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <a href="{% url 'accreditation:caqa_phase4_5_console' app.pk %}" class="btn btn-outline-primary btn-sm fw-bold">
+                            <i class="fa-solid fa-folder-open me-1"></i> فتح شاشة الفحص المكتبي وطلب الشواهد والتقرير الأولي
+                        </a>
+                    </div>
+                    {% if desk_report %}
+                    <div class="border rounded p-2 bg-light mt-2">
+                        <div class="fw-bold text-primary mb-1"><i class="fa-solid fa-file-lines me-1"></i> التقرير الأولي للمراجعة المكتبية (ص58)</div>
+                        <div class="mb-1">{{ desk_report.desk_findings|truncatechars:260 }}</div>
+                        {% if prelim_report_chairman_received %}
+                        <span class="badge bg-success"><i class="fa-solid fa-check-double me-1"></i> مستلم ومعتمد من رئيس المجلس (محفوظ تلقائياً للملف الجامع خ)</span>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                    {% if can_chairman_receive_prelim_report %}
+                    <form method="post" action="{% url 'accreditation:phase3_chairman_receive_prelim_report' app.pk %}" class="border border-warning rounded p-2 bg-warning-subtle mt-2">
+                        {% csrf_token %}
+                        <label class="form-label fw-bold mb-1 text-dark">قرار رئيس المجلس على التقرير الأولي المرفوع من الفريق:</label>
+                        <textarea name="chairman_review_notes" class="form-control form-control-sm mb-2" rows="2" placeholder="يُستلم التقرير الأولي ويُدرج في الملف الجامع (خ)، ويُوجّه مدير عام الاعتماد برفع مقترح فريق المراجعة الخارجية (المرحلة ث)..."></textarea>
+                        <div class="d-flex gap-2">
+                            <button type="submit" name="prelim_chairman_action" value="ACCEPT_AND_OPEN_STAGE_TH" class="btn btn-success btn-sm flex-fill fw-bold">
+                                <i class="fa-solid fa-stamp me-1"></i> استلام التقرير الأولي وفتح المرحلة (ث)
+                            </button>
+                            <button type="submit" name="prelim_chairman_action" value="RETURN_TO_TEAM" class="btn btn-outline-danger btn-sm fw-bold">
+                                إرجاع للفريق للاستكمال
+                            </button>
+                        </div>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Step 2: Propose External Panel (with COI Firewall) -->
+            {% if can_propose_panel %}
+            <div class="card border-primary shadow-sm mb-4">
+                <div class="card-header bg-primary text-white fw-bold">
+                    <i class="fa-solid fa-user-plus me-1"></i> المرحلة (ث): اقتراح فريق المراجعين الخارجيين (مشفوعاً بتقرير الملفات)
+                </div>
+                <div class="card-body">
+                    {% if blocked_reviewers %}
+                    <div class="alert alert-danger py-2 small">
+                        <i class="fa-solid fa-shield-halved me-1"></i>
+                        <strong>جدار تضارب المصالح (COI Firewall):</strong>
+                        تم استبعاد <strong>{{ blocked_reviewers|length }}</strong> محكّم/خبير تلقائياً لمشاركتهم في فريق الدعم الفني أو انتمائهم لنفس الجامعة.
+                    </div>
+                    {% endif %}
+                    <form method="post" action="{% url 'accreditation:phase3_propose_panel' app.pk %}">
+                        {% csrf_token %}
+                        {% if app.track == 'INSTITUTIONAL' %}
+                        <div class="alert alert-info py-2 small">
+                            <i class="fa-solid fa-users me-1"></i>
+                            <strong>ضابط الاعتماد المؤسسي (دليل مارس 2022م ص13):</strong>
+                            يجب ألا يقل إجمالي أعضاء فريق المقيمين الخارجيين المعتمدين عن <strong>(5) مقيمين</strong> (رئيس الفريق + 4 أعضاء على الأقل).
+                        </div>
+                        {% else %}
+                        <div class="alert alert-info py-2 small">
+                            <i class="fa-solid fa-users me-1"></i>
+                            <strong>ضابط الاعتماد البرامجي (دليل أبريل 2022م ص59):</strong>
+                            يجب ألا يقل إجمالي أعضاء فريق المقيمين الخارجيين المعتمدين عن <strong>(3) مقيمين</strong> (رئيس الفريق + عضوين على الأقل) بخبرة ≥ 5 سنوات.
+                        </div>
+                        {% endif %}
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">رئيس فريق التقييم الخارجي المقترح *</label>
+                            <select name="chair_user_id" class="form-select form-select-sm" required>
+                                <option value="">— اختر رئيس الفريق —</option>
+                                {% for u in eligible_reviewers %}
+                                <option value="{{ u.id }}">{{ u.get_full_name|default:u.username }} {% if u.specialization %}({{ u.specialization }}){% endif %}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">أعضاء فريق التقييم الخارجي المقترحون *</label>
+                            <select name="member_user_ids" class="form-select form-select-sm" multiple size="5" required>
+                                {% for u in eligible_reviewers %}
+                                <option value="{{ u.id }}">{{ u.get_full_name|default:u.username }} {% if u.specialization %}— {{ u.specialization }}{% endif %}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">سنوات خبرة رئيس الفريق (≥ 5 سنوات — ص59)</label>
+                                <input type="number" name="chair_experience_years" class="form-control form-control-sm" value="7" min="5" max="50">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">الحد الأدنى لخبرة الأعضاء (≥ 5 سنوات)</label>
+                                <input type="number" name="members_min_experience_years" class="form-control form-control-sm" value="5" min="5" max="50">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold">شرط القيادة الحكومية لرئيس الفريق (ص59)</label>
+                                <select name="chair_public_leadership" class="form-select form-select-sm">
+                                    <option value="1" selected>نعم — شغل منصباً قيادياً حكومياً لا يقل عن رئيس قسم</option>
+                                    <option value="0">لا (مخالف لشرط رئاسة الفريق)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">مبررات وتخصصات الفريق المقترح</label>
+                            <textarea name="proposal_rationale" class="form-control form-control-sm" rows="2" placeholder="خبراء معتمدون في التخصص الدقيق وضمان الجودة..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100 fw-bold">
+                            <i class="fa-solid fa-paper-plane me-1"></i> رفع تقرير الفريق المقترح إلى رئيس المجلس
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Right Column: Step 3 Board Session & Per-Member Voting + Step 4 Appointment & COI -->
+        <div class="col-lg-7">
+            {% if proposal %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                    <span class="fw-bold"><i class="fa-solid fa-people-group me-1"></i> مقترح فريق التقييم الخارجي ({{ proposal.proposal_number }})</span>
+                    <span class="badge bg-warning text-dark">{{ proposal.get_status_display }}</span>
+                </div>
+                <div class="card-body">
+                    <div class="small text-muted mb-3">
+                        آلية الاعتماد: <strong>{{ proposal.get_voting_mode_display }}</strong>
+                        {% if meeting %}
+                        &nbsp;|&nbsp; الجلسة: <strong class="font-monospace">{{ meeting.meeting_number }}</strong>
+                        ({{ meeting.get_status_display }})
+                        &nbsp;|&nbsp; النصاب: <span class="badge {% if meeting_quorum_met %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ meeting_confirmed_count }} / {{ meeting_quorum_required }}</span>
+                        {% endif %}
+                    </div>
+
+                    <!-- Chairman Opens Board Session or Circulation Vote -->
+                    {% if can_chairman_open_voting %}
+                    <form method="post" action="{% url 'accreditation:phase3_chairman_open_voting' proposal.pk %}" class="border rounded p-3 bg-primary-subtle mb-3">
+                        {% csrf_token %}
+                        <h6 class="fw-bold text-primary mb-2">إدراج مقترح الفريق للتصويت في مجلس الإدارة</h6>
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-7">
+                                <label class="form-label small fw-bold">آلية التصويت</label>
+                                <select name="voting_mode" class="form-select form-select-sm">
+                                    <option value="BOARD_SESSION" {% if proposal.voting_mode == 'BOARD_SESSION' %}selected{% endif %}>جلسة مجلس رسمية مكتملة النصاب</option>
+                                    <option value="CIRCULATION_VOTE" {% if proposal.voting_mode == 'CIRCULATION_VOTE' %}selected{% endif %}>التصويت بالتمرير (بند عاجل / بديل)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">
+                                    <i class="fa-solid fa-gavel me-1"></i> دعوة الأعضاء وفتح التصويت
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                    {% endif %}
+
+                    <!-- Board Quorum & Session Start Controls -->
+                    {% if can_confirm_attendance or can_start_meeting %}
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        {% if can_confirm_attendance %}
+                        <form method="post" action="{% url 'accreditation:phase3_board_session_action' proposal.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="session_action" value="CONFIRM_ATTENDANCE">
+                            <button type="submit" class="btn btn-outline-success btn-sm fw-bold">
+                                <i class="fa-solid fa-user-check me-1"></i> تأكيد حضوري للجلسة
+                            </button>
+                        </form>
+                        {% endif %}
+                        {% if can_start_meeting %}
+                        <form method="post" action="{% url 'accreditation:phase3_board_session_action' proposal.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="session_action" value="START_SESSION">
+                            <button type="submit" class="btn btn-success btn-sm fw-bold">
+                                <i class="fa-solid fa-play me-1"></i> بدء الجلسة وفتح التصويت (بعد النصاب)
+                            </button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <!-- Members Table + Inline Board Voting -->
+                    <form method="post" action="{% url 'accreditation:phase3_board_vote_members' proposal.pk %}">
+                        {% csrf_token %}
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle small">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>المرشح</th>
+                                        <th>الصفة</th>
+                                        <th>الحالة</th>
+                                        <th>التصويت</th>
+                                        <th>التكليف و COI</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for r in member_rows %}
+                                    <tr>
+                                        <td>
+                                            <strong>{{ r.member.user.get_full_name|default:r.member.user.username }}</strong>
+                                            {% if r.member.is_replacement %}<span class="badge bg-info text-dark">بديل</span>{% endif %}
+                                            <div class="text-muted" style="font-size:.75rem;">{{ r.member.specialization_note }}</div>
+                                        </td>
+                                        <td>{% if r.member.is_chair %}<span class="badge bg-dark">رئيس الفريق</span>{% else %}عضو{% endif %}</td>
+                                        <td>
+                                            <span class="badge {% if r.member.status == 'APPROVED' %}bg-success{% elif r.member.status == 'REJECTED' %}bg-danger{% elif r.member.status == 'REPLACED' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+                                                {{ r.member.get_status_display }}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="text-success fw-bold">موافق: {{ r.approves }}</span> |
+                                            <span class="text-danger fw-bold">معترض: {{ r.objects }}</span>
+                                            {% if can_vote_members and r.member.status == 'PROPOSED' %}
+                                            <div class="mt-1 d-flex gap-2">
+                                                <label class="small"><input type="radio" name="vote_{{ r.member.pk }}" value="APPROVE" {% if r.my_vote and r.my_vote.vote == 'APPROVE' %}checked{% endif %}> موافق</label>
+                                                <label class="small text-danger"><input type="radio" name="vote_{{ r.member.pk }}" value="OBJECT" {% if r.my_vote and r.my_vote.vote == 'OBJECT' %}checked{% endif %}> معترض</label>
+                                            </div>
+                                            <input type="text" name="reason_{{ r.member.pk }}" class="form-control form-control-sm mt-1" placeholder="سبب الاعتراض (إن وجد)" value="{{ r.my_vote.reason|default:'' }}">
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if r.member.coi_signed_at %}
+                                                <span class="badge bg-success"><i class="fa-solid fa-check"></i> وقّع إقرار النزاهة</span>
+                                            {% elif r.member.appointment_sent_at %}
+                                                <span class="badge bg-warning text-dark">بانتظار إقرار النزاهة</span>
+                                            {% else %}
+                                                <span class="text-muted">—</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% if can_vote_members %}
+                        <button type="submit" class="btn btn-primary btn-sm fw-bold mb-3">
+                            <i class="fa-solid fa-check-to-slot me-1"></i> تسجيل تصويتي على أعضاء الفريق
+                        </button>
+                        {% endif %}
+                    </form>
+
+                    <!-- Chairman Finalizes Board Voting -->
+                    {% if can_finalize_voting %}
+                    <form method="post" action="{% url 'accreditation:phase3_chairman_finalize_voting' proposal.pk %}" class="border-top pt-3 mt-2">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-dark btn-sm fw-bold">
+                            <i class="fa-solid fa-flag-checkered me-1"></i> إنهاء التصويت وإصدار نتائج الجلسة وإرسالها لمدير عام الاعتماد
+                        </button>
+                    </form>
+                    {% endif %}
+
+                    {% if proposal.decision_summary %}
+                    <div class="alert alert-secondary small mt-3 mb-2" style="white-space: pre-wrap;"><strong>ملخص قرار المجلس:</strong>
+{{ proposal.decision_summary }}</div>
+                    {% endif %}
+
+                    <!-- DG Accreditation Replaces Rejected Member -->
+                    {% if can_dg_replace %}
+                    <div class="border border-danger rounded p-3 bg-danger-subtle mt-3">
+                        <h6 class="fw-bold text-danger mb-2">استبدال عضو مرفوض في فريق التقييم الخارجي</h6>
+                        {% for r in member_rows %}
+                        {% if r.member.status == 'REJECTED' %}
+                        <form method="post" action="{% url 'accreditation:phase3_dg_replace_member' proposal.pk %}" class="row g-2 align-items-end mb-2">
+                            {% csrf_token %}
+                            <input type="hidden" name="rejected_member_id" value="{{ r.member.pk }}">
+                            <div class="col-md-4 small fw-bold">بديل عن: {{ r.member.user.get_full_name|default:r.member.user.username }}</div>
+                            <div class="col-md-4">
+                                <select name="replacement_user_id" class="form-select form-select-sm" required>
+                                    <option value="">— اختر البديل —</option>
+                                    {% for u in eligible_reviewers %}
+                                    <option value="{{ u.id }}">{{ u.get_full_name|default:u.username }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <select name="voting_mode" class="form-select form-select-sm">
+                                    <option value="CIRCULATION_VOTE">بالتمرير</option>
+                                    <option value="BOARD_SESSION">بجلسة</option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <button type="submit" class="btn btn-danger btn-sm w-100 fw-bold">استبدال</button>
+                            </div>
+                        </form>
+                        {% endif %}
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
+                    <!-- Official Guide 2022 (p. 58-59): University 7-Day Panel Notification & Objection Gate -->
+                    {% if proposal.status == 'APPROVED' or proposal.university_response_status != 'NOT_NOTIFIED' %}
+                    <div class="border rounded p-3 bg-light mt-3 small">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <span class="fw-bold text-primary">
+                                <i class="fa-solid fa-scale-balanced me-1"></i> إخطار الجامعة بأسماء الفريق وحق الاعتراض المسبب خلال 7 أيام (دليل 2022 ص58–59)
+                            </span>
+                            <span class="badge {% if proposal.university_response_status == 'APPROVED' or proposal.university_response_status == 'DEEMED_APPROVED' %}bg-success{% elif proposal.university_response_status == 'OBJECTED' %}bg-danger{% elif proposal.university_response_status == 'PENDING' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                                {{ proposal.get_university_response_status_display }}
+                            </span>
+                        </div>
+                        {% if proposal.university_objection_deadline %}
+                        <div class="text-muted mb-2">آخر موعد للرد أو الاعتراض المسبب: <strong class="font-monospace">{{ proposal.university_objection_deadline }}</strong>{% if proposal.university_coi_policy_signed %} | <span class="text-success fw-bold">✓ وقّعت الجامعة سياسة عدم تضارب المصالح</span>{% endif %}</div>
+                        {% endif %}
+                        {% if proposal.university_objection_reason %}
+                        <div class="alert alert-danger py-2 mb-2">
+                            <strong>مبررات اعتراض الجامعة:</strong> {{ proposal.university_objection_reason }}
+                            {% if proposal.objection_council_decision %}
+                            <div class="mt-1"><strong>بتّ المجلس:</strong> <span class="badge bg-dark">{{ proposal.objection_council_decision }}</span> {{ proposal.objection_decision_notes }}</div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+
+                        {% if proposal.re_notification_count %}
+                        <div class="small text-primary mb-2"><i class="fa-solid fa-rotate me-1"></i> عدد مرات إعادة الإخطار بعد الاستبدال: <strong>{{ proposal.re_notification_count }}</strong></div>
+                        {% endif %}
+
+                        {% if can_chairman_decide_objection %}
+                        <form method="post" action="{% url 'accreditation:phase3_council_decide_uni_objection' proposal.pk %}" class="border border-danger rounded p-2 bg-danger-subtle mb-2">
+                            {% csrf_token %}
+                            <div class="fw-bold text-danger mb-1"><i class="fa-solid fa-gavel me-1"></i> بتّ المجلس في اعتراض المؤسسة المسبب (دليل 2022م ص59):</div>
+                            <textarea name="objection_ruling_notes" class="form-control form-control-sm mb-2" rows="2" placeholder="مبررات قرار المجلس بقبول الاعتراض واستبدال العضو أو رفض الاعتراض وتثبيت الفريق..."></textarea>
+                            <div class="d-flex gap-2">
+                                <button type="submit" name="objection_ruling" value="ACCEPT_OBJECTION" class="btn btn-danger btn-sm flex-fill fw-bold">
+                                    <i class="fa-solid fa-user-xmark me-1"></i> قبول الاعتراض واستبدال العضو (وإعادة الإخطار)
+                                </button>
+                                <button type="submit" name="objection_ruling" value="REJECT_OBJECTION" class="btn btn-success btn-sm flex-fill fw-bold">
+                                    <i class="fa-solid fa-shield-check me-1"></i> رفض الاعتراض وتثبيت الفريق
+                                </button>
+                            </div>
+                        </form>
+                        {% endif %}
+
+                        {% if can_notify_university_panel %}
+                        <div class="alert alert-warning py-1 px-2 mb-2" style="font-size:.78rem;">
+                            <i class="fa-solid fa-circle-exclamation me-1"></i>
+                            <strong>إلزامي (دليل 2022م ص58–59):</strong> لا يُسمح بإرسال خطابات التكليف للفريق إلا بعد إخطار الجامعة ومنحها مهلة 7 أيام للموافقة وتوقيع سياسة عدم تضارب المصالح.
+                        </div>
+                        <form method="post" action="{% url 'accreditation:phase3_notify_university_panel' proposal.pk %}">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-primary btn-sm fw-bold">
+                                <i class="fa-solid fa-bell me-1"></i> إخطار الجامعة بأسماء الفريق المعتمد وفتح مهلة الـ 7 أيام (إلزامي)
+                            </button>
+                        </form>
+                        {% endif %}
+
+                        {% if can_university_respond_panel %}
+                        <form method="post" action="{% url 'accreditation:phase3_university_panel_response' proposal.pk %}" class="border-top pt-2 mt-2">
+                            {% csrf_token %}
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" name="confirm_coi_policy" id="chkUniCoiPolicy" value="1">
+                                <label class="form-check-label fw-bold" for="chkUniCoiPolicy">
+                                    تُقرّ الجامعة بالموافقة على أسماء فريق المراجعة الخارجية وتوقيع «سياسة عدم تضارب المصالح» (ص59).
+                                </label>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-5">
+                                    <select name="objected_member_id" class="form-select form-select-sm">
+                                        <option value="">— في حال الاعتراض: اختر العضو —</option>
+                                        {% for r in member_rows %}
+                                        {% if r.member.status == 'APPROVED' %}
+                                        <option value="{{ r.member.pk }}">{{ r.member.user.get_full_name|default:r.member.user.username }}</option>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="col-md-7">
+                                    <input type="text" name="university_objection_reason" class="form-control form-control-sm" placeholder="مبررات الاعتراض الموضوعي (إلزامي عند الاعتراض فقط)">
+                                </div>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button type="submit" name="uni_panel_decision" value="APPROVE" class="btn btn-success btn-sm flex-fill fw-bold">
+                                    <i class="fa-solid fa-check me-1"></i> موافقة الجامعة وتوقيع سياسة النزاهة
+                                </button>
+                                <button type="submit" name="uni_panel_decision" value="OBJECT" class="btn btn-outline-danger btn-sm fw-bold">
+                                    <i class="fa-solid fa-hand me-1"></i> تقديم اعتراض مسبب على عضو
+                                </button>
+                            </div>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <!-- Step 4a: DG Accreditation Sends Appointment Letters -->
+                    {% if can_dg_send_appointments %}
+                    <form method="post" action="{% url 'accreditation:phase3_dg_send_appointments' proposal.pk %}" class="mt-3">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-primary w-100 fw-bold">
+                            <i class="fa-solid fa-envelope-circle-check me-1"></i> إرسال خطابات التكليف بالمراجعة الخارجية لأعضاء الفريق المعتمدين
+                        </button>
+                    </form>
+                    {% endif %}
+
+                    <!-- Step 4b: Appointed Reviewer Accepts, Signs COI & Acknowledges 8 Obligations + 7 Rights -->
+                    {% if can_sign_my_coi %}
+                    <div class="card border-warning mt-3">
+                        <div class="card-header bg-warning-subtle fw-bold">قبول التكليف وتوقيع إقرار النزاهة والالتزامات الثمانية للمقيم الخارجي (دليل 2022م ص59–60)</div>
+                        <div class="card-body">
+                            <div class="border rounded p-2 bg-light mb-2" style="font-size:.78rem;">
+                                <div class="fw-bold text-primary mb-1">الالتزامات الثمانية لعضو فريق المراجعة الخارجية (ص59–60):</div>
+                                <ol class="mb-1 ps-3">
+                                    <li>الالتزام التام بالموضوعية والحياد والنزاهة وعدم تضارب المصالح.</li>
+                                    <li>المحافظة التامة على سرية كافة الوثائق والمعلومات والتقارير.</li>
+                                    <li>الاطلاع الدقيق المسبق على تقرير التقييم الذاتي والشواهد والأدلة.</li>
+                                    <li>حضور الدورة التدريبية التنشيطية والاجتماعات التحضيرية للفريق.</li>
+                                    <li>الالتزام بجدول وخطة الزيارة الميدانية وضوابط السلوك المهني.</li>
+                                    <li>العمل بروح الفريق الواحد والتنسيق الدائم مع رئيس الفريق.</li>
+                                    <li>الاستناد في الأحكام والتقديرات إلى الأدلة والبراهين الموثّقة فقط.</li>
+                                    <li>المشاركة الفاعلة في إعداد وتسليم التقرير النهائي خلال المدة المحددة (14 يوماً).</li>
+                                </ol>
+                                <div class="text-success fw-bold">الحقوق السبعة المكفولة من المجلس: التكليف الرسمي، الدورة التنشيطية، الدعم اللوجستي والمواصلات، التسهيلات الميدانية، الحماية من الضغوط، المستحقات المالية المعتمدة، وشهادة الخبرة/المشاركة.</div>
+                            </div>
+                            <form method="post" action="{% url 'accreditation:phase3_reviewer_sign_coi' my_member_row.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="obligations_8_gate_present" value="1">
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="confirm_coi_clean" id="chkCoiClean" value="1">
+                                    <label class="form-check-label small fw-bold" for="chkCoiClean">
+                                        أقرّ بقبول التكليف وبخلوّي التام من أي تضارب مصالح مالي أو أكاديمي أو أسري مع الجامعة محل التقييم.
+                                    </label>
+                                </div>
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="obligations_8_acknowledged" id="chkOblig8" value="1">
+                                    <label class="form-check-label small fw-bold text-primary" for="chkOblig8">
+                                        أتعهد بالالتزام الكامل بالالتزامات الثمانية للمقيم الخارجي الواردة في دليل نظام الجودة (ص59–60).
+                                    </label>
+                                </div>
+                                <div class="row g-2 mb-2 small">
+                                    <div class="col-md-6">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="refresher_training_completed" id="chkRefresher" value="1" checked>
+                                            <label class="form-check-label" for="chkRefresher">تأكيد استيفاء/جدولة الدورة التنشيطية (حقوق الفريق)</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="logistics_support_confirmed" id="chkLogistics" value="1" checked>
+                                            <label class="form-check-label" for="chkLogistics">تأكيد تنسيق الدعم اللوجستي والمستحقات</label>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mb-2">
+                                    <input type="text" name="conflict_details" class="form-control form-control-sm" placeholder="في حال الاعتذار لوجود تعارض مصالح، اذكر السبب هنا...">
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button type="submit" name="coi_decision" value="ACCEPT_CLEAN" class="btn btn-success btn-sm flex-fill fw-bold">
+                                        <i class="fa-solid fa-signature me-1"></i> قبول التكليف وتوقيع إقرار النزاهة والالتزامات الـ 8
+                                    </button>
+                                    <button type="submit" name="coi_decision" value="DECLARE_CONFLICT" class="btn btn-outline-danger btn-sm">
+                                        اعتذار لوجود تعارض مصالح
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- Step 4c: DG Accreditation Releases SSR & Evidences to Panel -->
+                    {% if can_dg_release_ssr %}
+                    <form method="post" action="{% url 'accreditation:phase3_dg_release_ssr' proposal.pk %}" class="mt-3">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-success w-100 fw-bold">
+                            <i class="fa-solid fa-folder-open me-1"></i> إرسال ملفات التقييم الذاتي والشواهد لفريق التقييم الخارجي (بدء المرحلة 4: المراجعة المكتبية)
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <div class="alert alert-info shadow-sm">
+                بعد استكمال <strong>الفحص الأولي للجاهزية</strong> بنتيجة (جاهز ومستوفٍ)، سيظهر هنا مقترح فريق التقييم الخارجي وجلسة اعتماد المجلس وإقرارات النزاهة.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

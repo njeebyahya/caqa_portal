@@ -40,7 +40,32 @@
     </div>
 </div>
 
-<!-- 5-Step Organizational Workflow Stepper (المسار التنظيمي الخماسي للتقرير النهائي) -->
+<!-- 5-Step Organizational Workflow Stepper (Legacy archival only) OR Modern Stage ح–خ Banner -->
+{% if is_rebuilt_app %}
+<div class="d-print-none card border-primary border-2 shadow-sm p-3 mb-4 bg-white">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h6 class="fw-bold text-primary mb-1">
+                <i class="fa-solid fa-book-open me-2"></i>
+                المرحلة (ح): التقرير النهائي ذو الفصول الأربعة (دليل أبريل 2022م ص61–62)
+            </h6>
+            <div class="small text-muted">
+                الحالة الحالية للطلب: <span class="badge bg-primary">{{ application.get_status_display }}</span>
+                {% if final_report.final_report_due_date %} | مهلة التسليم (≤ 14 يوماً): <span class="font-monospace fw-bold">{{ final_report.final_report_due_date|date:"Y-m-d" }}</span>{% endif %}
+                {% if tech_review_committee %} | لجنة المراجعة الفنية: <span class="badge {% if tech_review_committee.status == 'JOINT_MINUTES_READY' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ tech_review_committee.get_status_display }}</span>{% endif %}
+            </div>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'accreditation:caqa_phase4_5_console' application.pk %}#finalReportCard" class="btn btn-sm btn-primary fw-bold">
+                <i class="fa-solid fa-arrow-right me-1"></i> شاشة المرحلة (ح) واللجنة الفنية
+            </a>
+            <a href="{% url 'accreditation:caqa_phase6_console' application.pk %}" class="btn btn-sm btn-outline-danger fw-bold">
+                <i class="fa-solid fa-briefcase me-1"></i> الملف الجامع (خ — 7 مكونات)
+            </a>
+        </div>
+    </div>
+</div>
+{% else %}
 <div class="d-print-none card card-custom border-0 shadow-sm p-4 mb-4 bg-white">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <h6 class="fw-bold text-dark mb-0">
@@ -163,9 +188,10 @@
         {% endif %}
     </div>
 </div>
+{% endif %}
 
 <!-- ======================================================================= -->
-<!-- الوثيقة الرسمية للتقرير النهائي (12 قسماً منصوص عليها)                      -->
+<!-- الوثيقة الرسمية للتقرير النهائي (دليل أبريل 2022م ص61 + الملاحق)            -->
 <!-- ======================================================================= -->
 <div class="card card-custom border-0 shadow-lg p-5 bg-white mb-5" id="printableFinalReport">
     <!-- الغلاف والترويسة الحكومية الرسمية بالشعارات -->
@@ -218,8 +244,102 @@
                 <strong>حالة الملف في النظام:</strong>
                 <span class="badge bg-success">{{ application.get_status_display }}</span>
             </div>
+            {% if final_report.final_report_due_date %}
+            <div class="col-md-4">
+                <strong>مهلة التسليم (≤ 14 يوماً من انتهاء الزيارة):</strong>
+                <div class="font-monospace fw-bold text-primary">{{ final_report.final_report_due_date|date:"Y-m-d" }}</div>
+            </div>
+            {% endif %}
+            {% if final_report.submitted_to_chairman_at %}
+            <div class="col-md-4">
+                <strong>تاريخ الرفع الرسمي لرئيس المجلس:</strong>
+                <div class="font-monospace">{{ final_report.submitted_to_chairman_at|date:"Y-m-d H:i" }}</div>
+            </div>
+            {% endif %}
         </div>
     </div>
+
+    {% if final_report.chapter_1_intro or final_report.chapter_2_standards_compliance or final_report.chapter_3_strengths_and_proposals or final_report.chapter_4_accreditation_recommendations %}
+    <!-- ======================================================================= -->
+    <!-- الفصول الأربعة الرسمية للتقرير النهائي (دليل أبريل 2022م — ص61)          -->
+    <!-- ======================================================================= -->
+    <div class="mb-4 p-3 rounded border border-primary bg-primary bg-opacity-10">
+        <h5 class="fw-bold text-primary mb-1">
+            <i class="fa-solid fa-book-bookmark me-2"></i>
+            الهيكل الرسمي ذو الفصول الأربعة لتقرير فريق المراجعة الخارجية (دليل أبريل 2022م ص61)
+        </h5>
+        <div class="small text-muted">تُرفع هذه الفصول الأربعة مباشرةً إلى رئيس مجلس الاعتماد الأكاديمي خلال مدة لا تتجاوز 14 يوماً من انتهاء الزيارة الميدانية.</div>
+    </div>
+
+    <div class="mb-4">
+        <h5 class="fw-bold text-dark border-bottom pb-2 mb-3">
+            <span class="badge bg-primary me-2">الفصل الأول</span> المقدمة ونبذة عن المؤسسة/البرنامج ومنهجية الزيارة الميدانية
+        </h5>
+        <div class="p-3 bg-white border rounded text-dark" style="white-space: pre-wrap; line-height: 1.8;">{{ final_report.chapter_1_intro|default:"—" }}</div>
+    </div>
+
+    <div class="mb-4">
+        <h5 class="fw-bold text-dark border-bottom pb-2 mb-3">
+            <span class="badge bg-primary me-2">الفصل الثاني</span> مدى استيفاء المؤسسة/البرنامج لمعايير ومؤشرات الاعتماد
+        </h5>
+        <div class="p-3 bg-white border rounded text-dark" style="white-space: pre-wrap; line-height: 1.8;">{{ final_report.chapter_2_standards_compliance|default:"—" }}</div>
+        {% if site_visit and site_visit.educational_resources_evaluation %}
+        <div class="mt-3 p-3 bg-light border rounded small">
+            <strong class="text-primary d-block mb-1"><i class="fa-solid fa-flask me-1"></i> تقييم المصادر التعليمية والمكتبات والمعامل أثناء الزيارة الميدانية (ص60):</strong>
+            <div style="white-space: pre-wrap;">{{ site_visit.educational_resources_evaluation }}</div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="mb-4">
+        <h5 class="fw-bold text-success border-bottom pb-2 mb-3">
+            <span class="badge bg-success me-2">الفصل الثالث</span> نقاط القوة ومقترحات التحسين والتطوير
+        </h5>
+        <div class="p-3 bg-success bg-opacity-10 border border-success border-opacity-25 rounded text-dark" style="white-space: pre-wrap; line-height: 1.8;">{{ final_report.chapter_3_strengths_and_proposals|default:"—" }}</div>
+    </div>
+
+    <div class="mb-4">
+        <h5 class="fw-bold text-danger border-bottom pb-2 mb-3">
+            <span class="badge bg-danger me-2">الفصل الرابع</span> التوصيات النهائية للاعتماد الأكاديمي
+        </h5>
+        <div class="p-3 bg-warning bg-opacity-10 border border-warning rounded text-dark" style="white-space: pre-wrap; line-height: 1.8;">{{ final_report.chapter_4_accreditation_recommendations|default:"—" }}</div>
+    </div>
+    {% endif %}
+
+    {% if final_report.council_recommendations_memo or final_report.uni_recommendations_reply_text or tech_review_committee %}
+    <!-- ======================================================================= -->
+    <!-- المرحلة (ح): توصيات المجلس، رد الجامعة الرسمي، والمحضر المشترك للجنة الفنية -->
+    <!-- ======================================================================= -->
+    <div class="mb-4 p-3 rounded border border-dark bg-light">
+        <h5 class="fw-bold text-dark border-bottom pb-2 mb-3">
+            <i class="fa-solid fa-handshake-angle text-primary me-2"></i>
+            مخرجات المرحلة (ح): توصيات المجلس، رد المؤسسة الرسمي، وتقرير لجنة المراجعة الفنية (ص61–62)
+        </h5>
+        {% if final_report.council_recommendations_memo %}
+        <div class="mb-3 p-3 bg-white border rounded small">
+            <strong class="text-primary d-block mb-1">1) مذكرة توصيات المجلس المرسلة للمؤسسة ({% if final_report.recommendations_sent_to_uni_at %}{{ final_report.recommendations_sent_to_uni_at|date:"Y-m-d" }}{% else %}—{% endif %}):</strong>
+            <div style="white-space: pre-wrap;">{{ final_report.council_recommendations_memo }}</div>
+        </div>
+        {% endif %}
+        {% if final_report.uni_recommendations_reply_text %}
+        <div class="mb-3 p-3 bg-white border border-success rounded small">
+            <strong class="text-success d-block mb-1">2) الرد الرسمي للمؤسسة على توصيات المجلس ({% if final_report.uni_recommendations_reply_at %}{{ final_report.uni_recommendations_reply_at|date:"Y-m-d" }}{% else %}—{% endif %}):</strong>
+            <div style="white-space: pre-wrap;">{{ final_report.uni_recommendations_reply_text }}</div>
+        </div>
+        {% endif %}
+        {% if tech_review_committee %}
+        <div class="p-3 bg-white border border-primary rounded small">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <strong class="text-primary">3) لجنة المراجعة الفنية الإلزامية من أعضاء المجلس والمحضر المشترك:</strong>
+                <span class="badge {% if tech_review_committee.status == 'JOINT_MINUTES_READY' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ tech_review_committee.get_status_display }}</span>
+            </div>
+            <div><strong>رئيس اللجنة:</strong> {% if tech_review_committee.chair_member %}{{ tech_review_committee.chair_member.get_full_name|default:tech_review_committee.chair_member.username }}{% else %}—{% endif %}</div>
+            {% if tech_review_committee.review_findings %}<div class="mt-2"><strong>ملاحظات المراجعة الفنية:</strong> <span style="white-space: pre-wrap;">{{ tech_review_committee.review_findings }}</span></div>{% endif %}
+            {% if tech_review_committee.joint_discussion_minutes %}<div class="mt-2 p-2 bg-success bg-opacity-10 rounded border border-success"><strong>المحضر المشترك المعتمد مع رئيس الفريق الخارجي:</strong> <div style="white-space: pre-wrap;">{{ tech_review_committee.joint_discussion_minutes }}</div></div>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
 
     <!-- 2. الملخص التنفيذي -->
     <div class="mb-4">

@@ -46,9 +46,20 @@
                                 <input type="hidden" name="backup_id" value="{{ b.id }}">
                                 <button type="submit" class="btn btn-sm btn-outline-primary fw-bold">فحص السلامة</button>
                             </form>
+                            <a href="{% url 'accounts:sysadmin_download_backup' b.id %}" class="btn btn-sm btn-outline-success fw-bold" title="تحميل ملف النسخة الاحتياطية">
+                                <i class="fa-solid fa-download me-1"></i> تحميل
+                            </a>
                             <button type="button" class="btn btn-sm btn-outline-danger fw-bold" data-bs-toggle="modal" data-bs-target="#restoreModal{{ b.id }}">
                                 استعادة محمية
                             </button>
+                            <form method="POST" class="d-inline" onsubmit="return confirm('هل تريد حذف النسخة الاحتياطية ({{ b.backup_name }}) نهائياً؟');">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="delete_backup">
+                                <input type="hidden" name="backup_id" value="{{ b.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="حذف النسخة القديمة">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </form>
                         </div>
 
                         <!-- Protected Restore Modal -->

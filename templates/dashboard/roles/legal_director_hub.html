@@ -31,6 +31,8 @@
         </div>
     </div>
 
+    {% include 'accreditation/includes/caqa_6phase_hub_panel.html' %}
+
     <div class="row g-3">
         <!-- Sidebar: 3 Departments -->
         <div class="col-lg-3">
@@ -214,7 +216,7 @@
 
                     {% if sec1_reviewed_grievances %}
                     <h6 class="fw-bold border-top pt-3 mt-3"><i class="fa-solid fa-history me-1 text-secondary"></i> أحدث التظلمات المفحوصة قانونياً</h6>
-                    <div class="table-responsive">
+                    <div class="table-responsive mb-4">
                         <table class="table table-sm table-bordered align-middle small mb-0">
                             <thead class="table-light">
                                 <tr><th>رقم التظلم</th><th>المؤسسة</th><th>الحالة الحالية</th><th>عرض</th></tr>
@@ -232,6 +234,41 @@
                         </table>
                     </div>
                     {% endif %}
+
+                    <!-- لجان التحقيق في الشكاوى الرسمية ضد المؤسسات المعتمدة (عضو الشؤون القانونية — دليل أبريل 2022 ص64–65 — 10 أيام) -->
+                    <div class="border-top pt-3 mt-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <h6 class="fw-bold text-danger mb-0">
+                                <i class="fa-solid fa-envelope-open-text me-1"></i>
+                                لجان التحقيق في الشكاوى الرسمية (ممثل الشؤون القانونية — دليل أبريل 2022 ص65 — مهلة 10 أيام)
+                                <span class="badge bg-danger ms-1">{{ sec1_complaints|length }}</span>
+                            </h6>
+                            <a href="{% url 'grievances:complaints_list' %}" class="btn btn-sm btn-outline-danger py-0 fw-bold">سجل الشكاوى الكامل</a>
+                        </div>
+                        {% if sec1_complaints %}
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle small mb-0">
+                                <thead class="table-light">
+                                    <tr><th>رقم الشكوى</th><th>المؤسسة</th><th>الموضوع</th><th>موعد تقرير اللجنة (10ي)</th><th>الحالة</th><th>الإجراء</th></tr>
+                                </thead>
+                                <tbody>
+                                    {% for c in sec1_complaints %}
+                                    <tr>
+                                        <td class="font-monospace fw-bold"><a href="{% url 'grievances:complaint_detail' c.pk %}">{{ c.complaint_number }}</a></td>
+                                        <td>{{ c.institution.name }}</td>
+                                        <td>{{ c.subject|truncatechars:50 }}</td>
+                                        <td class="font-monospace">{{ c.committee_report_deadline|date:"Y-m-d"|default:"—" }}</td>
+                                        <td><span class="badge {% if c.status == 'UNDER_INVESTIGATION' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ c.get_status_display }}</span></td>
+                                        <td><a href="{% url 'grievances:complaint_detail' c.pk %}" class="btn btn-xs btn-danger py-0 px-2 fw-bold">مراجعة وتقرير التحقيق</a></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <div class="alert alert-light border small text-muted mb-0">لا توجد لجان تحقيق في شكاوى رسمية مكلّف بها حالياً.</div>
+                        {% endif %}
+                    </div>
                 </div>
             </div>
 
@@ -327,7 +364,7 @@
                                 <tbody>
                                     {% for sv in sec2_standards_under_review %}
                                     <tr>
-                                        <td class="fw-bold">{{ sv.title }} <span class="badge bg-light text-dark border">{{ sv.version_code }}</span></td>
+                                        <td class="fw-bold">{{ sv.title }} <span class="badge bg-light text-dark border">{{ sv.version_number }}</span></td>
                                         <td>{{ sv.get_track_display }}</td>
                                         <td class="text-muted">{{ sv.legal_reference|default:"قانون إنشاء المجلس واللوائح الوزارية" }}</td>
                                         <td><a href="{% url 'standards:manage_dashboard' %}" class="btn btn-sm btn-primary py-0 fw-bold">مراجعة الإصدار</a></td>
@@ -338,6 +375,41 @@
                         </div>
                         {% else %}
                         <div class="alert alert-light border text-muted mb-0">لا توجد إصدارات معايير قيد المراجعة القانونية حالياً.</div>
+                        {% endif %}
+                    </div>
+
+                    <!-- 4. اتفاقيات التقييم والاعتماد الرسمية (للمراجعة القانونية والطباعة A4 / Word) -->
+                    <div class="border-top pt-3 mt-4">
+                        <h6 class="fw-bold text-dark mb-2">
+                            <i class="fa-solid fa-file-contract me-1 text-danger"></i>
+                            4. اتفاقيات التقييم والاعتماد الرسمية (للمراجعة القانونية والطباعة A4 / Word) ({{ sec2_agreements|length }})
+                        </h6>
+                        {% if sec2_agreements %}
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr><th>رقم الاتفاقية</th><th>المؤسسة</th><th>الحالة والانتهاء</th><th>الوثيقة الرسمية</th></tr>
+                                </thead>
+                                <tbody>
+                                    {% for ag in sec2_agreements %}
+                                    <tr>
+                                        <td class="font-monospace fw-bold">{{ ag.agreement_number }}</td>
+                                        <td>{{ ag.application.institution.name }}</td>
+                                        <td>
+                                            <span class="badge bg-info text-dark">{{ ag.get_status_display }}</span>
+                                            {% if ag.expires_at %}<span class="text-muted font-monospace ms-1">({{ ag.expires_at|date:"Y-m-d" }})</span>{% endif %}
+                                        </td>
+                                        <td>
+                                            <a href="{% url 'accreditation:phase1_agreement_document' ag.application.pk %}" target="_blank" class="btn btn-xs btn-outline-dark py-0 px-2 fw-bold">A4</a>
+                                            <a href="{% url 'accreditation:phase1_agreement_document' ag.application.pk %}?download=doc" class="btn btn-xs btn-outline-primary py-0 px-2">Word</a>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <div class="alert alert-light border text-muted mb-0">لا توجد اتفاقيات تقييم واعتماد مسجلة حالياً.</div>
                         {% endif %}
                     </div>
                 </div>

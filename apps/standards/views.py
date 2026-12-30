@@ -11,7 +11,11 @@ from django.views.decorators.http import require_POST
 
 from apps.accounts.models import User, record_audit_log, send_notification
 from apps.decisions.models import CouncilPolicy
-from apps.institutions.models import OpeningReadinessIndicator, OpeningReadinessStandard
+from apps.institutions.models import (
+    OpeningReadinessIndicator,
+    OpeningReadinessStandard,
+    OpeningRequiredEvidence,
+)
 from apps.institutions.opening_seed import ensure_opening_standards_seeded
 from .models import (
     AcademicSector,
@@ -34,7 +38,6 @@ STANDARDS_VIEW_ROLES = {
     User.Roles.COUNCIL_SECRETARY,
     User.Roles.DG_QUALITY,
     User.Roles.DG_ACCREDITATION,
-    User.Roles.DG_EVALUATION,
     User.Roles.LEGAL_DIRECTOR,
 }
 
@@ -167,7 +170,7 @@ def standards_guide_view(request):
         ensure_opening_standards_seeded()
         ostds = OpeningReadinessStandard.objects.filter(
             is_active=True
-        ).select_related('governing_policy').prefetch_related('indicators').order_by('order', 'code')
+        ).select_related('governing_policy').prefetch_related('indicators', 'required_evidences').order_by('order', 'code')
 
         for ostd in ostds:
             inds = [
@@ -181,13 +184,17 @@ def standards_guide_view(request):
             if q_lower:
                 inds = [
                     i for i in inds
-                    if q_lower in f"{i.code} {i.title} {i.suggested_evidences} {ostd.title}".lower()
+                    if q_lower in f"{i.code} {i.sub_standard_code} {i.sub_standard_title} {i.title} {i.suggested_evidences} {ostd.title}".lower()
                 ]
             if inds or not (selected_sector or opening_scope or q_lower):
-                opening_data.append({'standard': ostd, 'indicators': inds})
+                opening_data.append({
+                    'standard': ostd,
+                    'indicators': inds,
+                    'evidences_count': ostd.required_evidences.filter(is_active=True).count(),
+                })
                 total_categories += 1
                 total_indicators += len(inds)
-                core_indicators += sum(1 for i in inds if i.is_mandatory)
+                core_indicators += sum(1 for i in inds if i.is_critical_veto)
     else:
         active_versions_qs = StandardVersion.objects.filter(
             track=selected_track,
@@ -305,15 +312,20 @@ def standards_manage_dashboard(request):
         if selected_sector:
             categories_qs = categories_qs.filter(version__academic_sector=selected_sector)
 
-    # Opening Readiness Standards & Indicators (Section 2)
+    # Opening Readiness Standards & Indicators (Section 2 — Program Establishment Guide 2023)
     ensure_opening_standards_seeded()
     opening_sector_filter = request.GET.get('opening_sector', '').strip()
     opening_scope_filter = request.GET.get('opening_scope', '').strip()
 
-    opening_standards = OpeningReadinessStandard.objects.select_related('governing_policy').prefetch_related('indicators').order_by('order', 'code')
+    opening_standards = OpeningReadinessStandard.objects.select_related('governing_policy').prefetch_related(
+        'indicators', 'required_evidences'
+    ).order_by('order', 'code')
     opening_data = []
     opening_total_indicators = 0
+    opening_total_weight = Decimal('0.00')
     for ostd in opening_standards:
+        if ostd.is_active:
+            opening_total_weight += (ostd.weight_percent or Decimal('0.00'))
         inds = list(ostd.indicators.all().order_by('order', 'code'))
         if opening_sector_filter:
             inds = [i for i in inds if i.academic_sector == opening_sector_filter]
@@ -323,6 +335,7 @@ def standards_manage_dashboard(request):
         opening_data.append({
             'standard': ostd,
             'indicators': inds,
+            'evidences_count': ostd.required_evidences.filter(is_active=True).count(),
         })
 
     context = {
@@ -341,10 +354,12 @@ def standards_manage_dashboard(request):
         'total_categories': StandardCategory.objects.count(),
         'total_indicators': StandardIndicator.objects.count(),
         'core_indicators': StandardIndicator.objects.filter(is_core_standard=True).count(),
-        # Opening tab context
+        # Opening tab context (Program Establishment Guide 2023)
         'opening_data': opening_data,
         'opening_total_standards': OpeningReadinessStandard.objects.count(),
         'opening_total_indicators': OpeningReadinessIndicator.objects.count(),
+        'opening_total_evidences': OpeningRequiredEvidence.objects.filter(is_active=True).count(),
+        'opening_total_weight': opening_total_weight,
         'opening_filtered_indicators_count': opening_total_indicators,
         'opening_sector_filter': opening_sector_filter,
         'opening_scope_filter': opening_scope_filter,
@@ -748,7 +763,6 @@ def version_transition(request, pk):
                     User.Roles.COUNCIL_SECRETARY_GENERAL,
                     User.Roles.DG_QUALITY,
                     User.Roles.DG_ACCREDITATION,
-                    User.Roles.DG_EVALUATION,
                 ],
                 is_active=True,
                 approval_status=User.ApprovalStatus.APPROVED,
@@ -1007,22 +1021,42 @@ def indicator_create(request, category_pk):
 
     if request.method == 'POST':
         code = request.POST.get('code', '').strip().upper()
+        sub_standard_code = request.POST.get('sub_standard_code', '').strip()
+        sub_standard_title = request.POST.get('sub_standard_title', '').strip()
+        applicable_sector = request.POST.get('applicable_sector', AcademicSector.GENERAL).strip() or AcademicSector.GENERAL
+        if applicable_sector not in {c[0] for c in AcademicSector.choices}:
+            applicable_sector = AcademicSector.GENERAL
+        criticality_level = request.POST.get('criticality_level', StandardIndicator.CriticalityLevel.NORMAL).strip()
+        if criticality_level not in {c[0] for c in StandardIndicator.CriticalityLevel.choices}:
+            criticality_level = StandardIndicator.CriticalityLevel.NORMAL
         title = request.POST.get('title', '').strip()
         explanation = request.POST.get('explanation', '').strip()
         suggested_evidences = request.POST.get('suggested_evidences', '').strip()
-        is_core = 'is_core_standard' in request.POST
+        is_core = ('is_core_standard' in request.POST) or (criticality_level in (StandardIndicator.CriticalityLevel.CRITICAL, StandardIndicator.CriticalityLevel.VERY_CRITICAL))
         order = _parse_int(request.POST.get('order'), category.indicators.count() + 1)
 
         if not code or not title:
             messages.error(request, "رمز المؤشر وعنوانه حقول مطلوبة.")
-            return render(request, 'standards/indicator_form.html', {'category': category})
+            return render(request, 'standards/indicator_form.html', {
+                'category': category,
+                'sector_choices': AcademicSector.choices,
+                'criticality_choices': StandardIndicator.CriticalityLevel.choices,
+            })
 
         if StandardIndicator.objects.filter(category=category, code=code).exists():
             messages.error(request, f"المؤشر برمز ({code}) مسجل مسبقاً في هذا المعيار.")
-            return render(request, 'standards/indicator_form.html', {'category': category})
+            return render(request, 'standards/indicator_form.html', {
+                'category': category,
+                'sector_choices': AcademicSector.choices,
+                'criticality_choices': StandardIndicator.CriticalityLevel.choices,
+            })
 
         indicator = StandardIndicator.objects.create(
             category=category,
+            sub_standard_code=sub_standard_code,
+            sub_standard_title=sub_standard_title,
+            applicable_sector=applicable_sector,
+            criticality_level=criticality_level,
             code=code,
             title=title,
             explanation=explanation,
@@ -1049,6 +1083,8 @@ def indicator_create(request, category_pk):
         'category': category,
         'default_code': default_code,
         'next_order': next_order,
+        'sector_choices': AcademicSector.choices,
+        'criticality_choices': StandardIndicator.CriticalityLevel.choices,
     })
 
 
@@ -1062,10 +1098,20 @@ def indicator_edit(request, pk):
         return HttpResponseForbidden("حظر حماية النزاهة: لا يمكن تعديل مؤشر داخل إصدار مقفول أو مرتبط بطلبات قائمة.")
 
     if request.method == 'POST':
+        indicator.sub_standard_code = request.POST.get('sub_standard_code', '').strip()
+        indicator.sub_standard_title = request.POST.get('sub_standard_title', '').strip()
+        applicable_sector = request.POST.get('applicable_sector', AcademicSector.GENERAL).strip() or AcademicSector.GENERAL
+        if applicable_sector in {c[0] for c in AcademicSector.choices}:
+            indicator.applicable_sector = applicable_sector
+        criticality_level = request.POST.get('criticality_level', indicator.criticality_level).strip()
+        if criticality_level in {c[0] for c in StandardIndicator.CriticalityLevel.choices}:
+            indicator.criticality_level = criticality_level
         indicator.title = request.POST.get('title', '').strip()
         indicator.explanation = request.POST.get('explanation', '').strip()
         indicator.suggested_evidences = request.POST.get('suggested_evidences', '').strip()
-        indicator.is_core_standard = 'is_core_standard' in request.POST
+        indicator.is_core_standard = ('is_core_standard' in request.POST) or (
+            indicator.criticality_level in (StandardIndicator.CriticalityLevel.CRITICAL, StandardIndicator.CriticalityLevel.VERY_CRITICAL)
+        )
         indicator.order = _parse_int(request.POST.get('order'), indicator.order)
         indicator.save()
 
@@ -1084,6 +1130,8 @@ def indicator_edit(request, pk):
     return render(request, 'standards/indicator_form.html', {
         'indicator': indicator,
         'category': indicator.category,
+        'sector_choices': AcademicSector.choices,
+        'criticality_choices': StandardIndicator.CriticalityLevel.choices,
     })
 
 
@@ -1134,6 +1182,7 @@ def opening_standard_edit(request, pk):
 
         ostd.title = title
         ostd.description = request.POST.get('description', '').strip()
+        ostd.weight_percent = _parse_decimal(request.POST.get('weight_percent'), ostd.weight_percent)
         ostd.order = _parse_int(request.POST.get('order'), ostd.order)
         ostd.is_active = 'is_active' in request.POST
         pol_id = request.POST.get('governing_policy_id', '').strip()
@@ -1171,7 +1220,14 @@ def opening_indicator_create(request):
         ostd = get_object_or_404(OpeningReadinessStandard, pk=std_id)
         code = request.POST.get('code', '').strip().upper()
         title = request.POST.get('title', '').strip()
-        entity_scope = request.POST.get('entity_scope', OpeningReadinessIndicator.EntityScope.ALL_CORE).strip()
+        sub_standard_code = request.POST.get('sub_standard_code', '').strip()
+        sub_standard_title = request.POST.get('sub_standard_title', '').strip()
+        max_score = _parse_decimal(request.POST.get('max_score'), Decimal('0'))
+        is_critical_veto = 'is_critical_veto' in request.POST
+        facility_group = request.POST.get('facility_group', OpeningReadinessIndicator.FacilityGroup.NONE).strip()
+        if facility_group not in dict(OpeningReadinessIndicator.FacilityGroup.choices):
+            facility_group = OpeningReadinessIndicator.FacilityGroup.NONE
+        entity_scope = request.POST.get('entity_scope', OpeningReadinessIndicator.EntityScope.BACHELOR_PROGRAM).strip()
         academic_sector = request.POST.get('academic_sector', AcademicSector.GENERAL).strip()
         suggested_evidences = request.POST.get('suggested_evidences', '').strip()
         is_mandatory = 'is_mandatory' in request.POST
@@ -1186,14 +1242,19 @@ def opening_indicator_create(request):
             return redirect('standards:opening_indicator_create')
 
         if entity_scope not in dict(OpeningReadinessIndicator.EntityScope.choices):
-            entity_scope = OpeningReadinessIndicator.EntityScope.ALL_CORE
+            entity_scope = OpeningReadinessIndicator.EntityScope.BACHELOR_PROGRAM
         if academic_sector not in dict(AcademicSector.choices):
             academic_sector = AcademicSector.GENERAL
 
         ind = OpeningReadinessIndicator.objects.create(
             standard=ostd,
+            sub_standard_code=sub_standard_code,
+            sub_standard_title=sub_standard_title,
             code=code,
             title=title,
+            max_score=max_score,
+            is_critical_veto=is_critical_veto,
+            facility_group=facility_group,
             entity_scope=entity_scope,
             academic_sector=academic_sector,
             suggested_evidences=suggested_evidences,
@@ -1206,10 +1267,10 @@ def opening_indicator_create(request):
             action='OPENING_INDICATOR_CREATED',
             target_model='OpeningReadinessIndicator',
             target_id=ind.pk,
-            details=f"إضافة مؤشر جاهزية افتتاح جديد ({ind.code}) في معيار ({ostd.code}) لقطاع ({ind.get_academic_sector_display()}).",
+            details=f"إضافة مؤشر استحداث برنامج جديد ({ind.code}) في معيار ({ostd.code}) بوزن ({ind.max_score}).",
             request=request,
         )
-        messages.success(request, f"تمت إضافة مؤشر جاهزية الافتتاح ({ind.code}) بنجاح.")
+        messages.success(request, f"تمت إضافة مؤشر استحداث البرنامج ({ind.code}) بنجاح.")
         return redirect('/standards/manage/?section=opening')
 
     return render(request, 'standards/opening_indicator_form.html', {
@@ -1217,13 +1278,14 @@ def opening_indicator_create(request):
         'pre_std_id': pre_std_id,
         'scope_choices': OpeningReadinessIndicator.EntityScope.choices,
         'sector_choices': AcademicSector.choices,
+        'facility_group_choices': OpeningReadinessIndicator.FacilityGroup.choices,
     })
 
 
 @login_required
 def opening_indicator_edit(request, pk):
     if not _can_author_standards(request.user):
-        return HttpResponseForbidden("غير مصرح لك بتعديل مؤشرات جاهزية الافتتاح.")
+        return HttpResponseForbidden("غير مصرح لك بتعديل مؤشرات استحداث البرامج.")
 
     ind = get_object_or_404(OpeningReadinessIndicator.objects.select_related('standard'), pk=pk)
     standards = OpeningReadinessStandard.objects.order_by('order', 'code')
@@ -1242,11 +1304,18 @@ def opening_indicator_edit(request, pk):
 
         entity_scope = request.POST.get('entity_scope', ind.entity_scope).strip()
         academic_sector = request.POST.get('academic_sector', ind.academic_sector).strip()
+        facility_group = request.POST.get('facility_group', ind.facility_group).strip()
         if entity_scope in dict(OpeningReadinessIndicator.EntityScope.choices):
             ind.entity_scope = entity_scope
         if academic_sector in dict(AcademicSector.choices):
             ind.academic_sector = academic_sector
+        if facility_group in dict(OpeningReadinessIndicator.FacilityGroup.choices):
+            ind.facility_group = facility_group
 
+        ind.sub_standard_code = request.POST.get('sub_standard_code', ind.sub_standard_code).strip()
+        ind.sub_standard_title = request.POST.get('sub_standard_title', ind.sub_standard_title).strip()
+        ind.max_score = _parse_decimal(request.POST.get('max_score'), ind.max_score)
+        ind.is_critical_veto = 'is_critical_veto' in request.POST
         ind.title = title
         ind.suggested_evidences = request.POST.get('suggested_evidences', '').strip()
         ind.is_mandatory = 'is_mandatory' in request.POST
@@ -1259,10 +1328,10 @@ def opening_indicator_edit(request, pk):
             action='OPENING_INDICATOR_UPDATED',
             target_model='OpeningReadinessIndicator',
             target_id=ind.pk,
-            details=f"تحديث مؤشر جاهزية الافتتاح ({ind.code}).",
+            details=f"تحديث مؤشر استحداث البرنامج ({ind.code}) — الدرجة القصوى: {ind.max_score}.",
             request=request,
         )
-        messages.success(request, f"تم تحديث مؤشر جاهزية الافتتاح ({ind.code}) بنجاح.")
+        messages.success(request, f"تم تحديث مؤشر استحداث البرنامج ({ind.code}) بنجاح.")
         return redirect('/standards/manage/?section=opening')
 
     return render(request, 'standards/opening_indicator_form.html', {
@@ -1270,4 +1339,5 @@ def opening_indicator_edit(request, pk):
         'standards': standards,
         'scope_choices': OpeningReadinessIndicator.EntityScope.choices,
         'sector_choices': AcademicSector.choices,
+        'facility_group_choices': OpeningReadinessIndicator.FacilityGroup.choices,
     })

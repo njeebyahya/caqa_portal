@@ -41,6 +41,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'apps.accounts.middleware.SystemSecurityEnforcementMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -67,12 +68,62 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'caqa_core.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'caqa_db.sqlite3',
+# ==============================================================================
+# Database Configuration (PostgreSQL Production-Ready / SQLite Local Fallback)
+# ==============================================================================
+_db_engine_env = os.environ.get('DB_ENGINE', '').strip().lower()
+_pg_name = os.environ.get('POSTGRES_DB', '').strip()
+
+if _db_engine_env in ('postgres', 'postgresql', 'pgsql') or _pg_name:
+    _pg_options = {'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '10'))}
+    _pg_sslmode = os.environ.get('DB_SSLMODE', '').strip()
+    if _pg_sslmode:
+        _pg_options['sslmode'] = _pg_sslmode
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': _pg_name or 'caqa_portal',
+            'USER': os.environ.get('POSTGRES_USER', 'caqa_user'),
+            'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
+            'HOST': os.environ.get('POSTGRES_HOST', '127.0.0.1'),
+            'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+            'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+            'CONN_HEALTH_CHECKS': True,
+            'OPTIONS': _pg_options,
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / os.environ.get('SQLITE_DB_NAME', 'caqa_db.sqlite3'),
+            'OPTIONS': {
+                'timeout': int(os.environ.get('SQLITE_TIMEOUT', '20')),
+            },
+        }
+    }
+
+# ==============================================================================
+# Caching & Sessions (Redis Production-Ready / Local Memory Fallback)
+# ==============================================================================
+_redis_url = os.environ.get('REDIS_URL', '').strip()
+if _redis_url:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': _redis_url,
+            'TIMEOUT': int(os.environ.get('CACHE_DEFAULT_TIMEOUT', '300')),
+            'KEY_PREFIX': 'caqa',
+        }
+    }
+    SESSION_ENGINE = 'django.contrib.sessions.backends.cached_db'
+else:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'caqa-portal-local-cache',
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {
@@ -126,5 +177,10 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Large batch forms (Opening 2023: 126 indicators + 190 evidences; Institutional 2022: 305 evidences + 100 indicators)
+DATA_UPLOAD_MAX_NUMBER_FILES = int(os.environ.get('DATA_UPLOAD_MAX_NUMBER_FILES', '1000'))
+DATA_UPLOAD_MAX_NUMBER_FIELDS = int(os.environ.get('DATA_UPLOAD_MAX_NUMBER_FIELDS', '15000'))
+DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('DATA_UPLOAD_MAX_MEMORY_SIZE', str(50 * 1024 * 1024)))
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

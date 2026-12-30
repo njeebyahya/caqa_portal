@@ -71,7 +71,7 @@ class ImprovementSurveillance6StageE2ETest(TestCase):
         self.bm2 = _mk('bm2_s10', User.Roles.BOARD_MEMBER)
         self.secgen = _mk('secgen_s10', User.Roles.COUNCIL_SECRETARY_GENERAL)
         self.dg_acc = _mk('dgacc_s10', User.Roles.DG_ACCREDITATION)
-        self.dg_eval = _mk('dgeval_s10', User.Roles.DG_EVALUATION)  # Unauthorized for Surveillance Secretariat (A2)
+        self.dg_eval = _mk('dgeval_s10', User.Roles.DG_FINANCE_ADMIN)  # Unauthorized for Surveillance Secretariat (A2)
         self.minister = _mk('min_s10', User.Roles.MINISTER)
         self.auditor = _mk('aud_s10', User.Roles.SURVEILLANCE_AUDITOR)
         self.uni_pres = _mk('pres_s10', User.Roles.UNIVERSITY_PRESIDENT, institution=self.inst)

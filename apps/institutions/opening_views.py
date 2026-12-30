@@ -36,11 +36,19 @@ from apps.institutions.models import (
     College,
     Department,
     Institution,
+    OpeningEvidenceResponse,
     OpeningIndicatorResponse,
     OpeningRequest,
 )
+from apps.institutions.establishment_2023_engine import (
+    build_intro_tables_context,
+    build_statistical_annexes_context,
+    compute_program_establishment_2023_summary,
+    evaluate_faculty_and_facilities_compliance,
+)
 from apps.institutions.opening_seed import (
     ensure_opening_standards_seeded,
+    get_evidences_for_program,
     get_indicators_for_entity_type,
 )
 
@@ -56,7 +64,6 @@ SECRETARIAT_OPENING_ROLES = (
     User.Roles.COUNCIL_SECRETARY_GENERAL,
     User.Roles.COUNCIL_SECRETARY,
     User.Roles.DG_ACCREDITATION,
-    User.Roles.DG_EVALUATION,
     User.Roles.DG_FINANCE_ADMIN,
     User.Roles.ADMIN,
 )
@@ -65,7 +72,6 @@ TECHNICAL_SECRETARIAT_OPENING_ROLES = (
     User.Roles.COUNCIL_SECRETARY_GENERAL,
     User.Roles.COUNCIL_SECRETARY,
     User.Roles.DG_ACCREDITATION,
-    User.Roles.DG_EVALUATION,
     User.Roles.ADMIN,
 )
 
@@ -78,7 +84,7 @@ DESK_REVIEW_OPENING_ROLES = (
 )
 
 COMMITTEE_ASSIGN_OPENING_ROLES = (
-    User.Roles.DG_EVALUATION,
+    User.Roles.DG_ACCREDITATION,
 )
 
 CENTRAL_SECRETARIAT_HUB_ROLES = (
@@ -157,8 +163,21 @@ def _is_desk_review_actor(user):
 
 
 def _is_committee_assigner_actor(user):
-    """Strict Separation of Powers: Site visit technical committee formed exclusively by DG Evaluation."""
+    """Strict Separation of Powers: Site visit technical committee & visit plan exclusively by DG Accreditation."""
     return bool(user and user.is_authenticated and (user.is_superuser or user.role in COMMITTEE_ASSIGN_OPENING_ROLES))
+
+
+def _is_committee_chair_or_fallback(user, opening_req):
+    """Final field report submission is reserved for the designated Committee Chair (or fallback for legacy unassigned chair)."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    if not _is_assigned_committee_member(user, opening_req):
+        return False
+    if opening_req.committee_chair_id:
+        return opening_req.committee_chair_id == user.pk
+    return True
 
 
 def _is_central_secretariat_hub(user):
@@ -375,11 +394,7 @@ def opening_requests_dashboard(request):
             else:
                 licensed_qs = licensed_qs.filter(submitted_by=user)
 
-    can_create = _is_university_actor(user) or user.is_superuser or user.role == User.Roles.ADMIN
-    can_open_new_college = (
-        user.is_superuser
-        or user.role in [User.Roles.ADMIN, User.Roles.UNIVERSITY_PRESIDENT, User.Roles.INSTITUTION_OFFICER]
-    )
+    can_create = _is_university_actor(user) or user.is_superuser
     if _is_university_actor(user):
         if user.role in [User.Roles.COLLEGE_DEAN, User.Roles.COLLEGE_QUALITY_OFFICER]:
             col_ids = _get_user_college_ids(user)
@@ -390,27 +405,27 @@ def opening_requests_dashboard(request):
             user_colleges = College.objects.select_related('linked_license').filter(
                 institution_id=user.institution_id
             ).order_by('name')
-    elif user.is_superuser or user.role == User.Roles.ADMIN:
+    elif user.is_superuser:
         user_colleges = College.objects.select_related('institution', 'linked_license').order_by('institution__name', 'name')
     else:
         user_colleges = College.objects.none()
 
     all_institutions = (
         Institution.objects.all().order_by('name')
-        if (user.is_superuser or user.role == User.Roles.ADMIN) and not user.institution_id
+        if user.is_superuser and not user.institution_id
         else Institution.objects.none()
     )
-    allowed_entity_types = (
-        OpeningRequest.EntityType.choices
-        if can_open_new_college
-        else [c for c in OpeningRequest.EntityType.choices if c[0] != OpeningRequest.EntityType.COLLEGE]
-    )
+    allowed_entity_types = OpeningRequest.EntityType.choices
+    program_degree_levels = [
+        (AcademicProgram.DegreeLevel.BACHELOR, AcademicProgram.DegreeLevel.BACHELOR.label),
+        (AcademicProgram.DegreeLevel.DIPLOMA_3Y, AcademicProgram.DegreeLevel.DIPLOMA_3Y.label),
+        (AcademicProgram.DegreeLevel.DIPLOMA_2Y, AcademicProgram.DegreeLevel.DIPLOMA_2Y.label),
+    ]
 
     return render(request, 'institutions/opening/dashboard.html', {
         'requests_list': qs[:80],
         'licensed_list': licensed_qs[:50],
         'can_create': can_create,
-        'can_open_new_college': can_open_new_college,
         'user_colleges': user_colleges,
         'all_institutions': all_institutions,
         'user_institution': user.institution,
@@ -419,10 +434,11 @@ def opening_requests_dashboard(request):
         ),
         'entity_types': OpeningRequest.EntityType.choices,
         'allowed_entity_types': allowed_entity_types,
-        'accreditation_scopes': OpeningRequest.AccreditationScope.choices,
+        'facility_track_choices': OpeningRequest.ProgramFacilityTrack.choices,
+        'accreditation_scopes': [(OpeningRequest.AccreditationScope.SPECIAL_ACCREDITATION, OpeningRequest.AccreditationScope.SPECIAL_ACCREDITATION.label)],
         'sector_choices': OpeningRequest._meta.get_field('academic_sector').choices,
         'stage_choices': OpeningRequest.Stage.choices,
-        'degree_levels': AcademicProgram.DegreeLevel.choices,
+        'degree_levels': program_degree_levels,
         'stage_filter': stage_filter,
         'entity_filter': entity_filter,
         'stats': {
@@ -437,7 +453,11 @@ def opening_requests_dashboard(request):
                 OpeningRequest.Stage.STAGE_3_FEE_VERIFICATION,
                 OpeningRequest.Stage.STAGE_3_DESK_REVIEW,
                 OpeningRequest.Stage.STAGE_3_DEFICIENCY,
+                OpeningRequest.Stage.STAGE_4_COMMITTEE_ASSIGNMENT,
+                OpeningRequest.Stage.STAGE_4_COI_PENDING,
+                OpeningRequest.Stage.STAGE_4_VISIT_PLAN,
                 OpeningRequest.Stage.STAGE_4_SITE_VISIT,
+                OpeningRequest.Stage.STAGE_4_DG_TECHNICAL_REVIEW,
                 OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO,
                 OpeningRequest.Stage.STAGE_5_SECGEN_REVIEW,
             ]).count(),
@@ -466,7 +486,7 @@ def opening_request_create(request):
     Department, or New College), uploads the 4 core documents, and auto-populates tailored
     OpeningReadinessIndicator rows matching the entity level.
     """
-    if not (_is_university_actor(request.user) or request.user.is_superuser or request.user.role == User.Roles.ADMIN):
+    if not (_is_university_actor(request.user) or request.user.is_superuser):
         return HttpResponseForbidden("غير مصرح لك: تقديم طلب افتتاح جديد مخصص للمؤسسات التعليمية (الجامعات) فقط.")
 
     ensure_opening_standards_seeded()
@@ -508,19 +528,8 @@ def opening_request_create(request):
         bank_guarantee_bank = request.POST.get('bank_guarantee_bank_name', '').strip()
 
         if entity_type not in dict(OpeningRequest.EntityType.choices) or not proposed_name:
-            messages.error(request, "يرجى تحديد نوع الكيان واسم الكلية/القسم/البرنامج المقترح.")
+            messages.error(request, "يرجى تحديد درجة البرنامج المستحدث (بكالوريوس / دبلوم 3 سنوات / دبلوم سنتين) واسم البرنامج المقترح.")
             return redirect('institutions:opening_dashboard')
-
-        # Strict RBAC: College-level roles CANNOT request opening a brand-new College
-        if (
-            not request.user.is_superuser
-            and request.user.role in [User.Roles.COLLEGE_DEAN, User.Roles.COLLEGE_QUALITY_OFFICER]
-            and entity_type == OpeningRequest.EntityType.COLLEGE
-        ):
-            return HttpResponseForbidden(
-                "غير مصرح لك: تقديم طلب افتتاح «كلية جديدة» مخصص لرئيس الجامعة أو عمادة الجودة المركزية بالجامعة فقط؛ "
-                "صلاحيتك محصورة بالأقسام والبرامج التابعة لكليتك."
-            )
 
         # Security validation for all uploaded core & private files
         upload_fields = [
@@ -553,38 +562,30 @@ def opening_request_create(request):
             )
             return redirect('institutions:opening_dashboard')
 
-        if accreditation_scope not in dict(OpeningRequest.AccreditationScope.choices):
-            if entity_type == OpeningRequest.EntityType.COLLEGE:
-                accreditation_scope = (
-                    OpeningRequest.AccreditationScope.GENERAL_AND_SPECIAL
-                    if founding_programs
-                    else OpeningRequest.AccreditationScope.GENERAL_ACCREDITATION
-                )
-            else:
-                accreditation_scope = OpeningRequest.AccreditationScope.SPECIAL_ACCREDITATION
+        # Program establishment is always Special Accreditation (اعتماد خاص للبرنامج الأكاديمي المستحدث)
+        accreditation_scope = OpeningRequest.AccreditationScope.SPECIAL_ACCREDITATION
 
         target_college = None
-        if entity_type != OpeningRequest.EntityType.COLLEGE:
-            if not request.user.is_superuser and request.user.role in [User.Roles.COLLEGE_DEAN, User.Roles.COLLEGE_QUALITY_OFFICER]:
-                user_col_ids = _get_user_college_ids(request.user)
-                if target_college_id.isdigit():
-                    if int(target_college_id) not in user_col_ids:
-                        return HttpResponseForbidden(
-                            "غير مصرح لك: لا يمكنك تقديم طلب افتتاح قسم أو برنامج لصالح كلية أخرى خارج نطاق كليتك."
-                        )
-                    target_college = College.objects.filter(pk=int(target_college_id), institution=inst).first()
-                elif len(user_col_ids) == 1:
-                    target_college = College.objects.filter(pk=next(iter(user_col_ids)), institution=inst).first()
-            elif target_college_id.isdigit():
+        if not request.user.is_superuser and request.user.role in [User.Roles.COLLEGE_DEAN, User.Roles.COLLEGE_QUALITY_OFFICER]:
+            user_col_ids = _get_user_college_ids(request.user)
+            if target_college_id.isdigit():
+                if int(target_college_id) not in user_col_ids:
+                    return HttpResponseForbidden(
+                        "غير مصرح لك: لا يمكنك تقديم طلب استحداث برنامج لصالح كلية أخرى خارج نطاق كليتك."
+                    )
                 target_college = College.objects.filter(pk=int(target_college_id), institution=inst).first()
+            elif len(user_col_ids) == 1:
+                target_college = College.objects.filter(pk=next(iter(user_col_ids)), institution=inst).first()
+        elif target_college_id.isdigit():
+            target_college = College.objects.filter(pk=int(target_college_id), institution=inst).first()
 
-            if not target_college:
-                messages.error(
-                    request,
-                    "شرط إلزامي: عند طلب افتتاح قسم أكاديمي أو برنامج بكالوريوس/دراسات عليا يجب تحديد «الكلية الحاضنة» "
-                    "التابعة للمؤسسة لضمان مرور الطلب عبر عميد الكلية والتسجيل التلقائي بعد الترخيص."
-                )
-                return redirect('institutions:opening_dashboard')
+        if not target_college:
+            messages.error(
+                request,
+                "شرط إلزامي: عند تقديم طلب استحداث برنامج أكاديمي يجب تحديد «الكلية الحاضنة» "
+                "التابعة للمؤسسة لضمان مرور الطلب عبر عميد الكلية والتسجيل التلقائي بعد الترخيص."
+            )
+            return redirect('institutions:opening_dashboard')
 
         # Prevent duplicate active OpeningRequest with identical name in same institution/college
         dup_exists = OpeningRequest.objects.filter(
@@ -601,27 +602,65 @@ def opening_request_create(request):
         if dup_exists:
             messages.error(
                 request,
-                f"يوجد طلب افتتاح نشط أو مرخص مسبقاً بنفس الاسم «{proposed_name}» ضمن نفس المؤسسة/الكلية."
+                f"يوجد طلب استحداث برنامج نشط أو مرخص مسبقاً بنفس الاسم «{proposed_name}» ضمن نفس المؤسسة/الكلية."
             )
             return redirect('institutions:opening_dashboard')
 
+        program_facility_track = request.POST.get('program_facility_track', '').strip()
+        from apps.standards.models import AcademicSector
+        academic_sector = request.POST.get('academic_sector', AcademicSector.GENERAL).strip()
+        if academic_sector not in dict(AcademicSector.choices):
+            academic_sector = AcademicSector.GENERAL
+        if program_facility_track not in dict(OpeningRequest.ProgramFacilityTrack.choices):
+            if academic_sector == AcademicSector.MEDICAL_HEALTH:
+                program_facility_track = OpeningRequest.ProgramFacilityTrack.MEDICAL_HEALTH
+            elif academic_sector == AcademicSector.ENGINEERING_TECH:
+                program_facility_track = OpeningRequest.ProgramFacilityTrack.ENGINEERING_TECH
+            elif academic_sector == AcademicSector.HUMANITIES_ADMIN:
+                program_facility_track = OpeningRequest.ProgramFacilityTrack.HUMANITIES_ADMIN
+            else:
+                program_facility_track = OpeningRequest.ProgramFacilityTrack.GENERAL_SCIENTIFIC
+        # Sync academic_sector with selected program_facility_track
+        if program_facility_track in (
+            OpeningRequest.ProgramFacilityTrack.MEDICAL_HEALTH,
+            OpeningRequest.ProgramFacilityTrack.MEDICAL_SURGERY,
+        ):
+            academic_sector = AcademicSector.MEDICAL_HEALTH
+        elif program_facility_track == OpeningRequest.ProgramFacilityTrack.ENGINEERING_TECH:
+            academic_sector = AcademicSector.ENGINEERING_TECH
+        elif program_facility_track == OpeningRequest.ProgramFacilityTrack.AGRICULTURAL:
+            academic_sector = AcademicSector.BASIC_SCIENCES
+        elif program_facility_track == OpeningRequest.ProgramFacilityTrack.HUMANITIES_ADMIN:
+            academic_sector = AcademicSector.HUMANITIES_ADMIN
+
+        if 'has_labs_sentinel' in request.POST:
+            has_labs = request.POST.get('has_labs', '').strip().lower() in ('1', 'on', 'true', 'yes')
+        else:
+            has_labs_raw = request.POST.get('has_labs', '1').strip().lower()
+            has_labs = has_labs_raw not in ('0', 'false', 'no', 'off')
+
+        # Auto-infer degree_level from entity_type if blank
+        if not degree_level:
+            if entity_type == OpeningRequest.EntityType.DIPLOMA_2Y_PROGRAM:
+                degree_level = AcademicProgram.DegreeLevel.DIPLOMA_2Y
+            elif entity_type == OpeningRequest.EntityType.DIPLOMA_3Y_PROGRAM:
+                degree_level = AcademicProgram.DegreeLevel.DIPLOMA_3Y
+            else:
+                degree_level = AcademicProgram.DegreeLevel.BACHELOR
+
+        default_cap = 60 if program_facility_track == OpeningRequest.ProgramFacilityTrack.HUMANITIES_ADMIN else 40
         try:
-            capacity = max(1, int(capacity_str))
+            capacity = max(1, int(capacity_str)) if capacity_str else default_cap
         except ValueError:
-            capacity = 50
+            capacity = default_cap
 
         with transaction.atomic():
             seq = OpeningRequest.objects.count() + 1
             year_now = timezone.now().year
-            req_num = f"OPEN-{year_now}-{seq:04d}"
+            req_num = f"EST-{year_now}-{seq:04d}"
             while OpeningRequest.objects.filter(request_number=req_num).exists():
                 seq += 1
-                req_num = f"OPEN-{year_now}-{seq:04d}"
-
-            from apps.standards.models import AcademicSector
-            academic_sector = request.POST.get('academic_sector', AcademicSector.GENERAL).strip()
-            if academic_sector not in dict(AcademicSector.choices):
-                academic_sector = AcademicSector.GENERAL
+                req_num = f"EST-{year_now}-{seq:04d}"
 
             opening_req = OpeningRequest.objects.create(
                 request_number=req_num,
@@ -630,10 +669,12 @@ def opening_request_create(request):
                 entity_type=entity_type,
                 accreditation_scope=accreditation_scope,
                 academic_sector=academic_sector,
+                program_facility_track=program_facility_track,
+                has_labs=has_labs,
                 proposed_name=proposed_name,
                 proposed_code=proposed_code,
                 specialization_field=specialization,
-                degree_level=degree_level if entity_type in [OpeningRequest.EntityType.BACHELOR_PROGRAM, OpeningRequest.EntityType.POSTGRAD_PROGRAM] else '',
+                degree_level=degree_level,
                 proposed_capacity=capacity,
                 academic_year=academic_year,
                 founding_programs_summary=founding_programs,
@@ -653,27 +694,48 @@ def opening_request_create(request):
                 submitted_by=request.user,
             )
 
-            # Auto-populate exact tailored Readiness Indicators for (entity_type, academic_sector)
-            indicators = get_indicators_for_entity_type(entity_type, academic_sector=academic_sector)
-            for ind in indicators:
-                OpeningIndicatorResponse.objects.create(
-                    opening_request=opening_req,
-                    indicator=ind,
+            # Auto-populate exact 2023 Program Establishment Guide weighted indicators & required evidences
+            indicators = list(
+                get_indicators_for_entity_type(
+                    entity_type=entity_type,
+                    academic_sector=academic_sector,
+                    program_facility_track=program_facility_track,
+                    has_labs=has_labs,
                 )
+            )
+            OpeningIndicatorResponse.objects.bulk_create([
+                OpeningIndicatorResponse(opening_request=opening_req, indicator=ind)
+                for ind in indicators
+            ])
+            evidences = list(
+                get_evidences_for_program(
+                    academic_sector=academic_sector,
+                    program_facility_track=program_facility_track,
+                    has_labs=has_labs,
+                )
+            )
+            OpeningEvidenceResponse.objects.bulk_create([
+                OpeningEvidenceResponse(opening_request=opening_req, required_evidence=ev)
+                for ev in evidences
+            ])
 
             record_audit_log(
                 user=request.user,
                 action='OPENING_REQUEST_CREATED',
                 target_model='OpeningRequest',
                 target_id=opening_req.pk,
-                details=f"إنشاء طلب افتتاح ({req_num}) — {proposed_name} ({opening_req.get_entity_type_display()}) بـ ({indicators.count()}) مؤشر جاهزية.",
+                details=(
+                    f"إنشاء طلب استحداث برنامج ({req_num}) — {proposed_name} "
+                    f"({opening_req.get_entity_type_display()}) وفق دليل 2023م بـ ({len(indicators)}) مؤشراً موزوناً و({len(evidences)}) دليلاً مطلوباً."
+                ),
                 request=request,
             )
 
         messages.success(
             request,
-            f"تم إنشاء مسودة طلب الافتتاح ({req_num}) وتوليد ({indicators.count()}) مؤشر جاهزية تخصصي. "
-            f"يرجى استكمال المؤشرات والوثائق ثم رفعه لمسار التوقيع الداخلي (عميد الكلية ← رئيس الجامعة) قبل الإرسال لوزارة التعليم العالي."
+            f"تم إنشاء مسودة طلب استحداث البرنامج ({req_num}) وفق «دليل استحداث برنامج أكاديمي 2023م» "
+            f"وتوليد ({len(indicators)}) مؤشراً موزوناً عبر 8 معايير و({len(evidences)}) دليلاً مرقّماً. "
+            f"يرجى استكمال الجداول والمؤشرات والأدلة ثم رفعه لمسار التوقيع الداخلي (عميد الكلية ← رئيس الجامعة)."
         )
         return redirect('institutions:opening_detail', pk=opening_req.pk)
 
@@ -690,12 +752,14 @@ def opening_request_detail(request, pk):
             'institution', 'target_college', 'submitted_by',
             'dean_endorsed_by', 'president_endorsed_by',
             'ministry_screened_by', 'initial_licensed_by',
-            'fee_verified_by', 'desk_reviewed_by', 'field_report_submitted_by',
+            'fee_verified_by', 'desk_reviewed_by',
+            'committee_chair', 'visit_plan_created_by',
+            'field_report_submitted_by', 'dg_technical_reviewed_by',
             'secretariat_memo_by', 'secgen_endorsed_by', 'board_decided_by',
             'docketed_meeting', 'docketed_agenda_item', 'docketed_ballot',
             'conditions_verified_by', 'supreme_council_decided_by',
             'licensed_by', 'admissions_activated_by', 'license_status_updated_by',
-        ).prefetch_related('technical_committee', 'committee_coi_declared_by'),
+        ).prefetch_related('technical_committee', 'committee_coi_declared_by', 'committee_coi_declined_by'),
         pk=pk,
     )
     if not _can_view_opening_request(request.user, opening_req):
@@ -719,22 +783,51 @@ def opening_request_detail(request, pk):
         role__in=[User.Roles.EXTERNAL_REVIEWER, User.Roles.SURVEILLANCE_AUDITOR],
         is_active=True,
         approval_status=User.ApprovalStatus.APPROVED,
-    ).order_by('first_name', 'username')
+    ).exclude(institution_id=opening_req.institution_id).order_by('first_name', 'username')
 
     stages_meta = [
         {'num': 1, 'title': 'إعداد الطلب والتدرج الداخلي (الجودة ← العميد ← الرئيس)', 'actor': 'الجامعة'},
         {'num': 2, 'title': 'الفحص المبدئي والترخيص الأولي ومهلة التجهيز', 'actor': 'وزارة التعليم العالي'},
-        {'num': 3, 'title': 'الرسوم والإبراء المالي والفحص المكتبي', 'actor': 'سكرتارية الأمانة والمجلس'},
-        {'num': 4, 'title': 'زيارة الجاهزية الميدانية وحساب السعة', 'actor': 'اللجنة الفنية'},
-        {'num': 5, 'title': 'التقييم النهائي وتوصية مجلس الإدارة', 'actor': 'الأمانة ومجلس الإدارة'},
+        {'num': 3, 'title': 'الرسوم والإبراء المالي والفحص المكتبي', 'actor': 'الشؤون المالية ومدير عام الاعتماد والترخيص'},
+        {'num': 4, 'title': 'اللجنة الميدانية وإقرار النزاهة وخطة الزيارة والتقييم والمراجعة', 'actor': 'مدير عام الاعتماد واللجنة الفنية'},
+        {'num': 5, 'title': 'جلسة وتوصية مجلس الإدارة الفنية (وأرشفة الأمانة)', 'actor': 'رئيس ومجلس الإدارة'},
         {'num': 6, 'title': 'المجلس الأعلى والترخيص النهائي والتنسيق الموحد', 'actor': 'الوزير والمجلس الأعلى'},
     ]
 
     today = timezone.now().date()
     issued_initial_license = opening_req.issued_licenses.filter(license_type='INITIAL').first()
     issued_final_license = opening_req.issued_licenses.filter(license_type='FINAL').first()
+    intro_tables_ctx = build_intro_tables_context(opening_req)
+    eval_2023_summary = compute_program_establishment_2023_summary(opening_req)
+    compliance_ctx = eval_2023_summary['compliance']
+    signed_coi_ids = set(opening_req.committee_coi_declared_by.values_list('pk', flat=True))
+    committee_members_status = [
+        {
+            'member': m,
+            'is_chair': (opening_req.committee_chair_id == m.pk),
+            'signed_coi': (m.pk in signed_coi_ids),
+        }
+        for m in opening_req.technical_committee.all().order_by('first_name', 'username')
+    ]
+    user_signed_coi = request.user.pk in signed_coi_ids
+    is_committee_member = _is_assigned_committee_member(request.user, opening_req)
+    is_committee_chair = _is_committee_chair_or_fallback(request.user, opening_req)
+    all_coi_signed = opening_req.all_committee_coi_signed
+    visit_plan_approved = opening_req.visit_plan_approved
+    can_committee_edit_field = bool(
+        (
+            is_committee_member
+            and opening_req.stage == OpeningRequest.Stage.STAGE_4_SITE_VISIT
+            and user_signed_coi
+            and visit_plan_approved
+        )
+        or request.user.is_superuser
+    )
     return render(request, 'institutions/opening/detail.html', {
         'req': opening_req,
+        'intro_tables_ctx': intro_tables_ctx,
+        'compliance_ctx': compliance_ctx,
+        'eval_2023_summary': eval_2023_summary,
         'issued_initial_license': issued_initial_license,
         'issued_final_license': issued_final_license,
         'grouped_standards': grouped_standards,
@@ -742,6 +835,7 @@ def opening_request_detail(request, pk):
         'evidences_uploaded_count': sum(1 for r in responses if r.evidence_file),
         'stages_meta': stages_meta,
         'available_experts': available_experts,
+        'committee_members_status': committee_members_status,
         'is_university': _can_university_user_access_opening(request.user, opening_req),
         'is_dean_signer': _is_dean_for_opening(request.user, opening_req),
         'is_president_signer': _is_president_for_opening(request.user, opening_req),
@@ -757,8 +851,12 @@ def opening_request_detail(request, pk):
         'is_supreme_council': _is_supreme_council_actor(request.user),
         'is_admissions_director': _is_admissions_director_actor(request.user),
         'is_chairman': _is_chairman_actor(request.user),
-        'is_committee_member': _is_assigned_committee_member(request.user, opening_req),
-        'user_signed_coi': opening_req.committee_coi_declared_by.filter(pk=request.user.pk).exists(),
+        'is_committee_member': is_committee_member,
+        'is_committee_chair': is_committee_chair,
+        'user_signed_coi': user_signed_coi,
+        'all_committee_coi_signed': all_coi_signed,
+        'visit_plan_approved': visit_plan_approved,
+        'can_committee_edit_field': can_committee_edit_field,
         'eligible_board_members': User.objects.filter(
             role__in=[User.Roles.BOARD_MEMBER, User.Roles.COUNCIL_VICE_CHAIRMAN],
             is_active=True,
@@ -864,18 +962,14 @@ def opening_save_indicators_and_submit(request, pk):
                 if opening_req.stage == OpeningRequest.Stage.STAGE_3_DEFICIENCY:
                     opening_req.stage = OpeningRequest.Stage.STAGE_3_DESK_REVIEW
                     opening_req.save()
-                    for sec in _dedupe_users(_get_active_users([
-                        User.Roles.COUNCIL_SECRETARY,
-                        User.Roles.COUNCIL_SECRETARY_GENERAL,
-                        User.Roles.DG_ACCREDITATION,
-                    ])):
+                    for dg in _get_active_users([User.Roles.DG_ACCREDITATION]):
                         send_notification(
-                            user=sec,
-                            title=f"استكمال نواقص طلب افتتاح ({opening_req.request_number}) — {opening_req.institution.name}",
-                            message=f"استكملت جامعة ({opening_req.institution.name}) نواقص الفحص المكتبي لطلب افتتاح ({opening_req.proposed_name}).",
+                            user=dg,
+                            title=f"استكمال نواقص الفحص المكتبي لطلب افتتاح ({opening_req.request_number}) — {opening_req.institution.name}",
+                            message=f"استكملت جامعة ({opening_req.institution.name}) نواقص الفحص المكتبي لطلب افتتاح ({opening_req.proposed_name}). جاهز لإعادة الفحص المكتبي.",
                             url=f"/institutions/opening/{opening_req.pk}/",
                         )
-                    messages.success(request, "تم إرسال النواقص المستكملة والشواهد المحدثة إلى سكرتارية الأمانة العامة لإعادة الفحص المكتبي.")
+                    messages.success(request, "تم إرسال النواقص المستكملة والشواهد المحدثة مباشرةً إلى مدير عام الاعتماد والترخيص لإعادة الفحص المكتبي.")
 
                 elif opening_req.stage == OpeningRequest.Stage.STAGE_2_INITIAL_LICENSED_PREPARATION:
                     opening_req.preparation_completion_notes = (
@@ -886,21 +980,20 @@ def opening_save_indicators_and_submit(request, pk):
                     opening_req.preparation_submitted_at = timezone.now()
                     opening_req.stage = OpeningRequest.Stage.STAGE_3_FEES_PENDING
                     opening_req.save()
-                    for sec in _dedupe_users(_get_active_users([
-                        User.Roles.COUNCIL_SECRETARY,
-                        User.Roles.COUNCIL_SECRETARY_GENERAL,
+                    for recipient in _dedupe_users(_get_active_users([
+                        User.Roles.DG_FINANCE_ADMIN,
                         User.Roles.DG_ACCREDITATION,
                     ])):
                         send_notification(
-                            user=sec,
-                            title=f"طلب تقييم الجاهزية والاعتماد بعد الترخيص الأولي ({opening_req.request_number}) — {opening_req.institution.name}",
+                            user=recipient,
+                            title=f"طلب تقييم الجاهزية بعد الترخيص الأولي ({opening_req.request_number}) — {opening_req.institution.name}",
                             message=(
                                 f"أنهت جامعة ({opening_req.institution.name}) التجهيزات الميدانية بموجب الترخيص الأولي رقم "
-                                f"({opening_req.initial_license_number}) وتقدمت بطلب تقييم الجاهزية والاعتماد العام/الخاص للترخيص النهائي."
+                                f"({opening_req.initial_license_number}) وتقدمت بطلب تقييم الجاهزية للترخيص النهائي. يرجى إصدار إشعار الرسوم لفتح الفحص المكتبي."
                             ),
                             url=f"/institutions/opening/{opening_req.pk}/",
                         )
-                    messages.success(request, "تم إرسال ملف استكمال التجهيزات وطلب الاعتماد العام/الخاص إلى سكرتارية الأمانة العامة بمجلس الاعتماد.")
+                    messages.success(request, "تم إرسال ملف استكمال التجهيزات إلى الشؤون المالية ومدير عام الاعتماد والترخيص (المرحلة 3).")
 
                 else:  # STAGE_1_DRAFT -> Internal University Sign-Off Chain
                     # Mandatory core documents gate before official dispatch from DRAFT
@@ -909,15 +1002,6 @@ def opening_save_indicators_and_submit(request, pk):
                         messages.error(
                             request,
                             "شرط إلزامي قبل الإرسال الرسمي: يجب إرفاق (قرار مجلس الجامعة بالموافقة) و(دراسة الجدوى وسوق العمل) على الأقل."
-                        )
-                        return redirect('institutions:opening_detail', pk=opening_req.pk)
-
-                    # Mandatory founding programs summary for brand-new Colleges (COL-4)
-                    if opening_req.entity_type == OpeningRequest.EntityType.COLLEGE and not (opening_req.founding_programs_summary or '').strip():
-                        opening_req.save()
-                        messages.error(
-                            request,
-                            "شرط إلزامي (المعيار COL-4): عند طلب افتتاح كلية جديدة يجب ذكر الأقسام/البرامج التأسيسية المقترحة (برنامجين أو قسمين على الأقل)."
                         )
                         return redirect('institutions:opening_detail', pk=opening_req.pk)
 
@@ -1390,17 +1474,17 @@ def opening_submit_preparation(request, pk):
             opening_req.stage = OpeningRequest.Stage.STAGE_3_FEES_PENDING
             opening_req.save()
 
-            # Route strictly to Central Secretariat Hub (COUNCIL_SECRETARY) + DG Finance for fee notice
+            # Route directly to DG Finance (for fee notice) + DG Accreditation (technical follow-up) — Secretariat does NOT gate Stage 3!
             for sec in _dedupe_users(_get_active_users([
-                User.Roles.COUNCIL_SECRETARY,
                 User.Roles.DG_FINANCE_ADMIN,
+                User.Roles.DG_ACCREDITATION,
             ])):
                 send_notification(
                     user=sec,
                     title=f"إحالة طلب تقييم جاهزية افتتاح بعد الترخيص الأولي ({opening_req.proposed_name}) — {opening_req.institution.name}",
                     message=(
                         f"استكملت جامعة ({opening_req.institution.name}) تجهيزات الترخيص الأولي رقم ({opening_req.initial_license_number}) "
-                        f"وقدمت ملف طلب الاعتماد العام/الخاص وتقييم الجاهزية للترخيص النهائي (رقم الطلب: {opening_req.request_number})."
+                        f"وقدمت ملف طلب تقييم الجاهزية للترخيص النهائي (رقم الطلب: {opening_req.request_number}). يرجى إصدار إشعار الرسوم لفتح الفحص المكتبي."
                     ),
                     url=f"/institutions/opening/{opening_req.pk}/",
                 )
@@ -1575,14 +1659,14 @@ def opening_verify_fee_payment(request, pk):
                 opening_req.fee_verified = True
                 opening_req.stage = OpeningRequest.Stage.STAGE_3_DESK_REVIEW
                 opening_req.save()
-                # Notify Central Secretariat Hub (COUNCIL_SECRETARY) + DG Accreditation to start Desk Review
-                for sec in _dedupe_users(_get_active_users([User.Roles.COUNCIL_SECRETARY, User.Roles.DG_ACCREDITATION])):
+                # Notify DG Accreditation EXCLUSIVELY to start Desk Review (Secretariat does not intervene in Desk Review)
+                for dg in _get_active_users([User.Roles.DG_ACCREDITATION]):
                     send_notification(
-                        user=sec,
+                        user=dg,
                         title=f"صدور الإبراء المالي وجاهزية الفحص المكتبي ({opening_req.request_number}) — {opening_req.institution.name}",
                         message=(
                             f"اعتمدت الشؤون المالية سند سداد رسوم تقييم افتتاح «{opening_req.proposed_name}». "
-                            f"الملف جاهز الآن للفحص المكتبي وتقييم المؤشرات عبر سكرتارية الأمانة وإدارة الاعتماد."
+                            f"الملف جاهز الآن لإجراء الفحص المكتبي وتقييم المؤشرات عبر مدير عام الاعتماد والترخيص."
                         ),
                         url=f"/institutions/opening/{opening_req.pk}/",
                     )
@@ -1590,10 +1674,10 @@ def opening_verify_fee_payment(request, pk):
                     send_notification(
                         user=u,
                         title=f"اعتماد الإبراء المالي لطلب الافتتاح ({opening_req.request_number})",
-                        message=f"تم التحقق المالي واعتماد سداد رسوم طلب افتتاح «{opening_req.proposed_name}»، وانتقل الملف للفحص المكتبي.",
+                        message=f"تم التحقق المالي واعتماد سداد رسوم طلب افتتاح «{opening_req.proposed_name}»، وانتقل الملف لمدير عام الاعتماد والترخيص للفحص المكتبي.",
                         url=f"/institutions/opening/{opening_req.pk}/",
                     )
-                messages.success(request, "تم اعتماد الإبراء المالي بنجاح وإحالة الملف إلى سكرتارية الأمانة وإدارة الاعتماد للفحص المكتبي.")
+                messages.success(request, "تم اعتماد الإبراء المالي بنجاح وإحالة الملف مباشرةً إلى مدير عام الاعتماد والترخيص لإجراء الفحص المكتبي.")
 
             record_audit_log(
                 user=request.user,
@@ -1610,13 +1694,14 @@ def opening_verify_fee_payment(request, pk):
 @login_required
 def opening_desk_review(request, pk):
     """
-    Stage 3 (C): Strictly Central Secretariat Hub (COUNCIL_SECRETARY) or DG Accreditation (DG_ACCREDITATION)
-    desk-reviews each readiness indicator & core docs (DG_FINANCE_ADMIN & DG_EVALUATION blocked with 403).
-    Blocks passing to Site Visit if any indicator is marked NEEDS_COMPLETION.
+    Stage 3 (C): Strictly DG Accreditation (DG_ACCREDITATION) desk-reviews each readiness indicator & core docs.
+    COUNCIL_SECRETARY & DG_FINANCE_ADMIN are strictly blocked (403).
+    Blocks passing if any indicator is marked NEEDS_COMPLETION.
+    On PASS: advances cleanly to STAGE_4_COMMITTEE_ASSIGNMENT (before COI and Visit Plan).
     """
     if not _is_desk_review_actor(request.user):
         return HttpResponseForbidden(
-            "غير مصرح لك: الفحص المكتبي وتقييم مؤشرات طلب الافتتاح مخصص حصراً لسكرتارية الأمانة ومدير عام الاعتماد والتراخيص."
+            "غير مصرح لك: الفحص المكتبي وتقييم مؤشرات طلب الافتتاح مخصص حصراً لمدير عام الاعتماد والترخيص."
         )
 
     opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution'), pk=pk)
@@ -1665,32 +1750,24 @@ def opening_desk_review(request, pk):
                     send_notification(
                         user=u,
                         title=f"إشعار استكمال نواقص الفحص المكتبي لطلب الافتتاح ({opening_req.request_number})",
-                        message=f"رصدت الأمانة نواقص في ملف افتتاح ({opening_req.proposed_name}) قبل النزول الميداني. التفاصيل: {notes}",
+                        message=f"رصد مدير عام الاعتماد والترخيص نواقص في ملف افتتاح ({opening_req.proposed_name}) قبل النزول الميداني. التفاصيل: {notes}",
                         url=f"/institutions/opening/{opening_req.pk}/",
                     )
-                messages.warning(request, "تم حفظ تقييم المؤشرات وإرسال إشعار استكمال النواقص إلى الجامعة قبل النزول الميداني.")
+                messages.warning(request, "تم حفظ تقييم المؤشرات وإرسال إشعار استكمال النواقص إلى الجامعة قبل تشكيل اللجنة الميدانية.")
             else:
-                opening_req.stage = OpeningRequest.Stage.STAGE_4_SITE_VISIT
+                opening_req.stage = OpeningRequest.Stage.STAGE_4_COMMITTEE_ASSIGNMENT
                 opening_req.save()
-                # Route via Central Secretariat Hub to DG Evaluation to form the Technical Site Visit Committee!
-                for ev in _dedupe_users(_get_active_users([User.Roles.DG_EVALUATION, User.Roles.COUNCIL_SECRETARY])):
-                    send_notification(
-                        user=ev,
-                        title=f"إحالة طلب افتتاح مكتمل مكتبياً لتشكيل اللجنة الميدانية ({opening_req.request_number})",
-                        message=(
-                            f"اجتاز طلب افتتاح «{opening_req.proposed_name}» لجامعة ({opening_req.institution.name}) "
-                            f"الفحص المكتبي بنجاح. يرجى تشكيل اللجنة الفنية الميدانية وجدولة زيارة الجاهزية."
-                        ),
-                        url=f"/institutions/opening/{opening_req.pk}/",
-                    )
                 for u in _get_university_users(opening_req.institution):
                     send_notification(
                         user=u,
                         title=f"استيفاء الفحص المكتبي لطلب الافتتاح ({opening_req.request_number})",
-                        message=f"استوفى طلب افتتاح ({opening_req.proposed_name}) الفحص المكتبي وأُحيل لإدارة التقييم لتشكيل اللجنة الميدانية.",
+                        message=f"استوفى طلب افتتاح ({opening_req.proposed_name}) الفحص المكتبي لدى مدير عام الاعتماد والترخيص، وجارٍ تشكيل اللجنة الفنية الميدانية.",
                         url=f"/institutions/opening/{opening_req.pk}/",
                     )
-                messages.success(request, "تم اعتماد الفحص المكتبي وتقييم المؤشرات وإحالة الملف لإدارة التقييم لتشكيل اللجنة الميدانية (المرحلة 4).")
+                messages.success(
+                    request,
+                    "تم اعتماد الفحص المكتبي وتقييم المؤشرات بنجاح والانتقال إلى المرحلة 4 (أ): تشكيل اللجنة الفنية وتعيين رئيسها."
+                )
 
             record_audit_log(
                 user=request.user,
@@ -1705,31 +1782,46 @@ def opening_desk_review(request, pk):
 
 
 # ==============================================================================
-# STAGE 4: TECHNICAL COMMITTEE FORMATION (DG EVALUATION) + COI GATE + FIELD CAPACITY
+# STAGE 4 (A -> B -> C -> D -> E):
+#   4A: Committee Formation & Chair Designation (Strictly DG_ACCREDITATION)
+#   4B: Mandatory COI Signing / Conflict Decline Gate (Assigned Committee Members)
+#   4C: Official Site Visit Plan Creation & Approval (Strictly DG_ACCREDITATION, AFTER COI)
+#   4D: Site Visit Execution (2023 Scoring + Tables) & Chair Final Field Report
+#   4E: Quick Technical Review & Direct Elevation to Council Chairman (Strictly DG_ACCREDITATION)
 # ==============================================================================
 
 @login_required
 def opening_assign_committee(request, pk):
     """
-    Stage 4 (Assign): Strictly DG_EVALUATION (or Central Secretariat Hub mediation) forms the conflict-free
-    Technical Committee of approved experts. DG_FINANCE_ADMIN & DG_ACCREDITATION are strictly blocked (403).
+    Stage 4 (A): Strictly DG_ACCREDITATION forms the conflict-free Technical Committee
+    and designates the Committee Chair. Does NOT create the Visit Plan yet — advances to
+    STAGE_4_COI_PENDING so every member must sign COI (or decline for conflict) first!
+    Also allowed during STAGE_4_COI_PENDING to add/replace members who declined COI.
     """
     if not _is_committee_assigner_actor(request.user):
         return HttpResponseForbidden(
-            "غير مصرح لك: تشكيل اللجنة الفنية للزيارة الميدانية مخصص حصراً لمدير عام التقييم والمراجعة الخارجية وسكرتارية الأمانة."
+            "غير مصرح لك: تشكيل اللجنة الفنية الميدانية وتعيين رئيسها مخصص حصراً لمدير عام الاعتماد والترخيص."
         )
 
     opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution'), pk=pk)
-    if opening_req.stage != OpeningRequest.Stage.STAGE_4_SITE_VISIT:
-        return HttpResponseForbidden("لا يمكن تشكيل اللجنة الميدانية إلا للطلبات التي اجتازت الفحص المكتبي (STAGE_4_SITE_VISIT).")
+    allowed_stages = {
+        OpeningRequest.Stage.STAGE_4_COMMITTEE_ASSIGNMENT,
+        OpeningRequest.Stage.STAGE_4_COI_PENDING,
+        OpeningRequest.Stage.STAGE_4_VISIT_PLAN,
+    }
+    if opening_req.stage not in allowed_stages:
+        return HttpResponseForbidden(
+            "لا يمكن تشكيل أو تعديل اللجنة الميدانية إلا بعد اجتياز الفحص المكتبي وقبل اعتماد خطة الزيارة."
+        )
 
     if request.method == 'POST':
-        visit_date = request.POST.get('visit_date', '').strip()
-        schedule_notes = request.POST.get('visit_schedule_notes', '').strip()
-        expert_ids = request.POST.getlist('expert_ids')
+        expert_ids = list(request.POST.getlist('expert_ids'))
+        chair_id_raw = request.POST.get('chair_id', '').strip()
+        if chair_id_raw.isdigit() and chair_id_raw not in expert_ids:
+            expert_ids.append(chair_id_raw)
 
-        if not visit_date or not expert_ids:
-            messages.error(request, "يرجى تحديد موعد الزيارة الميدانية واختيار خبير فني واحد على الأقل.")
+        if not expert_ids:
+            messages.error(request, "يرجى اختيار خبير فني واحد على الأقل لتشكيل اللجنة الميدانية.")
             return redirect('institutions:opening_detail', pk=opening_req.pk)
 
         experts = list(
@@ -1744,45 +1836,261 @@ def opening_assign_committee(request, pk):
             messages.error(request, "لم يتم العثور على خبراء فنيين مؤهلين (غير منتمين لنفس الجامعة) ضمن الاختيار.")
             return redirect('institutions:opening_detail', pk=opening_req.pk)
 
+        chair_user = None
+        if chair_id_raw.isdigit():
+            chair_pk = int(chair_id_raw)
+            chair_user = next((e for e in experts if e.pk == chair_pk), None)
+        if chair_user is None:
+            chair_user = experts[0]
+
         with transaction.atomic():
-            opening_req.visit_date = visit_date
-            opening_req.visit_schedule_notes = schedule_notes or f"فحص ميداني للقاعات والمعامل والمكتبة ومقابلة الكادر وحساب الطاقة الاستيعابية لـ ({opening_req.proposed_name})."
-            opening_req.stage = OpeningRequest.Stage.STAGE_4_SITE_VISIT
-            opening_req.save()
             opening_req.technical_committee.set(experts)
-            opening_req.committee_coi_declared_by.clear()
+            opening_req.committee_chair = chair_user
+            # Preserve existing COI signatures only for retained members
+            retained_ids = {e.pk for e in experts}
+            removed_signed = [
+                u for u in opening_req.committee_coi_declared_by.all()
+                if u.pk not in retained_ids
+            ]
+            if removed_signed:
+                opening_req.committee_coi_declared_by.remove(*removed_signed)
+
+            signed_ids = set(opening_req.committee_coi_declared_by.values_list('pk', flat=True))
+            if retained_ids.issubset(signed_ids):
+                opening_req.stage = OpeningRequest.Stage.STAGE_4_VISIT_PLAN
+            else:
+                opening_req.stage = OpeningRequest.Stage.STAGE_4_COI_PENDING
+            opening_req.save(update_fields=['committee_chair', 'stage', 'updated_at'])
 
             for exp in experts:
+                role_label = "رئيس اللجنة الفنية" if exp.pk == chair_user.pk else "عضو اللجنة الفنية"
                 send_notification(
                     user=exp,
-                    title=f"تكليف لجنة فنية لزيارة جاهزية افتتاح ({opening_req.request_number}) — {opening_req.institution.name}",
+                    title=f"تكليف ({role_label}) لزيارة جاهزية افتتاح ({opening_req.request_number}) — بانتظار إقرار النزاهة",
                     message=(
-                        f"كلّفتك إدارة التقييم ضمن اللجنة الفنية لزيارة جاهزية افتتاح ({opening_req.proposed_name}) "
-                        f"بجامعة ({opening_req.institution.name}) بتاريخ ({visit_date}). يرجى توقيع إقرار الحياد (COI) ورفع التقرير الميداني."
-                    ),
-                    url=f"/institutions/opening/{opening_req.pk}/",
-                )
-
-            for u in _get_university_users(opening_req.institution):
-                send_notification(
-                    user=u,
-                    title=f"إشعار بموعد وجدول زيارة تقييم جاهزية الافتتاح ({opening_req.request_number})",
-                    message=(
-                        f"تقرر نزول اللجنة الفنية لتقييم جاهزية افتتاح ({opening_req.proposed_name}) "
-                        f"بتاريخ ({visit_date}). الجدول: {opening_req.visit_schedule_notes}"
+                        f"كلّفك مدير عام الاعتماد والترخيص بصفة ({role_label}) لتقييم جاهزية استحداث "
+                        f"«{opening_req.proposed_name}» بجامعة ({opening_req.institution.name}). "
+                        f"يرجى الدخول وتوقيع إقرار النزاهة وعدم تضارب المصالح (COI) ليتسنى اعتماد خطة الزيارة الميدانية."
                     ),
                     url=f"/institutions/opening/{opening_req.pk}/",
                 )
 
             record_audit_log(
                 user=request.user,
-                action='OPENING_STAGE4_COMMITTEE_ASSIGNED',
+                action='OPENING_STAGE4A_COMMITTEE_ASSIGNED',
                 target_model='OpeningRequest',
                 target_id=opening_req.pk,
-                details=f"تشكيل اللجنة الفنية للزيارة الميدانية بتاريخ ({visit_date}) للطلب ({opening_req.request_number}).",
+                details=(
+                    f"تشكيل اللجنة الفنية للطلب ({opening_req.request_number}) برئاسة "
+                    f"({chair_user.get_full_name() or chair_user.username}) وعدد ({len(experts)}) أعضاء — بانتظار توقيع COI."
+                ),
                 request=request,
             )
-        messages.success(request, f"تم تشكيل اللجنة الفنية وجدولة الزيارة بتاريخ ({visit_date}) وإرسال الإشعارات للجنة والجامعة.")
+        messages.success(
+            request,
+            f"تم تشكيل اللجنة الفنية برئاسة ({chair_user.get_full_name() or chair_user.username}) وإرسال طلبات توقيع إقرار النزاهة (COI) للأعضاء."
+        )
+
+    return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+
+@login_required
+def opening_committee_coi_action(request, pk):
+    """
+    Stage 4 (B): Mandatory Conflict-of-Interest (COI) Gate for Assigned Technical Committee Members.
+      - SIGN_COI: Records electronic COI signature. Once ALL active members have signed,
+        auto-advances stage to STAGE_4_VISIT_PLAN and notifies DG_ACCREDITATION to create the Visit Plan.
+      - DECLINE_COI: Member declares conflict of interest & withdraws; removed from committee and
+        DG_ACCREDITATION is notified to assign a replacement.
+    """
+    opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution', 'committee_chair'), pk=pk)
+    if not (_is_assigned_committee_member(request.user, opening_req) or request.user.is_superuser):
+        return HttpResponseForbidden("غير مصرح لك: توقيع إقرار النزاهة مخصص حصراً لأعضاء اللجنة الفنية المكلّفين بهذا الطلب.")
+    if opening_req.stage != OpeningRequest.Stage.STAGE_4_COI_PENDING:
+        return HttpResponseForbidden("بوابة توقيع إقرار النزاهة ليست مفتوحة حالياً لهذا الطلب.")
+
+    if request.method == 'POST':
+        coi_action = request.POST.get('coi_action', 'SIGN_COI').strip()
+
+        with transaction.atomic():
+            if coi_action == 'DECLINE_COI':
+                reason = request.POST.get('decline_reason', '').strip()
+                if not reason:
+                    messages.error(request, "يرجى ذكر سبب الاعتذار أو الإفصاح عن تضارب المصالح.")
+                    return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+                opening_req.technical_committee.remove(request.user)
+                opening_req.committee_coi_declared_by.remove(request.user)
+                opening_req.committee_coi_declined_by.add(request.user)
+                decline_log = dict(opening_req.committee_coi_decline_notes or {})
+                decline_log[str(request.user.pk)] = {
+                    'name': request.user.get_full_name() or request.user.username,
+                    'reason': reason,
+                    'at': timezone.now().isoformat(),
+                }
+                opening_req.committee_coi_decline_notes = decline_log
+
+                was_chair = (opening_req.committee_chair_id == request.user.pk)
+                if was_chair:
+                    opening_req.committee_chair = None
+
+                if opening_req.technical_committee.count() == 0 or was_chair:
+                    opening_req.stage = OpeningRequest.Stage.STAGE_4_COMMITTEE_ASSIGNMENT
+                else:
+                    # Wait for DG Accreditation to replace the declined member (or confirm remaining committee)
+                    opening_req.stage = OpeningRequest.Stage.STAGE_4_COI_PENDING
+                opening_req.save(update_fields=['committee_chair', 'committee_coi_decline_notes', 'stage', 'updated_at'])
+
+                for dg in _get_active_users([User.Roles.DG_ACCREDITATION]):
+                    send_notification(
+                        user=dg,
+                        title=f"اعتذار عضو لجنة لتضارب المصالح (COI) — {opening_req.request_number}",
+                        message=(
+                            f"أفصح العضو ({request.user.get_full_name() or request.user.username}) عن تضارب مصالح واعتذر عن "
+                            f"المشاركة في لجنة افتتاح «{opening_req.proposed_name}». السبب: {reason}. يرجى استبداله أو إعادة التشكيل."
+                        ),
+                        url=f"/institutions/opening/{opening_req.pk}/",
+                    )
+                record_audit_log(
+                    user=request.user,
+                    action='OPENING_STAGE4B_COI_DECLINED',
+                    target_model='OpeningRequest',
+                    target_id=opening_req.pk,
+                    details=f"اعتذار عضو اللجنة ({request.user.username}) لتضارب المصالح: {reason}",
+                    request=request,
+                )
+                messages.warning(request, "تم تسجيل اعتذارك وإفصاحك عن تضارب المصالح وإخطار مدير عام الاعتماد والترخيص لاستبدال العضوية.")
+                return redirect('institutions:opening_dashboard')
+
+            else:
+                coi_confirmed = request.POST.get('coi_declared') in ('1', 'on', 'true', 'True')
+                if not coi_confirmed:
+                    messages.error(request, "يرجى التأشير على نص إقرار النزاهة وعدم تضارب المصالح قبل التوقيع.")
+                    return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+                opening_req.committee_coi_declared_by.add(request.user)
+                all_signed = opening_req.all_committee_coi_signed
+                if all_signed:
+                    opening_req.stage = OpeningRequest.Stage.STAGE_4_VISIT_PLAN
+                    opening_req.save(update_fields=['stage', 'updated_at'])
+                    for dg in _get_active_users([User.Roles.DG_ACCREDITATION]):
+                        send_notification(
+                            user=dg,
+                            title=f"اكتمال إقرارات النزاهة (COI) — جاهز لإنشاء خطة الزيارة ({opening_req.request_number})",
+                            message=(
+                                f"وقّع جميع أعضاء اللجنة الفنية إقرار النزاهة وعدم تضارب المصالح لطلب استحداث "
+                                f"«{opening_req.proposed_name}» بجامعة ({opening_req.institution.name}). "
+                                f"يرجى الآن إنشاء واعتماد خطة الزيارة الميدانية."
+                            ),
+                            url=f"/institutions/opening/{opening_req.pk}/",
+                        )
+
+                record_audit_log(
+                    user=request.user,
+                    action='OPENING_STAGE4B_COI_SIGNED',
+                    target_model='OpeningRequest',
+                    target_id=opening_req.pk,
+                    details=f"توقيع إقرار النزاهة (COI) من عضو اللجنة ({request.user.username}) — اكتمال اللجنة: {all_signed}.",
+                    request=request,
+                )
+                if all_signed:
+                    messages.success(request, "تم توقيع إقرار النزاهة واكتمال توقيعات جميع أعضاء اللجنة — أُحيل الملف لمدير عام الاعتماد لإنشاء خطة الزيارة الميدانية.")
+                else:
+                    messages.success(request, "تم توقيع إقرار النزاهة بنجاح، وبانتظار استكمال توقيع بقية أعضاء اللجنة قبل إنشاء خطة الزيارة.")
+
+    return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+
+@login_required
+def opening_create_visit_plan(request, pk):
+    """
+    Stage 4 (C): Official Site Visit Plan Creation & Dispatch — STRICTLY DG_ACCREDITATION,
+    and STRICTLY AFTER all active committee members have signed COI!
+    COUNCIL_SECRETARY is strictly blocked (403).
+    """
+    if not _is_committee_assigner_actor(request.user):
+        return HttpResponseForbidden(
+            "غير مصرح لك: إنشاء واعتماد خطة الزيارة الميدانية مخصص حصراً لمدير عام الاعتماد والترخيص."
+        )
+
+    opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution', 'committee_chair'), pk=pk)
+    if opening_req.stage != OpeningRequest.Stage.STAGE_4_VISIT_PLAN:
+        return HttpResponseForbidden(
+            "لا يمكن إنشاء خطة الزيارة الميدانية إلا بعد اكتمال توقيع إقرار النزاهة (COI) من جميع أعضاء اللجنة."
+        )
+    if not opening_req.all_committee_coi_signed:
+        return HttpResponseForbidden(
+            "حظر نزاهة (COI Gate): لا يجوز اعتماد خطة الزيارة قبل توقيع جميع أعضاء اللجنة الفنية على إقرار النزاهة."
+        )
+
+    if request.method == 'POST':
+        visit_date = request.POST.get('visit_date', '').strip()
+        visit_end_date = request.POST.get('visit_end_date', '').strip() or visit_date
+        schedule_notes = request.POST.get('visit_schedule_notes', '').strip()
+        facilities_targets = request.POST.get('visit_plan_facilities_targets', '').strip()
+        interviews_targets = request.POST.get('visit_plan_interviews_targets', '').strip()
+        plan_file = request.FILES.get('visit_plan_file')
+
+        if not visit_date or not schedule_notes:
+            messages.error(request, "يرجى تحديد تاريخ بداية الزيارة والبرنامج والجدول الزمني للخطة.")
+            return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+        if visit_end_date < visit_date:
+            messages.error(request, "خطأ في التواريخ: لا يجوز أن يكون تاريخ نهاية الزيارة أسبق من تاريخ بدايتها.")
+            return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+        if plan_file:
+            ok_f, err_f = _validate_opening_upload(plan_file)
+            if not ok_f:
+                messages.error(request, err_f)
+                return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+        with transaction.atomic():
+            opening_req.visit_date = visit_date
+            opening_req.visit_end_date = visit_end_date
+            opening_req.visit_schedule_notes = schedule_notes
+            opening_req.visit_plan_facilities_targets = facilities_targets
+            opening_req.visit_plan_interviews_targets = interviews_targets
+            if plan_file:
+                opening_req.visit_plan_file = plan_file
+            opening_req.visit_plan_created_by = request.user
+            opening_req.visit_plan_created_at = timezone.now()
+            opening_req.stage = OpeningRequest.Stage.STAGE_4_SITE_VISIT
+            opening_req.save()
+
+            for exp in opening_req.technical_committee.all():
+                send_notification(
+                    user=exp,
+                    title=f"اعتماد خطة الزيارة الميدانية وبدء التنفيذ ({opening_req.request_number}) — {opening_req.institution.name}",
+                    message=(
+                        f"اعتمد مدير عام الاعتماد والترخيص خطة الزيارة الميدانية لتقييم جاهزية «{opening_req.proposed_name}» "
+                        f"من ({visit_date}) إلى ({visit_end_date}). فُتحت الآن شاشات تقييم دليل 2023م (126 مؤشراً) والجداول التمهيدية لبدء التنفيذ."
+                    ),
+                    url=f"/institutions/opening/{opening_req.pk}/",
+                )
+            for u in _get_university_users(opening_req.institution):
+                send_notification(
+                    user=u,
+                    title=f"إشعار بخطة وموعد الزيارة الميدانية لاستحداث البرنامج ({opening_req.request_number})",
+                    message=(
+                        f"اعتمد مدير عام الاعتماد والترخيص خطة الزيارة الميدانية لبرنامج «{opening_req.proposed_name}» "
+                        f"خلال الفترة ({visit_date} — {visit_end_date}). البرنامج الزمني: {schedule_notes[:240]}"
+                    ),
+                    url=f"/institutions/opening/{opening_req.pk}/",
+                )
+
+            record_audit_log(
+                user=request.user,
+                action='OPENING_STAGE4C_VISIT_PLAN_APPROVED',
+                target_model='OpeningRequest',
+                target_id=opening_req.pk,
+                details=f"اعتماد وإرسال خطة الزيارة الميدانية ({visit_date} إلى {visit_end_date}) للطلب ({opening_req.request_number}).",
+                request=request,
+            )
+        messages.success(
+            request,
+            f"تم اعتماد خطة الزيارة الميدانية ({visit_date} — {visit_end_date}) وإشعار اللجنة والجامعة وفتح شاشات التقييم الميداني."
+        )
 
     return redirect('institutions:opening_detail', pk=opening_req.pk)
 
@@ -1790,28 +2098,23 @@ def opening_assign_committee(request, pk):
 @login_required
 def opening_submit_field_report(request, pk):
     """
-    Stage 4 (Report + Mandatory COI Gate + Field Seat Capacity Calculation):
-    Assigned Technical Committee member signs COI, evaluates each indicator on-site,
-    calculates recommended field seat capacity, and submits report -> routes to Central Secretariat Hub (STAGE_5_SECRETARIAT_MEMO).
+    Stage 4 (D): Field Execution Final Report Submission — STRICTLY Committee Chair (after ALL COI signed,
+    Visit Plan approved, and on-site evaluation completed).
+    Routes directly to DG_ACCREDITATION for Quick Technical Review (STAGE_4_DG_TECHNICAL_REVIEW).
     """
-    opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution'), pk=pk)
-    if not (_is_assigned_committee_member(request.user, opening_req) or request.user.is_superuser):
-        return HttpResponseForbidden("غير مصرح لك: رفع تقرير جاهزية الافتتاح الميداني مخصص حصراً لأعضاء اللجنة الفنية المكلفة.")
+    opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution', 'committee_chair'), pk=pk)
+    if not _is_committee_chair_or_fallback(request.user, opening_req):
+        return HttpResponseForbidden(
+            "غير مصرح لك: رفع التقرير الميداني النهائي وإقفال الزيارة مخصص حصراً لرئيس اللجنة الفنية المكلّفة."
+        )
     if opening_req.stage != OpeningRequest.Stage.STAGE_4_SITE_VISIT:
-        return HttpResponseForbidden("لا يمكن رفع التقرير الميداني إلا خلال مرحلة الزيارة الميدانية (STAGE_4_SITE_VISIT).")
+        return HttpResponseForbidden("لا يمكن رفع التقرير الميداني إلا خلال مرحلة تنفيذ الزيارة الميدانية (STAGE_4_SITE_VISIT).")
+    if not opening_req.all_committee_coi_signed and not request.user.is_superuser:
+        return HttpResponseForbidden("حظر نزاهة (COI Gate): يجب اكتمال توقيع إقرار النزاهة من جميع أعضاء اللجنة قبل رفع التقرير الميداني.")
+    if not opening_req.visit_plan_approved and not request.user.is_superuser:
+        return HttpResponseForbidden("حظر إجرائي: لا يمكن رفع التقرير الميداني قبل اعتماد خطة الزيارة من مدير عام الاعتماد والترخيص.")
 
     if request.method == 'POST':
-        coi_signed = (
-            request.POST.get('coi_declared') in ('1', 'on', 'true', 'True')
-            or opening_req.committee_coi_declared_by.filter(pk=request.user.pk).exists()
-        )
-        if not coi_signed:
-            messages.error(
-                request,
-                "بوابة النزاهة الإلزامية (COI): يجب توقيع إقرار الحياد وعدم تضارب المصالح قبل رفع تقرير الجاهزية الميداني."
-            )
-            return redirect('institutions:opening_detail', pk=opening_req.pk)
-
         field_report = request.POST.get('field_readiness_report', '').strip()
         halls_labs = request.POST.get('field_halls_labs_findings', '').strip()
         faculty_findings = request.POST.get('field_faculty_interviews_findings', '').strip()
@@ -1845,31 +2148,134 @@ def opening_submit_field_report(request, pk):
             opening_req.field_capacity_justification = cap_just
             opening_req.field_report_submitted_by = request.user
             opening_req.field_report_submitted_at = timezone.now()
-            opening_req.stage = OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO
+            opening_req.stage = OpeningRequest.Stage.STAGE_4_DG_TECHNICAL_REVIEW
             opening_req.save()
 
-            # Route strictly to Central Secretariat Hub (COUNCIL_SECRETARY) first + awareness to DG Evaluation
-            for sec in _dedupe_users(_get_active_users([User.Roles.COUNCIL_SECRETARY, User.Roles.DG_EVALUATION])):
+            # Phase 3 (2023 Guide): Compute & persist official weighted score, 80% gate, faculty veto & guiding capacity
+            eval_summary = compute_program_establishment_2023_summary(opening_req, persist=True)
+
+            # Route DIRECTLY to DG Accreditation for Quick Technical Review & Elevation to Council Chairman
+            for dg in _get_active_users([User.Roles.DG_ACCREDITATION]):
                 send_notification(
-                    user=sec,
-                    title=f"اكتمال تقرير الجاهزية الميداني وحساب السعة ({opening_req.request_number})",
+                    user=dg,
+                    title=f"اكتمال التقرير الميداني للجنة الفنية بانتظار مراجعتك ({opening_req.request_number})",
                     message=(
-                        f"رفعت اللجنة الفنية تقرير جاهزية الافتتاح الميداني لـ ({opening_req.proposed_name}) "
-                        f"بجامعة ({opening_req.institution.name}) بطاقة استيعابية مقترحة ميدانياً ({field_cap} مقعداً). "
-                        f"جاهز لتجميع مذكرة سكرتارية الأمانة ورفعها للأمين العام."
+                        f"رفع رئيس اللجنة الفنية التقرير الميداني لطلب استحداث «{opening_req.proposed_name}» "
+                        f"بجامعة ({opening_req.institution.name}) بنتيجة موزونة ({eval_summary['weighted_total_score']}%) "
+                        f"وطاقة استيعابية مقترحة ({field_cap} مقعداً). يرجى إجراء المراجعة الفنية السريعة والرفع لرئيس المجلس."
                     ),
                     url=f"/institutions/opening/{opening_req.pk}/",
                 )
 
             record_audit_log(
                 user=request.user,
-                action='OPENING_STAGE4_FIELD_REPORT_SUBMITTED',
+                action='OPENING_STAGE4D_FIELD_REPORT_SUBMITTED',
                 target_model='OpeningRequest',
                 target_id=opening_req.pk,
-                details=f"توقيع COI ورفع التقرير الميداني بطاقة استيعابية مقترحة ({field_cap}) للطلب ({opening_req.request_number}).",
+                details=(
+                    f"رفع التقرير الميداني النهائي من رئيس اللجنة ({request.user.username}) بسعة مقترحة ({field_cap}) "
+                    f"ونتيجة موزونة ({eval_summary['weighted_total_score']}%) — أُحيل لمدير عام الاعتماد للمراجعة الفنية."
+                ),
                 request=request,
             )
-        messages.success(request, f"تم توقيع إقرار الحياد ورفع تقرير الجاهزية الميداني (السعة المقترحة: {field_cap} مقعداً) وإحالته لسكرتارية الأمانة العامة.")
+        messages.success(
+            request,
+            f"تم رفع التقرير الميداني النهائي (السعة المقترحة: {field_cap} مقعداً) وإحالته إلى مدير عام الاعتماد والترخيص للمراجعة الفنية السريعة."
+        )
+
+    return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+
+@login_required
+def opening_dg_technical_review(request, pk):
+    """
+    Stage 4 (E): Quick Technical Review & Direct Dossier Elevation — STRICTLY DG_ACCREDITATION!
+      - APPROVE_AND_ELEVATE: Elevates directly to STAGE_5_BOARD_RECOMMENDATION (Council Chairman),
+        sending archival/tracking notices ONLY to Secretary-General & Secretariat (matching Accreditation cycle).
+      - RETURN_TO_COMMITTEE: Returns to STAGE_4_SITE_VISIT with technical notes for the Committee Chair.
+    """
+    if not _is_desk_review_actor(request.user):
+        return HttpResponseForbidden(
+            "غير مصرح لك: المراجعة الفنية السريعة ورفع ملف الجاهزية لرئيس المجلس مخصص حصراً لمدير عام الاعتماد والترخيص."
+        )
+
+    opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution', 'committee_chair'), pk=pk)
+    if opening_req.stage != OpeningRequest.Stage.STAGE_4_DG_TECHNICAL_REVIEW:
+        return HttpResponseForbidden("الطلب ليس في مرحلة المراجعة الفنية السريعة لمدير عام الاعتماد والترخيص.")
+
+    if request.method == 'POST':
+        dg_action = request.POST.get('dg_action', 'APPROVE_AND_ELEVATE').strip()
+        notes = request.POST.get('dg_technical_review_notes', '').strip()
+
+        with transaction.atomic():
+            opening_req.dg_technical_review_notes = notes
+            opening_req.dg_technical_reviewed_by = request.user
+            opening_req.dg_technical_reviewed_at = timezone.now()
+
+            if dg_action == 'RETURN_TO_COMMITTEE':
+                if not notes:
+                    messages.error(request, "يرجى كتابة الملاحظات الفنية المطلوب استكمالها عند إعادة التقرير للجنة الميدانية.")
+                    return redirect('institutions:opening_detail', pk=opening_req.pk)
+                opening_req.stage = OpeningRequest.Stage.STAGE_4_SITE_VISIT
+                opening_req.save(update_fields=['dg_technical_review_notes', 'dg_technical_reviewed_by', 'dg_technical_reviewed_at', 'stage', 'updated_at'])
+                for exp in opening_req.technical_committee.all():
+                    send_notification(
+                        user=exp,
+                        title=f"إعادة التقرير الميداني للاستكمال الفني ({opening_req.request_number})",
+                        message=f"أعاد مدير عام الاعتماد والترخيص التقرير الميداني لاستحداث «{opening_req.proposed_name}» لاستكمال الملاحظات: {notes}",
+                        url=f"/institutions/opening/{opening_req.pk}/",
+                    )
+                record_audit_log(
+                    user=request.user,
+                    action='OPENING_STAGE4E_DG_RETURNED_TO_COMMITTEE',
+                    target_model='OpeningRequest',
+                    target_id=opening_req.pk,
+                    details=f"إعادة التقرير الميداني للجنة الفنية للاستكمال: {notes}",
+                    request=request,
+                )
+                messages.warning(request, "تمت إعادة التقرير الميداني إلى اللجنة الفنية لاستكمال الملاحظات المطلوبة.")
+            else:
+                eval_summary = compute_program_establishment_2023_summary(opening_req, persist=True)
+                opening_req.stage = OpeningRequest.Stage.STAGE_5_BOARD_RECOMMENDATION
+                opening_req.save(update_fields=['dg_technical_review_notes', 'dg_technical_reviewed_by', 'dg_technical_reviewed_at', 'stage', 'updated_at'])
+
+                # Direct Elevation to Council Chairman (matching updated Accreditation Cycle!)
+                for chair in get_chairman_users():
+                    send_notification(
+                        user=chair,
+                        title=f"ملف جاهزية استحداث مرفوع من مدير عام الاعتماد لمجلس الإدارة ({opening_req.proposed_name}) — {opening_req.institution.name}",
+                        message=(
+                            f"أكمل مدير عام الاعتماد والترخيص المراجعة الفنية لطلب الاستحداث ({opening_req.request_number}) "
+                            f"بنتيجة موزونة ({eval_summary['weighted_total_score']}%) وطاقة استيعابية مقترحة "
+                            f"({opening_req.field_recommended_capacity or opening_req.proposed_capacity} مقعداً). "
+                            f"الملف جاهز لإدراجه في جلسة تصويت لمجلس الإدارة."
+                        ),
+                        url=f"/institutions/opening/{opening_req.pk}/",
+                    )
+                # Archival / awareness notice ONLY for Secretary-General & Secretariat (no operational gate)
+                for obs in _dedupe_users(_get_active_users([User.Roles.COUNCIL_SECRETARY_GENERAL, User.Roles.COUNCIL_SECRETARY])):
+                    send_notification(
+                        user=obs,
+                        title=f"إشعار علم وأرشفة: رفع ملف استحداث ({opening_req.request_number}) لرئيس المجلس",
+                        message=(
+                            f"رفع مدير عام الاعتماد والترخيص الملف الجامع لاستحداث «{opening_req.proposed_name}» بجامعة ({opening_req.institution.name}) "
+                            f"مباشرةً إلى رئيس المجلس لإدراجه في جلسة مجلس الإدارة (للعلم والمتابعة والأرشفة الإدارية)."
+                        ),
+                        url=f"/institutions/opening/{opening_req.pk}/",
+                    )
+
+                record_audit_log(
+                    user=request.user,
+                    action='OPENING_STAGE4E_DG_ELEVATED_TO_CHAIRMAN',
+                    target_model='OpeningRequest',
+                    target_id=opening_req.pk,
+                    details=f"اعتماد المراجعة الفنية السريعة ورفع ملف الاستحداث ({opening_req.request_number}) مباشرةً لرئيس المجلس.",
+                    request=request,
+                )
+                messages.success(
+                    request,
+                    "تم اعتماد المراجعة الفنية السريعة ورفع الملف الجامع مباشرةً إلى رئيس مجلس الإدارة لإدراجه في جلسة التصويت (مع إخطار الأمانة العامة للأرشفة)."
+                )
 
     return redirect('institutions:opening_detail', pk=opening_req.pk)
 
@@ -1881,112 +2287,27 @@ def opening_submit_field_report(request, pk):
 @login_required
 def opening_secretariat_memo(request, pk):
     """
-    Stage 5 (A — Central Secretariat Hub Mediation):
-    STRICTLY Central Secretariat Hub (COUNCIL_SECRETARY) compiles desk review + field report + recommended capacity
-    into the Final Readiness Technical Memo and elevates it to the Secretary-General (STAGE_5_SECGEN_REVIEW).
+    RETIRED LEGACY ROUTE: Separation of Powers Alignment with Updated Accreditation Cycle.
+    Secretariat (COUNCIL_SECRETARY) is archival/tracking only; DG Accreditation reviews field reports
+    in Stage 4E (opening_dg_technical_review) and elevates directly to Council Chairman (Stage 5).
     """
-    if not _is_central_secretariat_hub(request.user):
-        return HttpResponseForbidden("غير مصرح لك: تجميع ورفع مذكرة التقييم الفني النهائي مخصص حصراً لسكرتارية الأمانة العامة (الوسيط المركزي).")
-
-    opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution'), pk=pk)
-    if opening_req.stage != OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO:
-        return HttpResponseForbidden("لا يمكن رفع مذكرة سكرتارية الأمانة إلا بعد استلام تقرير الزيارة الميدانية (STAGE_5_SECRETARIAT_MEMO).")
-
-    if request.method == 'POST':
-        memo = request.POST.get('secretariat_final_memo', '').strip()
-        if not memo:
-            messages.error(request, "يرجى كتابة مذكرة التقييم الفني النهائي للجاهزية.")
-            return redirect('institutions:opening_detail', pk=opening_req.pk)
-
-        opening_req.secretariat_final_memo = memo
-        opening_req.secretariat_memo_by = request.user
-        opening_req.secretariat_memo_at = timezone.now()
-        opening_req.stage = OpeningRequest.Stage.STAGE_5_SECGEN_REVIEW
-        opening_req.save()
-
-        for sg in _get_active_users([User.Roles.COUNCIL_SECRETARY_GENERAL]):
-            send_notification(
-                user=sg,
-                title=f"مذكرة سكرتارية الأمانة لجاهزية افتتاح ({opening_req.proposed_name}) بانتظار اعتمادك للرفع للمجلس",
-                message=(
-                    f"أحالت سكرتارية الأمانة العامة ملف ومذكرة التقييم الفني النهائي لطلب الافتتاح ({opening_req.request_number}) "
-                    f"لجامعة ({opening_req.institution.name}) لمراجعتك واعتماد رفعه لمجلس الإدارة."
-                ),
-                url=f"/institutions/opening/{opening_req.pk}/",
-            )
-        record_audit_log(
-            user=request.user,
-            action='OPENING_STAGE5A_SECRETARIAT_MEMO_SENT_TO_SECGEN',
-            target_model='OpeningRequest',
-            target_id=opening_req.pk,
-            details=f"رفع مذكرة التقييم الفني من سكرتارية الأمانة إلى الأمين العام ({opening_req.request_number}).",
-            request=request,
-        )
-        messages.success(request, "تم إعداد مذكرة التقييم الفني النهائي وإحالة الملف المتكامل إلى أمين عام المجلس للرفع لمجلس الإدارة.")
-
-    return redirect('institutions:opening_detail', pk=opening_req.pk)
+    return HttpResponseForbidden(
+        "تم إيقاف هذا المسار القديم تطبيقاً لفصل الصلاحيات الموحّد: "
+        "لا تتدخل سكرتارية الأمانة في المسار الفني لدورة الافتتاح؛ يتولى مدير عام الاعتماد والترخيص المراجعة الفنية والرفع المباشر لرئيس المجلس (المرحلة 4هـ)."
+    )
 
 
 @login_required
 def opening_secgen_elevate(request, pk):
     """
-    Stage 5 (B — Secretary-General Gate):
-    STRICTLY COUNCIL_SECRETARY_GENERAL reviews Secretariat's compiled dossier & elevates to Council Board
-    (STAGE_5_BOARD_RECOMMENDATION) OR returns to Secretariat (STAGE_5_SECRETARIAT_MEMO).
+    RETIRED LEGACY ROUTE: Separation of Powers Alignment with Updated Accreditation Cycle.
+    Secretary-General (COUNCIL_SECRETARY_GENERAL) is supervisory/archival only on Opening;
+    DG Accreditation elevates directly to Council Chairman (STAGE_5_BOARD_RECOMMENDATION).
     """
-    if not _is_secgen_actor(request.user):
-        return HttpResponseForbidden("غير مصرح لك: اعتماد رفع ملف الجاهزية إلى مجلس الإدارة مخصص حصراً لأمين عام المجلس.")
-
-    opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution'), pk=pk)
-    if opening_req.stage != OpeningRequest.Stage.STAGE_5_SECGEN_REVIEW:
-        return HttpResponseForbidden("الملف ليس في مرحلة مراجعة واعتماد أمين عام المجلس (STAGE_5_SECGEN_REVIEW).")
-
-    if request.method == 'POST':
-        sg_action = request.POST.get('secgen_action', 'ELEVATE_TO_BOARD').strip()
-        notes = request.POST.get('secgen_endorsement_notes', '').strip()
-
-        with transaction.atomic():
-            opening_req.secgen_endorsed_by = request.user
-            opening_req.secgen_endorsed_at = timezone.now()
-            opening_req.secgen_endorsement_notes = notes
-
-            if sg_action == 'RETURN_TO_SECRETARIAT':
-                opening_req.stage = OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO
-                opening_req.save()
-                for sec in _get_active_users([User.Roles.COUNCIL_SECRETARY]):
-                    send_notification(
-                        user=sec,
-                        title=f"إعادة ملف الافتتاح من الأمين العام للاستكمال ({opening_req.request_number})",
-                        message=f"أعاد أمين عام المجلس مذكرة افتتاح ({opening_req.proposed_name}) لسكرتارية الأمانة. الملاحظات: {notes}",
-                        url=f"/institutions/opening/{opening_req.pk}/",
-                    )
-                messages.warning(request, "تمت إعادة الملف إلى سكرتارية الأمانة العامة لاستكمال الملاحظات.")
-            else:
-                opening_req.stage = OpeningRequest.Stage.STAGE_5_BOARD_RECOMMENDATION
-                opening_req.save()
-                for chair in get_chairman_users():
-                    send_notification(
-                        user=chair,
-                        title=f"ملف جاهزية افتتاح مرفوع من الأمين العام لمجلس الإدارة ({opening_req.proposed_name}) — {opening_req.institution.name}",
-                        message=(
-                            f"اعتمد أمين عام المجلس رفع الملف المتكامل لطلب الافتتاح ({opening_req.request_number}) "
-                            f"بطاقة استيعابية مقترحة ({opening_req.field_recommended_capacity or opening_req.proposed_capacity} مقعداً) "
-                            f"لمناقشته في مجلس الإدارة وإصدار التوصية الفنية."
-                        ),
-                        url=f"/institutions/opening/{opening_req.pk}/",
-                    )
-                messages.success(request, "تم اعتماد الأمين العام ورفع الملف المتكامل بنجاح إلى رئيس ومجلس الإدارة.")
-
-            record_audit_log(
-                user=request.user,
-                action=f'OPENING_STAGE5B_SECGEN_{sg_action}',
-                target_model='OpeningRequest',
-                target_id=opening_req.pk,
-                details=f"إجراء أمين عام المجلس على طلب الافتتاح ({opening_req.request_number}): {sg_action}.",
-                request=request,
-            )
-
-    return redirect('institutions:opening_detail', pk=opening_req.pk)
+    return HttpResponseForbidden(
+        "تم إيقاف هذا المسار القديم تطبيقاً لفصل الصلاحيات الموحّد: "
+        "دور الأمين العام في دورة الافتتاح إشرافي وأرشيفي كما في دورة الاعتماد المحدّثة، ويتم الرفع الفني مباشرةً من مدير عام الاعتماد والترخيص إلى رئيس المجلس."
+    )
 
 
 @login_required
@@ -2001,7 +2322,7 @@ def opening_docket_board_meeting(request, pk):
 
     opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution'), pk=pk)
     if opening_req.stage != OpeningRequest.Stage.STAGE_5_BOARD_RECOMMENDATION:
-        return HttpResponseForbidden("يجب استكمال اعتماد الأمين العام قبل إدراج طلب الافتتاح في جلسة مجلس الإدارة.")
+        return HttpResponseForbidden("يجب استكمال المراجعة الفنية لمدير عام الاعتماد والترخيص ورفع الطلب للمرحلة 5 قبل إدراجه في جلسة مجلس الإدارة.")
 
     if request.method == 'POST':
         meeting_date = request.POST.get('meeting_date', '').strip() or str(timezone.now().date())
@@ -2023,31 +2344,28 @@ def opening_docket_board_meeting(request, pk):
                 status=CouncilMeeting.MeetingStatus.INVITATIONS_SENT,
             )
 
+            eval_summary = compute_program_establishment_2023_summary(opening_req, persist=True)
+            veto_txt = "مفعّل — مانع للافتتاح!" if eval_summary['critical_faculty_veto_triggered'] else "مستوفٍ (لا يوجد فيتو)"
             agenda_item = CouncilAgendaItem.objects.create(
                 meeting=meeting,
                 item_number="1",
                 position=1,
-                title=f"التوصية الفنية لطلب افتتاح ({opening_req.proposed_name}) — {opening_req.institution.name}",
+                title=f"التوصية الفنية لاستحداث برنامج ({opening_req.proposed_name}) — {opening_req.institution.name}",
                 item_category=CouncilAgendaItem.ItemCategory.ACCREDITATION_COMMITTEE_REPORT,
-                referring_entity="الأمانة العامة للمجلس (مرفوع من الأمين العام)",
+                referring_entity="مدير عام الاعتماد والترخيص (دليل استحداث البرامج 2023م)",
                 description=(
-                    f"مناقشة مذكرة التقييم الفني والتقرير الميداني لطلب افتتاح ({opening_req.get_entity_type_display()}): "
-                    f"«{opening_req.proposed_name}» — الطاقة الاستيعابية المقترحة ميدانياً: "
-                    f"({opening_req.field_recommended_capacity or opening_req.proposed_capacity} مقعداً)."
+                    f"مناقشة مراجعة مدير عام الاعتماد والتقرير الميداني لطلب استحداث برنامج ({opening_req.get_entity_type_display()}): "
+                    f"«{opening_req.proposed_name}» — النتيجة الموزونة (8 معايير / 100%): ({eval_summary['weighted_total_score']}%) "
+                    f"| عتبة 80%: ({'مستوفاة' if eval_summary['passed_80_threshold'] else 'غير مستوفاة'}) "
+                    f"| الفيتو الحرج لأعضاء هيئة التدريس (معيار 4): ({veto_txt}) "
+                    f"| الطاقة الاستيعابية المقترحة ميدانياً: ({opening_req.field_recommended_capacity or eval_summary['capacity']['recommended_cap']} مقعداً)."
                 ),
-                initial_recommendation=opening_req.secretariat_final_memo[:400] if opening_req.secretariat_final_memo else "إصدار التوصية الفنية",
+                initial_recommendation=(
+                    f"[{eval_summary['verdict_label']}] "
+                    + ((opening_req.dg_technical_review_notes or opening_req.secretariat_final_memo)[:320] or "إصدار التوصية الفنية")
+                ),
                 required_action=CouncilAgendaItem.RequiredAction.APPROVAL,
                 status=CouncilAgendaItem.ItemStatus.SCHEDULED,
-            )
-
-            ballot = CouncilBallot.objects.create(
-                meeting=meeting,
-                agenda_item=agenda_item,
-                title=f"التصويت السري على توصية جاهزية افتتاح ({opening_req.request_number}): {opening_req.proposed_name}",
-                proposed_decision_text=f"إقرار جاهزية افتتاح «{opening_req.proposed_name}» بجامعة ({opening_req.institution.name})",
-                voting_mode=CouncilBallot.VotingMode.SECRET,
-                status=CouncilBallot.BallotStatus.OPEN,
-                opened_by=request.user,
             )
 
             board_qs = User.objects.filter(
@@ -2095,9 +2413,10 @@ def opening_docket_board_meeting(request, pk):
                     url=f"/decisions/phase3/meetings/{meeting.pk}/",
                 )
 
+            # ملاحظة حوكمة موحّدة: لا يُفتح صندوق الاقتراع قبل اكتمال النصاب وبدء الجلسة فعلياً من قاعة الجلسة (chairman_start_session).
             opening_req.docketed_meeting = meeting
             opening_req.docketed_agenda_item = agenda_item
-            opening_req.docketed_ballot = ballot
+            opening_req.docketed_ballot = None
             opening_req.save(update_fields=['docketed_meeting', 'docketed_agenda_item', 'docketed_ballot', 'updated_at'])
 
             record_audit_log(
@@ -2105,14 +2424,14 @@ def opening_docket_board_meeting(request, pk):
                 action='OPENING_STAGE5C_DOCKETED_IN_BOARD_MEETING',
                 target_model='OpeningRequest',
                 target_id=opening_req.pk,
-                details=f"إدراج طلب الافتتاح ({opening_req.request_number}) في جلسة المجلس ({meeting_num}) للتصويت السري.",
+                details=f"إدراج طلب الافتتاح ({opening_req.request_number}) في جلسة المجلس ({meeting_num}) وإرسال الدعوات بانتظار النصاب وبدء الجلسة.",
                 request=request,
             )
 
         messages.success(
             request,
-            f"تم إنشاء جلسة مجلس الإدارة ({meeting_num}) وفتح الاقتراع السري وإرسال الدعوات للأعضاء. "
-            f"بعد انتهاء التصويت وإغلاق الجلسة يمكنك إصدار قرار التوصية الفنية."
+            f"تم إنشاء جلسة مجلس الإدارة ({meeting_num}) وإرسال الدعوات للأعضاء بنجاح. "
+            f"سيُفتح الاقتراع السري تلقائياً فور اكتمال النصاب وبدء الجلسة من قاعة الجلسة الموحّدة."
         )
         return redirect('decisions:phase3_meeting_room', meeting_pk=meeting.pk)
 
@@ -2190,6 +2509,27 @@ def opening_board_recommendation(request, pk):
         if rec not in dict(OpeningRequest.BoardRecommendation.choices):
             messages.error(request, "يرجى اختيار نوع التوصية الفنية للمجلس.")
             return redirect('institutions:opening_detail', pk=opening_req.pk)
+
+        # Phase 3 (2023 Guide) HARD STATUTORY GATES for FULL_READINESS Recommendation:
+        #   1) Critical Faculty Hard Veto (Standard 4): overrides any score even if >= 80%!
+        #   2) Weighted Score >= 80.00% threshold (whenever committee numeric scoring is present).
+        eval_summary = compute_program_establishment_2023_summary(opening_req, persist=True)
+        if rec == OpeningRequest.BoardRecommendation.FULL_READINESS:
+            if eval_summary['critical_faculty_veto_triggered']:
+                first_reason = eval_summary['all_veto_reasons'][0] if eval_summary['all_veto_reasons'] else 'عدم استيفاء الحد الأدنى لأعضاء هيئة التدريس.'
+                messages.error(
+                    request,
+                    f"حظر قاطع (فيتو حرج — دليل استحداث البرامج 2023م): لا يجوز التوصية بالجاهزية التامة وفتح البرنامج نهائياً "
+                    f"بسبب عدم استيفاء مؤشر أعضاء هيئة التدريس (المعيار 4) حتى لو تجاوزت الدرجة 80%: {first_reason}"
+                )
+                return redirect('institutions:opening_detail', pk=opening_req.pk)
+            if eval_summary['has_any_committee_score'] and not eval_summary['passed_80_threshold']:
+                messages.error(
+                    request,
+                    f"حظر عتبة النجاح (دليل استحداث البرامج 2023م): لا يجوز التوصية بالجاهزية التامة لعدم بلوغ عتبة (80%) المعتمدة "
+                    f"(النتيجة الموزونة المحققة حالياً: {eval_summary['weighted_total_score']}%)."
+                )
+                return redirect('institutions:opening_detail', pk=opening_req.pk)
 
         with transaction.atomic():
             opening_req.board_recommendation = rec
@@ -2302,10 +2642,10 @@ def opening_submit_condition_fulfillment(request, pk):
             opening_req.stage = OpeningRequest.Stage.STAGE_5_CONDITIONAL_VERIFICATION
             opening_req.save()
 
-            for sec in _dedupe_users(_get_active_users([User.Roles.COUNCIL_SECRETARY, User.Roles.DG_ACCREDITATION, User.Roles.COUNCIL_SECRETARY_GENERAL])):
+            for dg in _get_active_users([User.Roles.DG_ACCREDITATION]):
                 send_notification(
-                    user=sec,
-                    title=f"استيفاء شروط «الجاهزية المشروطة» بانتظار التحقق ({opening_req.request_number})",
+                    user=dg,
+                    title=f"استيفاء شروط «الجاهزية المشروطة» بانتظار التحقق الفني ({opening_req.request_number})",
                     message=f"رفعت جامعة ({opening_req.institution.name}) شواهد استيفاء شروط الجاهزية المشروطة لطلب ({opening_req.proposed_name}).",
                     url=f"/institutions/opening/{opening_req.pk}/",
                 )
@@ -2317,7 +2657,7 @@ def opening_submit_condition_fulfillment(request, pk):
                 details=f"رفع شواهد استيفاء شروط الجاهزية المشروطة للطلب ({opening_req.request_number}).",
                 request=request,
             )
-        messages.success(request, "تم إرسال شواهد استيفاء الشروط إلى سكرتارية الأمانة للتحقق منها قبل الرفع للمصادقة النهائية.")
+        messages.success(request, "تم إرسال شواهد استيفاء الشروط إلى مدير عام الاعتماد والترخيص للتحقق الفني منها قبل الرفع للمصادقة النهائية.")
 
     return redirect('institutions:opening_detail', pk=opening_req.pk)
 
@@ -2325,12 +2665,12 @@ def opening_submit_condition_fulfillment(request, pk):
 @login_required
 def opening_verify_condition_fulfillment(request, pk):
     """
-    Stage 5 (E): Central Secretariat / DG Accreditation / SecGen verifies the University's conditional fulfillment:
+    Stage 5 (E): Strictly DG Accreditation (DG_ACCREDITATION) verifies the University's conditional fulfillment:
       - CONDITIONS_MET -> marks conditions_verified_met=True & routes to Supreme Council (if required) OR Minister
       - CONDITIONS_NOT_MET -> returns to STAGE_5_CONDITIONAL_FULFILLMENT with feedback
     """
     if not _is_condition_verifier_actor(request.user):
-        return HttpResponseForbidden("غير مصرح لك: التحقق من استيفاء شروط الجاهزية المشروطة مخصص لسكرتارية الأمانة وإدارة الاعتماد والأمين العام.")
+        return HttpResponseForbidden("غير مصرح لك: التحقق الفني من استيفاء شروط الجاهزية المشروطة مخصص حصراً لمدير عام الاعتماد والترخيص.")
 
     opening_req = get_object_or_404(OpeningRequest.objects.select_related('institution'), pk=pk)
     if opening_req.stage != OpeningRequest.Stage.STAGE_5_CONDITIONAL_VERIFICATION:
@@ -2426,13 +2766,13 @@ def opening_supreme_council_ratify(request, pk):
                 opening_req.docketed_meeting = None
                 opening_req.docketed_ballot = None
                 opening_req.docketed_agenda_item = None
-                opening_req.stage = OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO
+                opening_req.stage = OpeningRequest.Stage.STAGE_4_DG_TECHNICAL_REVIEW
                 opening_req.save()
-                for sec in _dedupe_users(_get_active_users([User.Roles.COUNCIL_SECRETARY, User.Roles.COUNCIL_SECRETARY_GENERAL])):
+                for sec in _dedupe_users(_get_active_users([User.Roles.DG_ACCREDITATION, User.Roles.COUNCIL_SECRETARY, User.Roles.COUNCIL_SECRETARY_GENERAL]) + get_chairman_users()):
                     send_notification(
                         user=sec,
                         title=f"إعادة ملف افتتاح من المجلس الأعلى لمزيد من الدراسة ({opening_req.request_number})",
-                        message=f"أعاد المجلس الأعلى ملف افتتاح «{opening_req.proposed_name}» لمجلس الاعتماد. الملاحظات: {notes}",
+                        message=f"أعاد المجلس الأعلى ملف افتتاح «{opening_req.proposed_name}» لمدير عام الاعتماد والترخيص لمزيد من الدراسة. الملاحظات: {notes}",
                         url=f"/institutions/opening/{opening_req.pk}/",
                     )
                 messages.info(request, "تمت إعادة الملف إلى مجلس الاعتماد لمزيد من الدراسة الفنية.")
@@ -2530,13 +2870,13 @@ def opening_ministry_issue_license(request, pk):
                 opening_req.docketed_meeting = None
                 opening_req.docketed_ballot = None
                 opening_req.docketed_agenda_item = None
-                opening_req.stage = OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO
+                opening_req.stage = OpeningRequest.Stage.STAGE_4_DG_TECHNICAL_REVIEW
                 opening_req.save()
-                for sec in _dedupe_users(_get_active_users([User.Roles.COUNCIL_SECRETARY, User.Roles.COUNCIL_SECRETARY_GENERAL]) + get_chairman_users()):
+                for sec in _dedupe_users(_get_active_users([User.Roles.DG_ACCREDITATION, User.Roles.COUNCIL_SECRETARY, User.Roles.COUNCIL_SECRETARY_GENERAL]) + get_chairman_users()):
                     send_notification(
                         user=sec,
                         title=f"إعادة ملف افتتاح من معالي الوزير للاستكمال ({opening_req.request_number})",
-                        message=f"أعاد معالي وزير التعليم العالي ملف افتتاح «{opening_req.proposed_name}» للاستكمال. التوجيهات: {notes or 'يرجى استيفاء الملاحظات الوزارية.'}",
+                        message=f"أعاد معالي وزير التعليم العالي ملف افتتاح «{opening_req.proposed_name}» لمدير عام الاعتماد والترخيص للاستكمال. التوجيهات: {notes or 'يرجى استيفاء الملاحظات الوزارية.'}",
                         url=f"/institutions/opening/{opening_req.pk}/",
                     )
                 record_audit_log(
@@ -2598,57 +2938,33 @@ def opening_ministry_issue_license(request, pk):
             opening_req.licensed_at = timezone.now()
             opening_req.stage = OpeningRequest.Stage.STAGE_6_LICENSED
 
-            # Auto-register into University Structure with electronic_license_ref if checked!
-            if auto_register:
-                if opening_req.entity_type == OpeningRequest.EntityType.COLLEGE and not opening_req.registered_college_id:
-                    col, _ = College.objects.get_or_create(
-                        institution=opening_req.institution,
-                        name=opening_req.proposed_name,
-                        defaults={
-                            'establishment_year': timezone.now().year,
-                            'ministry_license_number': lic_num,
-                            'ministry_license_date': lic_date,
-                            'electronic_license_ref': lic_num,
-                        },
-                    )
-                    opening_req.registered_college = col
-                elif opening_req.entity_type == OpeningRequest.EntityType.DEPARTMENT and opening_req.target_college and not opening_req.registered_department_id:
-                    dept, _ = Department.objects.get_or_create(
-                        college=opening_req.target_college,
-                        name=opening_req.proposed_name,
-                        defaults={
-                            'establishment_year': timezone.now().year,
-                            'ministry_license_number': lic_num,
-                            'ministry_license_date': lic_date,
-                            'electronic_license_ref': lic_num,
-                        },
-                    )
-                    opening_req.registered_department = dept
-                elif opening_req.entity_type in [
-                    OpeningRequest.EntityType.BACHELOR_PROGRAM,
-                    OpeningRequest.EntityType.POSTGRAD_PROGRAM,
-                ] and opening_req.target_college and not opening_req.registered_program_id:
-                    deg = opening_req.degree_level or (
-                        AcademicProgram.DegreeLevel.MASTER
-                        if opening_req.entity_type == OpeningRequest.EntityType.POSTGRAD_PROGRAM
-                        else AcademicProgram.DegreeLevel.BACHELOR
-                    )
-                    prog, _ = AcademicProgram.objects.get_or_create(
-                        college=opening_req.target_college,
-                        name=opening_req.proposed_name,
-                        defaults={
-                            'code': opening_req.proposed_code,
-                            'degree_level': deg,
-                            'ministry_approval_decree': lic_num,
-                            'ministry_license_date': lic_date,
-                            'electronic_license_ref': lic_num,
-                            'approved_seat_capacity': seat_cap,
-                            'admissions_status': AcademicProgram.AdmissionsStatus.OPEN,
-                            'admissions_updated_by': request.user,
-                            'admissions_updated_at': timezone.now(),
-                        },
-                    )
-                    opening_req.registered_program = prog
+            # Auto-register newly established AcademicProgram into University Structure
+            if auto_register and opening_req.target_college and not opening_req.registered_program_id:
+                if opening_req.degree_level:
+                    deg = opening_req.degree_level
+                elif opening_req.entity_type == OpeningRequest.EntityType.DIPLOMA_2Y_PROGRAM:
+                    deg = AcademicProgram.DegreeLevel.DIPLOMA_2Y
+                elif opening_req.entity_type == OpeningRequest.EntityType.DIPLOMA_3Y_PROGRAM:
+                    deg = AcademicProgram.DegreeLevel.DIPLOMA_3Y
+                else:
+                    deg = AcademicProgram.DegreeLevel.BACHELOR
+                prog, _ = AcademicProgram.objects.get_or_create(
+                    college=opening_req.target_college,
+                    name=opening_req.proposed_name,
+                    defaults={
+                        'code': opening_req.proposed_code,
+                        'academic_sector': opening_req.academic_sector,
+                        'degree_level': deg,
+                        'ministry_approval_decree': lic_num,
+                        'ministry_license_date': lic_date,
+                        'electronic_license_ref': lic_num,
+                        'approved_seat_capacity': seat_cap,
+                        'admissions_status': AcademicProgram.AdmissionsStatus.OPEN,
+                        'admissions_updated_by': request.user,
+                        'admissions_updated_at': timezone.now(),
+                    },
+                )
+                opening_req.registered_program = prog
 
             opening_req.save()
 
@@ -2898,6 +3214,9 @@ def opening_core_doc_view(request, pk, doc_field):
         'premises_ownership_file',
         'fee_receipt_file',
         'conditional_fulfillment_file',
+        'president_qualification_file',
+        'dept_chair_qualification_file',
+        'visit_plan_file',
     }
     if doc_field not in allowed_fields:
         raise Http404("نوع الوثيقة غير صحيح.")
@@ -2912,3 +3231,585 @@ def opening_core_doc_view(request, pk, doc_field):
         as_attachment=(request.GET.get('download') == '1'),
         filename=os.path.basename(f.path),
     )
+
+
+# ==============================================================================
+# PHASE 2 (2023 GUIDE): 4 OFFICIAL INTRODUCTORY TABLES & STATISTICAL ANNEXES
+# ==============================================================================
+
+@login_required
+def opening_tables_2023(request, pk):
+    """
+    Interactive workspace for the Official 2023 Program Establishment Guide:
+      - 4 Introductory Tables (Institution, President, Program, Dept Chair + qualification copies)
+      - Standard 3 Councils Tables (College Council & University Councils)
+      - Standard 4 Faculty Roster, Teaching Load & Summary Counts (with live Hard-Veto & 20%/30%/50%/10+10 checks)
+      - Standard 6 Facilities Tables (Classrooms, Labs, Library, Offices & Sanitation)
+      - Evaluation Committee Notes on Tables 2, 3, and 4 during STAGE_4_SITE_VISIT.
+    """
+    opening_req = get_object_or_404(
+        OpeningRequest.objects.select_related('institution', 'target_college'),
+        pk=pk,
+    )
+    if not _can_view_opening_request(request.user, opening_req):
+        return HttpResponseForbidden("غير مصرح لك بالاطلاع على الجداول التمهيدية والإحصائية لهذا الطلب.")
+
+    is_uni = _can_university_user_access_opening(request.user, opening_req)
+    is_committee = _is_assigned_committee_member(request.user, opening_req)
+    user_signed_coi = opening_req.committee_coi_declared_by.filter(pk=request.user.pk).exists()
+    editable_uni_stages = {
+        OpeningRequest.Stage.STAGE_1_DRAFT,
+        OpeningRequest.Stage.STAGE_2_INITIAL_LICENSED_PREPARATION,
+        OpeningRequest.Stage.STAGE_3_DEFICIENCY,
+    }
+    can_edit_uni = bool(
+        (is_uni and opening_req.stage in editable_uni_stages)
+        or request.user.is_superuser
+    )
+    can_edit_committee_notes = bool(
+        (
+            is_committee
+            and opening_req.stage == OpeningRequest.Stage.STAGE_4_SITE_VISIT
+            and user_signed_coi
+            and opening_req.visit_plan_approved
+        )
+        or request.user.is_superuser
+    )
+
+    if request.method == 'POST':
+        action_mode = request.POST.get('save_mode', 'university').strip()
+
+        if action_mode == 'committee_notes':
+            if not can_edit_committee_notes:
+                return HttpResponseForbidden("غير مصرح لك بحفظ ملاحظات لجنة التقييم على الجداول التمهيدية.")
+            intro = dict(opening_req.intro_tables_data or {})
+            for key, field_name in [
+                ('president', 't2_committee_notes'),
+                ('program', 't3_committee_notes'),
+                ('dept_chair', 't4_committee_notes'),
+            ]:
+                sec = dict(intro.get(key) or {})
+                sec['committee_notes'] = request.POST.get(field_name, '').strip()
+                intro[key] = sec
+            opening_req.intro_tables_data = intro
+            opening_req.save(update_fields=['intro_tables_data', 'updated_at'])
+            record_audit_log(
+                user=request.user,
+                action='OPENING_2023_COMMITTEE_INTRO_NOTES_SAVED',
+                target_model='OpeningRequest',
+                target_id=opening_req.pk,
+                details=f"حفظ ملاحظات لجنة التقييم على الجداول التمهيدية للطلب ({opening_req.request_number}).",
+                request=request,
+            )
+            messages.success(request, "تم حفظ ملاحظات لجنة التقييم على الجداول التمهيدية بنجاح.")
+            return redirect('institutions:opening_tables_2023', pk=opening_req.pk)
+
+        if not can_edit_uni:
+            return HttpResponseForbidden("غير مصرح لك بتعديل الجداول التمهيدية والإحصائية في هذه المرحلة.")
+
+        # Validate qualification uploads (Tables 2 & 4)
+        for qfield in ('president_qualification_file', 'dept_chair_qualification_file'):
+            ok_f, err_f = _validate_opening_upload(request.FILES.get(qfield))
+            if not ok_f:
+                messages.error(request, err_f)
+                return redirect('institutions:opening_tables_2023', pk=opening_req.pk)
+
+        existing_intro = dict(opening_req.intro_tables_data or {})
+        intro = {
+            'institution': {
+                'institution_name': request.POST.get('t1_institution_name', '').strip(),
+                'institution_type': request.POST.get('t1_institution_type', '').strip(),
+                'hq_location': request.POST.get('t1_hq_location', '').strip(),
+                'owner_name': request.POST.get('t1_owner_name', '').strip(),
+                'owner_nationality': request.POST.get('t1_owner_nationality', '').strip(),
+                'initial_license_ref': request.POST.get('t1_initial_license_ref', '').strip(),
+                'owning_entity': request.POST.get('t1_owning_entity', '').strip(),
+                'decree_ref': request.POST.get('t1_decree_ref', '').strip(),
+                'phone': request.POST.get('t1_phone', '').strip(),
+                'website': request.POST.get('t1_website', '').strip(),
+                'email': request.POST.get('t1_email', '').strip(),
+                'address': request.POST.get('t1_address', '').strip(),
+                'board_of_trustees': request.POST.get('t1_board_of_trustees', '').strip(),
+                'college_name_and_date': request.POST.get('t1_college_name_and_date', '').strip(),
+            },
+            'president': {
+                'full_name': request.POST.get('t2_full_name', '').strip(),
+                'qualification': request.POST.get('t2_qualification', '').strip(),
+                'academic_rank': request.POST.get('t2_academic_rank', '').strip(),
+                'nationality': request.POST.get('t2_nationality', '').strip(),
+                'appointment_date': request.POST.get('t2_appointment_date', '').strip(),
+                'issuing_authority': request.POST.get('t2_issuing_authority', '').strip(),
+                'decree_ref': request.POST.get('t2_decree_ref', '').strip(),
+                'personal_phone': request.POST.get('t2_personal_phone', '').strip(),
+                'office_phone_fax': request.POST.get('t2_office_phone_fax', '').strip(),
+                'email': request.POST.get('t2_email', '').strip(),
+                'committee_notes': (existing_intro.get('president') or {}).get('committee_notes', ''),
+            },
+            'program': {
+                'program_name_and_degree': request.POST.get('t3_program_name_and_degree', '').strip(),
+                'college_name': request.POST.get('t3_college_name', '').strip(),
+                'total_credit_hours': request.POST.get('t3_total_credit_hours', '').strip(),
+                'study_years': request.POST.get('t3_study_years', '').strip(),
+                'degree_granting_authority': request.POST.get('t3_degree_granting_authority', '').strip(),
+                'program_owning_authority': request.POST.get('t3_program_owning_authority', '').strip(),
+                'study_language': request.POST.get('t3_study_language', '').strip(),
+                'expected_start_year': request.POST.get('t3_expected_start_year', '').strip(),
+                'delivery_mode': request.POST.get('t3_delivery_mode', '').strip(),
+                'execution_location': request.POST.get('t3_execution_location', '').strip(),
+                'study_system': request.POST.get('t3_study_system', '').strip(),
+                'total_duration': request.POST.get('t3_total_duration', '').strip(),
+                'target_professions': request.POST.get('t3_target_professions', '').strip(),
+                'target_qualification_levels': request.POST.get('t3_target_qualification_levels', '').strip(),
+                'admission_prerequisite': request.POST.get('t3_admission_prerequisite', '').strip(),
+                'admission_grade': request.POST.get('t3_admission_grade', '').strip(),
+                'context_and_market_survey': request.POST.get('t3_context_and_market_survey', '').strip(),
+                'university_councils_approvals': request.POST.get('t3_university_councils_approvals', '').strip(),
+                'college_council_members': request.POST.get('t3_college_council_members', '').strip(),
+                'servicing_departments': request.POST.get('t3_servicing_departments', '').strip(),
+                'committee_notes': (existing_intro.get('program') or {}).get('committee_notes', ''),
+            },
+            'dept_chair': {
+                'full_name': request.POST.get('t4_full_name', '').strip(),
+                'qualification': request.POST.get('t4_qualification', '').strip(),
+                'academic_rank': request.POST.get('t4_academic_rank', '').strip(),
+                'exact_specialization': request.POST.get('t4_exact_specialization', '').strip(),
+                'nationality': request.POST.get('t4_nationality', '').strip(),
+                'appointment_date': request.POST.get('t4_appointment_date', '').strip(),
+                'issuing_authority': request.POST.get('t4_issuing_authority', '').strip(),
+                'decree_ref': request.POST.get('t4_decree_ref', '').strip(),
+                'personal_phone': request.POST.get('t4_personal_phone', '').strip(),
+                'office_phone_fax': request.POST.get('t4_office_phone_fax', '').strip(),
+                'email': request.POST.get('t4_email', '').strip(),
+                'committee_notes': (existing_intro.get('dept_chair') or {}).get('committee_notes', ''),
+            },
+        }
+
+        # Parse dynamic rows for Councils, Faculty Roster, Classrooms, and Labs
+        def _collect_rows(prefix, fields):
+            lists = [request.POST.getlist(f'{prefix}_{f}') for f in fields]
+            max_len = max((len(lst) for lst in lists), default=0)
+            rows = []
+            for idx in range(max_len):
+                row = {}
+                has_val = False
+                for f, lst in zip(fields, lists):
+                    v = lst[idx].strip() if idx < len(lst) else ''
+                    row[f] = v
+                    if v:
+                        has_val = True
+                if has_val:
+                    rows.append(row)
+            return rows
+
+        college_council_rows = _collect_rows('cc', ['name', 'position', 'specialization', 'degree'])
+        univ_councils_rows = _collect_rows('uc', ['council_name', 'decision_ref', 'decision_date', 'summary'])
+        faculty_roster = _collect_rows(
+            'fac',
+            ['name', 'specialization', 'qualification', 'academic_rank', 'appointment_type', 'weekly_load_hours', 'contract_years', 'medicine_phase'],
+        )
+        classrooms_rows = _collect_rows('cls', ['name', 'area_m2', 'seats', 'equipment_notes'])
+        labs_rows = _collect_rows('lab', ['name', 'lab_type', 'area_m2', 'capacity_students', 'equipment_status'])
+
+        annexes = {
+            'councils': {
+                'college_council_rows': college_council_rows,
+                'university_councils_rows': univ_councils_rows,
+            },
+            'faculty': {
+                'roster': faculty_roster,
+                'phd_full_time': request.POST.get('fac_phd_full_time', '0').strip(),
+                'phd_full_time_med_first3': request.POST.get('fac_phd_full_time_med_first3', '0').strip(),
+                'phd_full_time_med_post3': request.POST.get('fac_phd_full_time_med_post3', '0').strip(),
+                'phd_hourly_contract': request.POST.get('fac_phd_hourly_contract', '0').strip(),
+                'phd_part_time_3days': request.POST.get('fac_phd_part_time_3days', '0').strip(),
+                'clinical_faculty_count': request.POST.get('fac_clinical_faculty_count', '0').strip(),
+                'master_full_time': request.POST.get('fac_master_full_time', '0').strip(),
+                'ta_full_time': request.POST.get('fac_ta_full_time', '0').strip(),
+                'ta_required_practical': request.POST.get('fac_ta_required_practical', '0').strip(),
+                'technicians_bachelor_plus': request.POST.get('fac_technicians_bachelor_plus', '0').strip(),
+                'max_lab_students': request.POST.get('fac_max_lab_students', '20').strip(),
+                'max_supervisor_weekly_hours': request.POST.get('fac_max_supervisor_weekly_hours', '18').strip(),
+                'min_contract_years': request.POST.get('fac_min_contract_years', '3').strip(),
+                'exclusive_university_verified': 'fac_exclusive_university_verified' in request.POST,
+            },
+            'facilities': {
+                'classrooms_rows': classrooms_rows,
+                'labs_rows': labs_rows,
+                'total_classrooms': request.POST.get('facil_total_classrooms', '0').strip(),
+                'min_classroom_area_m2': request.POST.get('facil_min_classroom_area_m2', '0').strip(),
+                'total_classroom_seats': request.POST.get('facil_total_classroom_seats', '0').strip(),
+                'max_section_size': request.POST.get('facil_max_section_size', '0').strip(),
+                'has_auditorium_200': 'facil_has_auditorium_200' in request.POST,
+                'total_labs': request.POST.get('facil_total_labs', '0').strip(),
+                'min_lab_area_m2': request.POST.get('facil_min_lab_area_m2', '0').strip(),
+                'total_lab_capacity': request.POST.get('facil_total_lab_capacity', '0').strip(),
+                'faculty_offices_count': request.POST.get('facil_faculty_offices_count', '0').strip(),
+                'admin_offices_count': request.POST.get('facil_admin_offices_count', '0').strip(),
+                'library_seats': request.POST.get('facil_library_seats', '0').strip(),
+                'library_pcs': request.POST.get('facil_library_pcs', '0').strip(),
+                'library_staff_count': request.POST.get('facil_library_staff_count', '0').strip(),
+                'library_specialists_count': request.POST.get('facil_library_specialists_count', '0').strip(),
+                'student_toilets_count': request.POST.get('facil_student_toilets_count', '0').strip(),
+                'female_separate_toilets_count': request.POST.get('facil_female_separate_toilets_count', '0').strip(),
+                'faculty_toilets_count': request.POST.get('facil_faculty_toilets_count', '0').strip(),
+                'has_health_clinic': 'facil_has_health_clinic' in request.POST,
+                'has_mosque_prayer_room': 'facil_has_mosque_prayer_room' in request.POST,
+                'lms_usage_percent': request.POST.get('facil_lms_usage_percent', '0').strip(),
+            },
+        }
+
+        opening_req.intro_tables_data = intro
+        opening_req.statistical_annexes_data = annexes
+        if request.FILES.get('president_qualification_file'):
+            opening_req.president_qualification_file = request.FILES['president_qualification_file']
+        if request.FILES.get('dept_chair_qualification_file'):
+            opening_req.dept_chair_qualification_file = request.FILES['dept_chair_qualification_file']
+        opening_req.save()
+
+        record_audit_log(
+            user=request.user,
+            action='OPENING_2023_TABLES_SAVED',
+            target_model='OpeningRequest',
+            target_id=opening_req.pk,
+            details=(
+                f"حفظ الجداول التمهيدية الأربعة والجداول الإحصائية (كادر: {len(faculty_roster)}، قاعات: {len(classrooms_rows)}، مختبرات: {len(labs_rows)}) "
+                f"لطلب استحداث البرنامج ({opening_req.request_number})."
+            ),
+            request=request,
+        )
+        messages.success(request, "تم حفظ الجداول التمهيدية الأربعة والجداول الإحصائية (المجالس، الكادر التدريسي، المرافق) وتحديث مؤشرات الامتثال الفورية.")
+        return redirect('institutions:opening_tables_2023', pk=opening_req.pk)
+
+    intro_ctx = build_intro_tables_context(opening_req)
+    annex_ctx = build_statistical_annexes_context(opening_req)
+    compliance_ctx = evaluate_faculty_and_facilities_compliance(opening_req)
+
+    return render(request, 'institutions/opening/tables_2023.html', {
+        'req': opening_req,
+        'intro': intro_ctx,
+        'annex': annex_ctx,
+        'compliance': compliance_ctx,
+        'can_edit_uni': can_edit_uni,
+        'can_edit_committee_notes': can_edit_committee_notes,
+    })
+
+
+# ==============================================================================
+# PHASE 3 (2023 GUIDE): DUAL EVALUATION FORM, 4 TOOLS, 190 EVIDENCES & SCORING
+# ==============================================================================
+
+@login_required
+def opening_req_evidence_file_view(request, ev_resp_pk):
+    ev_resp = get_object_or_404(
+        OpeningEvidenceResponse.objects.select_related('opening_request'),
+        pk=ev_resp_pk,
+    )
+    if not _can_view_opening_request(request.user, ev_resp.opening_request):
+        return HttpResponseForbidden("غير مصرح لك بعرض ملف هذا الدليل.")
+    if not ev_resp.evidence_file or not os.path.exists(ev_resp.evidence_file.path):
+        raise Http404("ملف الدليل غير متوفر.")
+    return FileResponse(
+        open(ev_resp.evidence_file.path, 'rb'),
+        as_attachment=(request.GET.get('download') == '1'),
+        filename=os.path.basename(ev_resp.evidence_file.path),
+    )
+
+
+@login_required
+def opening_evaluation_2023(request, pk):
+    """
+    Dual Evaluation & 190-Evidence Checklist Workspace (دليل استحداث برنامج أكاديمي 2023م):
+      - Tab 0: Weighted Summary (8 Standards, Std 6 Redistribution, >=80% Gate, Critical Faculty Veto, Seat Capacity Calculator)
+      - Tabs 1..8: One Standard per tab with Sub-Standards -> Indicators + Numbered Required Evidences:
+          * University mode (STAGE_1_DRAFT / STAGE_2_INITIAL_LICENSED_PREPARATION / STAGE_3_DEFICIENCY):
+              3-level self-check (مستوفٍ / جزئياً / غير مستوفٍ) + notes + Evidences (متوفر/غير متوفر + رقم المرفق + ملف).
+          * Evaluation Committee mode (STAGE_4_SITE_VISIT):
+              Numeric committee_score (capped at effective max_score after Std 6 redistribution)
+              + 4 Verification Tools (فحص الوثائق، ملاحظة، مقابلة فردية، مقابلة جماعية)
+              + attachment_ref + Evidence Match (✓ / ✗) + Strengths & Weaknesses per Standard!
+    """
+    opening_req = get_object_or_404(
+        OpeningRequest.objects.select_related('institution', 'target_college'),
+        pk=pk,
+    )
+    if not _can_view_opening_request(request.user, opening_req):
+        return HttpResponseForbidden("غير مصرح لك بالاطلاع على استمارة التقييم المزدوجة لهذا الطلب.")
+
+    is_uni = _can_university_user_access_opening(request.user, opening_req)
+    is_committee = _is_assigned_committee_member(request.user, opening_req)
+    user_signed_coi = opening_req.committee_coi_declared_by.filter(pk=request.user.pk).exists()
+    editable_uni_stages = {
+        OpeningRequest.Stage.STAGE_1_DRAFT,
+        OpeningRequest.Stage.STAGE_2_INITIAL_LICENSED_PREPARATION,
+        OpeningRequest.Stage.STAGE_3_DEFICIENCY,
+    }
+    can_edit_uni = bool((is_uni and opening_req.stage in editable_uni_stages) or request.user.is_superuser)
+    can_edit_committee = bool(
+        (
+            is_committee
+            and opening_req.stage == OpeningRequest.Stage.STAGE_4_SITE_VISIT
+            and user_signed_coi
+            and opening_req.visit_plan_approved
+        )
+        or request.user.is_superuser
+    )
+
+    active_std = request.GET.get('std', 'SUMMARY').strip() or 'SUMMARY'
+
+    if request.method == 'POST':
+        save_mode = request.POST.get('save_mode', '').strip()
+        target_std_code = request.POST.get('standard_code', '').strip()
+        redirect_std = target_std_code or 'SUMMARY'
+
+        summary_before = compute_program_establishment_2023_summary(opening_req, persist=False)
+        eff_max_map = summary_before['effective_max_map']
+
+        if save_mode == 'university_std':
+            if not can_edit_uni:
+                return HttpResponseForbidden("غير مصرح لك بتعديل التقييم الذاتي للجامعة في هذه المرحلة.")
+
+            ind_qs = opening_req.indicator_responses.select_related('indicator__standard').filter(
+                indicator__standard__code=target_std_code
+            )
+            ev_qs = opening_req.evidence_responses.select_related('required_evidence__standard').filter(
+                required_evidence__standard__code=target_std_code
+            )
+
+            with transaction.atomic():
+                for resp in ind_qs:
+                    st = request.POST.get(f'uni_st_{resp.pk}', '').strip()
+                    note = request.POST.get(f'uni_note_{resp.pk}', '').strip()
+                    if st in dict(OpeningIndicatorResponse.UniSelfStatus.choices):
+                        resp.university_self_status = st
+                    resp.university_response = note
+                    resp.save(update_fields=['university_self_status', 'university_response', 'updated_at'])
+
+                for ev in ev_qs:
+                    avail = f'ev_avail_{ev.pk}' in request.POST
+                    ref = request.POST.get(f'ev_ref_{ev.pk}', '').strip()
+                    up_file = request.FILES.get(f'ev_file_{ev.pk}')
+                    if up_file:
+                        ok_f, err_f = _validate_opening_upload(up_file)
+                        if not ok_f:
+                            messages.error(request, err_f)
+                            return redirect(f"/institutions/opening/{opening_req.pk}/evaluation-2023/?std={redirect_std}")
+                        ev.evidence_file = up_file
+                    ev.is_available = avail
+                    ev.attachment_ref = ref
+                    ev.save(update_fields=['is_available', 'attachment_ref', 'evidence_file', 'updated_at'])
+
+            record_audit_log(
+                user=request.user,
+                action='OPENING_2023_UNI_SELF_SAVED',
+                target_model='OpeningRequest',
+                target_id=opening_req.pk,
+                details=f"حفظ التقييم الذاتي والأدلة للمعيار ({target_std_code}) لطلب الاستحداث ({opening_req.request_number}).",
+                request=request,
+            )
+            messages.success(request, f"تم حفظ التقييم الذاتي وقائمة الأدلة للمعيار ({target_std_code}) بنجاح.")
+            return redirect(f"/institutions/opening/{opening_req.pk}/evaluation-2023/?std={redirect_std}")
+
+        elif save_mode == 'committee_std':
+            if not can_edit_committee:
+                return HttpResponseForbidden("غير مصرح لك بحفظ درجات لجنة التقييم في هذه المرحلة.")
+
+            ind_qs = opening_req.indicator_responses.select_related('indicator__standard').filter(
+                indicator__standard__code=target_std_code
+            )
+            ev_qs = opening_req.evidence_responses.select_related('required_evidence__standard').filter(
+                required_evidence__standard__code=target_std_code
+            )
+
+            with transaction.atomic():
+                for resp in ind_qs:
+                    eff_max = eff_max_map.get(resp.pk, Decimal(str(resp.indicator.max_score or 0)))
+                    raw_sc = request.POST.get(f'c_score_{resp.pk}', '').strip()
+                    if raw_sc != '':
+                        try:
+                            parsed = Decimal(raw_sc)
+                            if parsed < Decimal('0'):
+                                parsed = Decimal('0')
+                            if parsed > eff_max:
+                                parsed = eff_max
+                            resp.committee_score = parsed
+                        except InvalidOperation:
+                            pass
+                    else:
+                        resp.committee_score = None
+
+                    resp.tool_document_review = f't_doc_{resp.pk}' in request.POST
+                    resp.tool_observation = f't_obs_{resp.pk}' in request.POST
+                    resp.tool_individual_interview = f't_ind_{resp.pk}' in request.POST
+                    resp.tool_group_interview = f't_grp_{resp.pk}' in request.POST
+                    resp.attachment_ref = request.POST.get(f'c_ref_{resp.pk}', '').strip()
+                    resp.committee_notes = request.POST.get(f'c_note_{resp.pk}', '').strip()
+
+                    cst = request.POST.get(f'c_status_{resp.pk}', '').strip()
+                    if cst in dict(OpeningIndicatorResponse.CommitteeCheck.choices):
+                        resp.committee_verification_status = cst
+                    elif resp.committee_score is not None and eff_max > 0:
+                        ratio = resp.committee_score / eff_max
+                        if ratio >= Decimal('0.80'):
+                            resp.committee_verification_status = OpeningIndicatorResponse.CommitteeCheck.VERIFIED_MET
+                        elif ratio > Decimal('0'):
+                            resp.committee_verification_status = OpeningIndicatorResponse.CommitteeCheck.PARTIALLY_MET
+                        else:
+                            resp.committee_verification_status = OpeningIndicatorResponse.CommitteeCheck.NOT_MET
+
+                    resp.save(update_fields=[
+                        'committee_score',
+                        'tool_document_review',
+                        'tool_observation',
+                        'tool_individual_interview',
+                        'tool_group_interview',
+                        'attachment_ref',
+                        'committee_verification_status',
+                        'committee_notes',
+                        'updated_at',
+                    ])
+
+                for ev in ev_qs:
+                    cm = request.POST.get(f'ev_match_{ev.pk}', '').strip()
+                    if cm in dict(OpeningEvidenceResponse.CommitteeMatch.choices):
+                        ev.committee_match = cm
+                    ev.committee_notes = request.POST.get(f'ev_cnote_{ev.pk}', '').strip()
+                    ev.save(update_fields=['committee_match', 'committee_notes', 'updated_at'])
+
+                # Save per-standard Strengths, Weaknesses & Overall Notes
+                eval_data = dict(opening_req.standard_evaluations_data or {})
+                eval_data[target_std_code] = {
+                    'strengths': request.POST.get('std_strengths', '').strip(),
+                    'weaknesses': request.POST.get('std_weaknesses', '').strip(),
+                    'overall_notes': request.POST.get('std_overall_notes', '').strip(),
+                }
+                opening_req.standard_evaluations_data = eval_data
+                opening_req.save(update_fields=['standard_evaluations_data', 'updated_at'])
+
+            summary_after = compute_program_establishment_2023_summary(opening_req, persist=True)
+            record_audit_log(
+                user=request.user,
+                action='OPENING_2023_COMMITTEE_STD_SCORED',
+                target_model='OpeningRequest',
+                target_id=opening_req.pk,
+                details=(
+                    f"تقييم لجنة المراجعة للمعيار ({target_std_code}) للطلب ({opening_req.request_number}) — "
+                    f"الإجمالي الموزون المحدّث: {summary_after['weighted_total_score']}%."
+                ),
+                request=request,
+            )
+            messages.success(
+                request,
+                f"تم حفظ درجات وأدوات التحقق ومطابقة الأدلة للمعيار ({target_std_code}). "
+                f"المجموع النهائي الموزون الحالي: {summary_after['weighted_total_score']}%."
+            )
+            return redirect(f"/institutions/opening/{opening_req.pk}/evaluation-2023/?std={redirect_std}")
+
+        elif save_mode == 'committee_overall':
+            if not can_edit_committee:
+                return HttpResponseForbidden("غير مصرح لك بحفظ الخلاصة العامة للجنة التقييم.")
+            eval_data = dict(opening_req.standard_evaluations_data or {})
+            eval_data['OVERALL'] = {
+                'strengths': request.POST.get('overall_strengths', '').strip(),
+                'weaknesses': request.POST.get('overall_weaknesses', '').strip(),
+            }
+            opening_req.standard_evaluations_data = eval_data
+            opening_req.save(update_fields=['standard_evaluations_data', 'updated_at'])
+            compute_program_establishment_2023_summary(opening_req, persist=True)
+            messages.success(request, "تم حفظ نقاط القوة ومواطن الضعف الإجمالية لجميع المعايير.")
+            return redirect(f"/institutions/opening/{opening_req.pk}/evaluation-2023/?std=SUMMARY")
+
+    summary = compute_program_establishment_2023_summary(opening_req, persist=False)
+    eff_max_map = summary['effective_max_map']
+
+    # Build sub-standard grouped data for the currently selected standard tab (when != SUMMARY)
+    selected_std_entry = None
+    sub_standards_blocks = []
+    if active_std != 'SUMMARY':
+        for row in summary['standards_rows']:
+            if row['code'] == active_std:
+                selected_std_entry = row
+                break
+        if selected_std_entry:
+            resps = list(
+                opening_req.indicator_responses.select_related('indicator__standard').filter(
+                    indicator__standard__code=active_std
+                ).order_by('indicator__order', 'indicator__code')
+            )
+            evs = list(
+                opening_req.evidence_responses.select_related('required_evidence__standard').filter(
+                    required_evidence__standard__code=active_std
+                ).order_by('required_evidence__sub_standard_code', 'required_evidence__order')
+            )
+            ev_by_sub = {}
+            for ev in evs:
+                ev_by_sub.setdefault(ev.required_evidence.sub_standard_code, []).append(ev)
+
+            sub_buckets = {}
+            for resp in resps:
+                scode = resp.indicator.sub_standard_code or 'عام'
+                if scode not in sub_buckets:
+                    bucket = {
+                        'sub_code': scode,
+                        'sub_title': resp.indicator.sub_standard_title or scode,
+                        'sub_desc': resp.indicator.sub_standard_description,
+                        'items': [],
+                        'evidences': ev_by_sub.get(scode, []),
+                        'sub_effective_max': Decimal('0.00'),
+                        'sub_raw_score': Decimal('0.00'),
+                    }
+                    sub_buckets[scode] = bucket
+                    sub_standards_blocks.append(bucket)
+                eff_max = eff_max_map.get(resp.pk, Decimal(str(resp.indicator.max_score or 0)))
+                sub_buckets[scode]['items'].append({'resp': resp, 'effective_max': eff_max})
+                sub_buckets[scode]['sub_effective_max'] += eff_max
+                if resp.committee_score is not None:
+                    sub_buckets[scode]['sub_raw_score'] += min(Decimal(str(resp.committee_score)), eff_max)
+
+    return render(request, 'institutions/opening/evaluation_2023.html', {
+        'req': opening_req,
+        'summary': summary,
+        'active_std': active_std,
+        'selected_std_entry': selected_std_entry,
+        'sub_standards_blocks': sub_standards_blocks,
+        'can_edit_uni': can_edit_uni,
+        'can_edit_committee': can_edit_committee,
+        'uni_self_choices': OpeningIndicatorResponse.UniSelfStatus.choices,
+        'committee_check_choices': OpeningIndicatorResponse.CommitteeCheck.choices,
+        'evidence_match_choices': OpeningEvidenceResponse.CommitteeMatch.choices,
+    })
+
+
+# ==============================================================================
+# PHASE 4 (2023 GUIDE): OFFICIAL A4 PRINTABLE SUMMARY & RECOMMENDATIONS REPORT
+# ==============================================================================
+
+@login_required
+def opening_report_2023(request, pk):
+    """
+    Official A4 Printable Summary & Recommendations Report
+    («تقرير خلاصة تقييم استحداث البرنامج الأكاديمي — دليل 2023م»):
+    Consolidates the 4 Introductory Tables, 8-Standard Weighted Summary Table,
+    Standard 6 Redistribution Notes, Critical Faculty Hard-Veto Verdict,
+    Seat Capacity Calculation Breakdown, Per-Standard & Overall Strengths/Weaknesses,
+    Secretariat Memo, Council Board Recommendation, and Ministerial License block.
+    """
+    opening_req = get_object_or_404(
+        OpeningRequest.objects.select_related(
+            'institution', 'target_college', 'submitted_by',
+            'field_report_submitted_by', 'secretariat_memo_by',
+            'secgen_endorsed_by', 'board_decided_by', 'licensed_by',
+        ).prefetch_related('technical_committee'),
+        pk=pk,
+    )
+    if not _can_view_opening_request(request.user, opening_req):
+        return HttpResponseForbidden("غير مصرح لك بعرض التقرير الرسمي لطلب استحداث هذا البرنامج.")
+
+    intro = build_intro_tables_context(opening_req)
+    summary = compute_program_establishment_2023_summary(opening_req, persist=False)
+
+    return render(request, 'institutions/opening/report_2023.html', {
+        'req': opening_req,
+        'intro': intro,
+        'summary': summary,
+        'printed_at': timezone.now(),
+    })

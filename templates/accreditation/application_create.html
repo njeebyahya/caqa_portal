@@ -51,6 +51,9 @@
                 </div>
             </div>
 
+            <!-- Pre-Submission Internal QA Readiness Indicator (Decree 16/2020 + PILOs p.41 + 7-Col Plan p.51) -->
+            {% include 'accreditation/_internal_qa_snapshot_card.html' with compact_mode=True %}
+
             <form method="POST" enctype="multipart/form-data">
                 {% csrf_token %}
 
@@ -100,11 +103,20 @@
                     </div>
                 </div>
 
-                <!-- Comprehensive Institutional Accreditation Banner (Whole University) -->
+                <!-- Institutional Accreditation Scope (Whole University OR Specific College — 2024 Readiness Guide) -->
                 <div class="alert alert-success border mb-3" id="inst_comprehensive_banner">
                     <i class="fa-solid fa-university me-1"></i>
-                    <strong>اعتماد مؤسسي شامل للجامعة ككل:</strong>
-                    يشمل هذا الطلب مؤسسة <strong>{{ institution.name }}</strong> بكافة كلياتها ({{ colleges|length }}) وبرامجها الأكاديمية ({{ programs|length }}) ككيان مؤسسي متكامل، ويُرفع مباشرة إلى <strong>رئيس الجامعة</strong> للتوقيع والإرسال الرسمي.
+                    <strong>اعتماد مؤسسي (على مستوى الجامعة ككل أو كلية مستقلة — نموذج 2024م):</strong>
+                    يمكن التقدم للاعتماد المؤسسي الشامل لمؤسسة <strong>{{ institution.name }}</strong> أو اختيار كلية محددة منها:
+                    <div class="mt-2">
+                        <label class="form-label small fw-bold mb-1">نطاق الاعتماد المؤسسي:</label>
+                        <select name="college" id="inst_college_select" class="form-select form-select-sm">
+                            <option value="">الجامعة ككل — اعتماد مؤسسي شامل ({{ colleges|length }} كلية / {{ programs|length }} برنامج)</option>
+                            {% for col in colleges %}
+                            <option value="{{ col.id }}">اعتماد مؤسسي على مستوى كلية: {{ col.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </div>
 
                 <!-- 4. Program selector (for programmatic & medical tracks) -->
@@ -159,12 +171,90 @@
                         تُعرض هنا التراخيص <strong>النهائية السارية</strong> فقط؛ يُحظر قانوناً ربط «الترخيص الأولي» بطلبات الاعتماد الأكاديمي.
                     </small>
                     <label class="form-label fw-bold small mb-1">أو إرفاق وثيقة قرار الإنشاء / الترخيص الوزاري يدوياً (اختياري PDF/صورة):</label>
-                    <input type="file" name="initial_license_document" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                    <input type="file" name="initial_license_document" class="form-control form-control-sm mb-3" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+
+                    <div class="border-top pt-2 mt-1">
+                        <label class="form-label fw-bold small text-primary mb-1">
+                            <i class="fa-solid fa-landmark me-1"></i>
+                            أو مرجع «القرار الوزاري الخاص» بالتقدم للاعتماد (وفق دليل 2022م ص56 — اختياري):
+                        </label>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <input type="text" name="ministerial_eligibility_decree_ref" class="form-control form-control-sm" placeholder="رقم وتاريخ القرار الوزاري الخاص (إن وجد)...">
+                            </div>
+                            <div class="col-md-6">
+                                <input type="file" name="ministerial_eligibility_decree_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                            </div>
+                        </div>
+                    </div>
                 </div>
+
+                <!-- Official Guide 2022 (p. 66): Accreditation Renewal Cycle Option -->
+                {% if active_institution_certificates %}
+                <div class="card border-info bg-info bg-opacity-10 p-3 mb-3">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" name="is_renewal" id="chkIsRenewal" value="1" onchange="document.getElementById('renewalFieldsBox').style.display = this.checked ? 'block' : 'none';">
+                        <label class="form-check-label fw-bold text-primary" for="chkIsRenewal">
+                            <i class="fa-solid fa-arrows-rotate me-1"></i>
+                            هذا الطلب هو «طلب تجديد اعتماد أكاديمي» لشهادة سارية دخلت سنتها الأخيرة (دليل أبريل 2022 ص66)
+                        </label>
+                    </div>
+                    <div id="renewalFieldsBox" style="display: none;">
+                        <div class="row g-2">
+                            <div class="col-md-7">
+                                <label class="form-label small fw-bold">شهادة الاعتماد السابقة محل التجديد *</label>
+                                <select name="renewed_from_certificate_id" class="form-select form-select-sm">
+                                    <option value="">— اختر الشهادة السارية المراد تجديدها —</option>
+                                    {% for cert in active_institution_certificates %}
+                                    <option value="{{ cert.pk }}">
+                                        {{ cert.national_registry_code }} — إصدار {{ cert.issue_date }} (تُفتح نافذة التجديد: {{ cert.renewal_window_start_date }}) {% if cert.is_in_renewal_window %}[مؤهلة للتجديد ✓]{% else %}[لم تدخل السنة الأخيرة بعد]{% endif %}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold">تقرير آخر زيارة / اعتماد سابق (PDF — ص66)</label>
+                                <input type="file" name="last_accreditation_report_file" class="form-control form-control-sm" accept=".pdf,.doc,.docx">
+                            </div>
+                        </div>
+                        <small class="text-muted d-block mt-1">
+                            تُطبّق أحدث نسخة معايير معتمدة تلقائياً عند التجديد، وتُحدّث الشهادة السابقة إلى حالة «مجددة / مستبدلة» فور صدور الشهادة الجديدة.
+                        </small>
+                    </div>
+                </div>
+                {% endif %}
 
                 <div class="mb-4">
                     <label class="form-label fw-bold">ملاحظات ومبررات تقديم طلب الاعتماد:</label>
                     <textarea name="notes" class="form-control" rows="3" placeholder="أية تفاصيل إضافية حول جاهزية المؤسسة أو البرنامج للتقييم والاعتماد..."></textarea>
+                </div>
+
+                <!-- ضوابط الأهلية التنظيمية قبل التقديم (الترخيص النهائي وتخريج الدفعة الأولى) -->
+                <input type="hidden" name="eligibility_gate_present" value="1">
+                <div class="card border-primary-subtle bg-light-subtle mt-3 mb-3">
+                    <div class="card-body py-3">
+                        <h6 class="fw-bold text-primary mb-2">
+                            <i class="fa-solid fa-shield-check me-1"></i>
+                            إقرار شروط الأهلية النظامية قبل تقديم طلب الاعتماد (مجلس الاعتماد اليمني)
+                        </h6>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="has_valid_final_license_confirmed" id="elig_final_license" value="1" required>
+                            <label class="form-check-label small fw-bold" for="elig_final_license">
+                                أقرّ بأن المؤسسة / البرنامج يمتلك «ترخيصاً وزارياً نهائياً سارياً» صادراً من وزارة التعليم العالي والبحث العلمي (وليس ترخيصاً أولياً).
+                            </label>
+                        </div>
+                        <div id="elig_cohort_box" style="display:none;">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" name="graduated_first_cohort_confirmed" id="elig_first_cohort" value="1">
+                                <label class="form-check-label small fw-bold" for="elig_first_cohort">
+                                    أقرّ بأن البرنامج الأكاديمي المستهدف قد خرّج دفعة واحدة على الأقل (شرط تنظيمي للاعتماد البرامجي).
+                                </label>
+                            </div>
+                            <div class="col-md-5 mt-1">
+                                <input type="text" name="first_cohort_graduation_year" class="form-control form-control-sm" placeholder="سنة تخرج الدفعة الأولى (مثال: 2024/2025)">
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-4 pt-3 border-top">
@@ -198,16 +288,22 @@ function toggleProgramField() {
     const progGroup = document.getElementById('program_group');
     const progSelect = document.getElementById('program_select');
     const instBanner = document.getElementById('inst_comprehensive_banner');
+    const cohortBox = document.getElementById('elig_cohort_box');
+    const cohortCheck = document.getElementById('elig_first_cohort');
 
     if (isProg) {
         progGroup.style.display = 'block';
         progSelect.required = true;
         if (instBanner) instBanner.style.display = 'none';
+        if (cohortBox) cohortBox.style.display = 'block';
+        if (cohortCheck) cohortCheck.required = true;
     } else {
         progGroup.style.display = 'none';
         progSelect.required = false;
         progSelect.value = '';
         if (instBanner) instBanner.style.display = 'block';
+        if (cohortBox) cohortBox.style.display = 'none';
+        if (cohortCheck) cohortCheck.required = false;
     }
 }
 document.addEventListener('DOMContentLoaded', toggleProgramField);

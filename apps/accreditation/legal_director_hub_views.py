@@ -80,16 +80,40 @@ def legal_director_hub_dashboard(request):
         ]
     ).select_related('institution', 'decision', 'legal_review').order_by('-updated_at')[:25]
 
-    # 2. القسم الثاني: اللوائح والسياسات والترشيحات وإصدارات المعايير قيد المراجعة القانونية
+    # 2. القسم الثاني: اللوائح والسياسات والترشيحات وإصدارات المعايير قيد المراجعة القانونية + الاتفاقيات
     from apps.standards.models import StandardVersion
     from apps.decisions.models import AccreditationCertificate
     from apps.institutions.models import HigherEducationLicense, OpeningRequest
+    from apps.grievances.models import InstitutionComplaint
+    from .models import AccreditationAgreement
+    from .hub_queues import get_caqa_6phase_queues_for_user
+
+    caqa_6phase = get_caqa_6phase_queues_for_user(request.user)
+
+    # لجان التحقيق في الشكاوى الرسمية ضد المؤسسات المعتمدة (عضو الشؤون القانونية — دليل أبريل 2022 ص64–65 — 10 أيام)
+    sec1_complaints = list(
+        InstitutionComplaint.objects.filter(
+            Q(investigation_legal_member=request.user)
+            | Q(status__in=[
+                InstitutionComplaint.ComplaintStatus.INSTITUTION_REPLIED,
+                InstitutionComplaint.ComplaintStatus.UNDER_INVESTIGATION,
+                InstitutionComplaint.ComplaintStatus.COMMITTEE_REPORT_SUBMITTED,
+            ])
+        ).select_related('institution', 'program', 'investigation_chair', 'investigation_legal_member').distinct().order_by('-submitted_at')[:25]
+    )
+    sec1_active_complaints_count = sum(
+        1 for c in sec1_complaints
+        if c.status == InstitutionComplaint.ComplaintStatus.UNDER_INVESTIGATION
+    )
 
     sec2_policies = CouncilPolicy.objects.prefetch_related('secretariat_dispatches').order_by('-updated_at')[:30]
     sec2_nominations = BoardNomination.objects.prefetch_related('secretariat_dispatches').order_by('-updated_at')[:30]
     sec2_standards_under_review = StandardVersion.objects.filter(
         status=StandardVersion.VersionStatus.UNDER_REVIEW
     ).order_by('-updated_at')
+    sec2_agreements = list(
+        AccreditationAgreement.objects.select_related('application__institution').order_by('-updated_at')[:20]
+    )
 
     # 3. القسم الثالث: أرشيف المذكرات والفحوصات والآراء القانونية
     legal_reviews_archive = GrievanceLegalReview.objects.select_related(
@@ -126,22 +150,23 @@ def legal_director_hub_dashboard(request):
         sec1_pending_grievances.count()
         + sec1_pending_committee_reports.count()
         + sec1_pending_final_rulings.count()
+        + sec1_active_complaints_count
     )
     sec2_badge = sec2_standards_under_review.count()
-    sec2_total = sec2_policies.count() + sec2_nominations.count() + sec2_badge
+    sec2_total = sec2_policies.count() + sec2_nominations.count() + sec2_badge + len(sec2_agreements)
     sec4_badge = sec4_sanctioned_certs.count() + sec4_sanctioned_licenses.count()
 
     sections_meta = [
         {
             'num': 1,
-            'title': '1. التظلمات (الفحص، تقارير اللجان، والقرارات النهائية)',
+            'title': '1. التظلمات ولجان تحقيق الشكاوى (ص64–65)',
             'icon': 'fa-scale-balanced',
             'badge': sec1_badge,
-            'total': sec1_badge + sec1_reviewed_grievances.count(),
+            'total': sec1_badge + sec1_reviewed_grievances.count() + len(sec1_complaints),
         },
         {
             'num': 2,
-            'title': '2. اللوائح والترشيحات وإصدارات المعايير',
+            'title': '2. اللوائح، الاتفاقيات، الترشيحات والمعايير',
             'icon': 'fa-book-atlas',
             'badge': sec2_badge,
             'total': sec2_total,
@@ -165,15 +190,19 @@ def legal_director_hub_dashboard(request):
     context = {
         'active_section': active_section,
         'sections_meta': sections_meta,
+        'caqa_6phase': caqa_6phase,
         'total_pending_all': sec1_badge + sec2_badge + sec4_badge,
         'sec1_pending_grievances': sec1_pending_grievances,
         'sec1_pending_committee_reports': sec1_pending_committee_reports,
         'sec1_pending_final_rulings': sec1_pending_final_rulings,
         'sec1_reviewed_grievances': sec1_reviewed_grievances,
+        'sec1_complaints': sec1_complaints,
+        'sec1_active_complaints_count': sec1_active_complaints_count,
         'admissibility_choices': GrievanceLegalReview.Recommendation.choices,
         'sec2_policies': sec2_policies,
         'sec2_nominations': sec2_nominations,
         'sec2_standards_under_review': sec2_standards_under_review,
+        'sec2_agreements': sec2_agreements,
         'legal_reviews_archive': legal_reviews_archive,
         'legal_action_logs': legal_action_logs,
         'sec4_sanctioned_certs': sec4_sanctioned_certs,
@@ -380,3 +409,57 @@ def legal_hub_nomination_opinion(request, nomination_pk):
             )
     messages.success(request, f"تم توثيق الرأي القانوني لترشيح ({nomination.nominee_name}) وإشعار سكرتارية الأمانة العامة (القسم 7).")
     return redirect('/accreditation/legal-hub/?section=2')
+
+
+@login_required
+def grievance_committee_hub_dashboard(request):
+    """
+    بوابة مستقلة ومعزولة تماماً لأعضاء لجان التظلمات المستقلة (GRIEVANCE_COMMITTEE_MEMBER):
+      1. القسم الأول: لجان التظلم النشطة المكلّف بها العضو، توقيع إقرار النزاهة (COI)، ومساحة فحص الملفات الـ 5.
+      2. القسم الثاني: أرشيف التظلمات المفحوصة والقرارات النهائية الصادرة.
+    """
+    if not (request.user.role == User.Roles.GRIEVANCE_COMMITTEE_MEMBER or request.user.is_superuser):
+        return HttpResponseForbidden(
+            "غير مصرح لك: بوابة عضو لجنة التظلمات المستقلة مخصصة حصراً لأعضاء لجان التظلمات المستقلة."
+        )
+
+    from apps.grievances.models import GrievanceCommitteeMember
+    try:
+        active_section = int(request.GET.get('section', 1))
+        if active_section not in (1, 2):
+            active_section = 1
+    except (ValueError, TypeError):
+        active_section = 1
+
+    all_memberships = list(
+        GrievanceCommitteeMember.objects.filter(
+            user=request.user
+        ).select_related(
+            'committee__grievance__institution',
+            'committee__chairperson',
+        ).order_by('-committee__formed_at')
+    )
+    concluded_statuses = {
+        RegistryGrievanceAppeal.AppealStatus.FORMALLY_REJECTED,
+        RegistryGrievanceAppeal.AppealStatus.FINAL_UPHELD,
+        RegistryGrievanceAppeal.AppealStatus.FINAL_OVERTURNED_GRANTED,
+        RegistryGrievanceAppeal.AppealStatus.FINAL_OVERTURNED_REEVALUATE,
+    }
+    active_committees = [m for m in all_memberships if m.committee.grievance.status not in concluded_statuses]
+    archived_committees = [m for m in all_memberships if m.committee.grievance.status in concluded_statuses]
+    pending_coi = sum(1 for m in active_committees if not m.coi_signed)
+    pending_total = len(active_committees)
+
+    sections_meta = [
+        {'num': 1, 'title': '1. لجان التظلم النشطة والنزاهة (COI)', 'icon': 'fa-file-signature', 'badge': pending_coi or len(active_committees), 'total': len(active_committees)},
+        {'num': 2, 'title': '2. أرشيف التظلمات والقرارات الصادرة', 'icon': 'fa-box-archive', 'badge': 0, 'total': len(archived_committees)},
+    ]
+
+    context = {
+        'active_section': active_section,
+        'sections_meta': sections_meta,
+        'active_committees': active_committees,
+        'archived_committees': archived_committees,
+        'pending_total': pending_total,
+    }
+    return render(request, 'dashboard/roles/grievance_committee_hub.html', context)

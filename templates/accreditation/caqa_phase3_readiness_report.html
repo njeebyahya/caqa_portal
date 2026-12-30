@@ -1,0 +1,500 @@
+{% extends 'base.html' %}
+
+{% block title %}تقرير التحقق الأولي من الجاهزية (2024م) — {{ app.application_number }}{% endblock %}
+
+{% block content %}
+<style>
+@media print {
+    .d-print-none { display: none !important; }
+    .card { box-shadow: none !important; border: 1px solid #bbb !important; }
+    body { background: #fff !important; font-size: 10.5pt; }
+    .page-break { page-break-before: always; }
+}
+.official-table th, .official-table td { vertical-align: middle; }
+</style>
+
+<div class="container-fluid py-3">
+    {% if not is_word_export %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 d-print-none">
+        <div>
+            <h4 class="fw-bold text-dark mb-0">
+                <i class="fa-solid fa-file-shield text-primary me-2"></i>
+                تقرير التحقق المكتبي والميداني الأولي من الجاهزية (نموذج أكتوبر 2024م)
+            </h4>
+            <div class="small text-muted">
+                رقم الطلب: <span class="badge bg-dark font-monospace">{{ app.application_number }}</span>
+                &nbsp;|&nbsp; المؤسسة: <strong>{{ app.institution.name }}</strong>
+                &nbsp;|&nbsp; حالة التقرير:
+                {% if chk.is_draft %}
+                <span class="badge bg-warning text-dark">مسودة غير معتمدة بعد</span>
+                {% else %}
+                <span class="badge bg-success">تقرير رسمي معتمد</span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'accreditation:phase3_readiness_workspace' app.pk %}" class="btn btn-outline-primary btn-sm fw-bold">
+                <i class="fa-solid fa-clipboard-list me-1"></i> فتح استمارة الفحص
+            </a>
+            <a href="{% url 'accreditation:phase3_readiness_report_document' app.pk chk.pk %}?download=doc" class="btn btn-outline-primary btn-sm fw-bold">
+                <i class="fa-solid fa-file-word me-1"></i> حفظ ملف Word
+            </a>
+            <button onclick="window.print();" class="btn btn-dark btn-sm fw-bold">
+                <i class="fa-solid fa-print me-1"></i> طباعة A4 / حفظ PDF
+            </button>
+            <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fa-solid fa-arrow-right me-1"></i> العودة للمرحلة 3
+            </a>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Official A4 Document Sheet -->
+    <div class="card p-4 p-md-5 bg-white shadow-sm" style="border:2px solid #cbd5e1;">
+        <!-- Official Header -->
+        {% include 'includes/report_header_logos.html' with institution=app.institution college=app.effective_college show_council=True show_mohe=True report_title="نموذج وتقرير التحقق من جاهزية كلية / جامعة قبل المراجعة الخارجية للاعتماد" report_subtitle=app.application_number %}
+
+        <div class="text-center border-bottom pb-3 mb-4">
+            <div class="small text-muted mb-1">
+                {{ sys_config.ministry_name|default:"وزارة التربية والتعليم والبحث العلمي" }} — {{ sys_config.council_name|default:"مجلس الاعتماد الأكاديمي وضمان جودة التعليم" }}
+            </div>
+            <div class="d-flex justify-content-center flex-wrap gap-3 small mt-2">
+                <span><strong>رقم الطلب:</strong> <span class="font-monospace">{{ app.application_number }}</span></span>
+                <span><strong>المسار:</strong> {{ app.get_track_display }}</span>
+                <span><strong>تاريخ التقرير:</strong> <span class="font-monospace">{{ chk.checked_at|date:"Y-m-d" }}</span></span>
+                {% if chk.is_second_verification_visit %}
+                <span class="badge bg-info text-dark">زيارة تحقق ثانية (بعد مهلة الستة أشهر)</span>
+                {% endif %}
+                {% if chk.is_draft %}
+                <span class="badge bg-warning text-dark">مسودة فحص</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Executive Readiness Metrics -->
+        <div class="row g-2 mb-4 text-center small">
+            <div class="col-md-2 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">الجاهزية التجميعية</div>
+                    <div class="fs-5 fw-bold {% if summary.composite_pct >= 70 %}text-success{% elif summary.composite_pct >= 50 %}text-warning-emphasis{% else %}text-danger{% endif %}">{{ summary.composite_pct }}%</div>
+                </div>
+            </div>
+            <div class="col-md-2 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">الوضع القانوني (T3)</div>
+                    <div class="fs-5 fw-bold text-dark">{{ summary.legal_pct }}%</div>
+                </div>
+            </div>
+            <div class="col-md-2 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">المرفقات أ–و (T8)</div>
+                    <div class="fs-5 fw-bold text-primary">{{ summary.found_avail }}/{{ summary.found_total }}</div>
+                </div>
+            </div>
+            <div class="col-md-2 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">بنود الجاهزية (18)</div>
+                    <div class="fs-5 fw-bold text-success">{{ summary.ssr18_pct }}%</div>
+                </div>
+            </div>
+            <div class="col-md-2 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">الشواهد المحققة</div>
+                    <div class="fs-5 fw-bold text-dark">{{ summary.avail_ev }}/{{ summary.total_ev }} ({{ summary.ev_pct }}%)</div>
+                </div>
+            </div>
+            <div class="col-md-2 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">فجوة إقرار الجامعة</div>
+                    <div class="fs-5 fw-bold {% if summary.claim_gap_count > 0 %}text-danger{% else %}text-success{% endif %}">{{ summary.claim_gap_count }}</div>
+                </div>
+            </div>
+        </div>
+
+        {% if summary.critical_alerts %}
+        <div class="alert alert-danger py-2 small mb-4">
+            <strong>ملاحظات وتنبيهات حرجة مرصودة آلياً:</strong>
+            <ul class="mb-0 ps-3 mt-1">
+                {% for al in summary.critical_alerts %}<li>{{ al }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        <!-- T2: Basic Information -->
+        <h5 class="fw-bold text-dark bg-light p-2 rounded border-start border-4 border-primary mb-2">
+            1. المعلومات الأساسية (جدول T2 — استمارة التحقق أكتوبر 2024م)
+        </h5>
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered official-table small mb-0">
+                <tbody>
+                    <tr>
+                        <th class="table-light" style="width:28%;">اسم الجامعة</th>
+                        <td style="width:22%;"><strong>{{ basic_info.university_name }}</strong></td>
+                        <th class="table-light" style="width:28%;">نوعها (حكومية أو أهلية)</th>
+                        <td style="width:22%;">{{ basic_info.institution_type }}</td>
+                    </tr>
+                    <tr>
+                        <th class="table-light">الكلية / النطاق</th>
+                        <td>{{ basic_info.college_name }}</td>
+                        <th class="table-light">البرنامج الأكاديمي (إن وجد)</th>
+                        <td>{{ basic_info.program_name|default:"اعتماد مؤسسي" }}</td>
+                    </tr>
+                    <tr>
+                        <th class="table-light">عدد الأقسام</th>
+                        <td>{{ basic_info.departments_count|default:"—" }}</td>
+                        <th class="table-light">عدد البرامج</th>
+                        <td>{{ basic_info.programs_count|default:"—" }}</td>
+                    </tr>
+                    <tr>
+                        <th class="table-light">تاريخ توقيع الاتفاقية</th>
+                        <td class="font-monospace">{{ basic_info.agreement_date|default:"—" }}</td>
+                        <th class="table-light">تاريخ زيارة لجنة التحقق</th>
+                        <td class="font-monospace">{{ chk.readiness_visit_date|date:"Y-m-d"|default:"—" }}</td>
+                    </tr>
+                    <tr>
+                        <th class="table-light">اسم رئيس الجامعة (مرفقة السيرة الذاتية)</th>
+                        <td>{{ basic_info.president_name|default:"—" }} {% if basic_info.president_cv_attached %}<span class="badge bg-success">السيرة مرفقة ✓</span>{% else %}<span class="badge bg-secondary">غير مرفقة</span>{% endif %}</td>
+                        <th class="table-light">اسم عميد الكلية (مرفقة السيرة الذاتية)</th>
+                        <td>{{ basic_info.dean_name|default:"—" }} {% if basic_info.dean_cv_attached %}<span class="badge bg-success">السيرة مرفقة ✓</span>{% else %}<span class="badge bg-secondary">—</span>{% endif %}</td>
+                    </tr>
+                    <tr>
+                        <th class="table-light">عنوان الكلية / الجامعة</th>
+                        <td colspan="3">{{ basic_info.address|default:"—" }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- T3: Legal Status -->
+        <h5 class="fw-bold text-dark bg-light p-2 rounded border-start border-4 border-danger mb-2">
+            2. أولاً: التحقق من الوضع القانوني للجامعة / الكلية (جدول T3)
+        </h5>
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered official-table small text-center mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:5%;">م</th>
+                        <th class="text-start">بند التحقق القانوني</th>
+                        <th style="width:10%;">متوفرة</th>
+                        <th style="width:12%;">متوفرة إلى حد ما</th>
+                        <th style="width:10%;">غير متوفرة</th>
+                        <th style="width:22%;">الملاحظات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for lr in legal_rows %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td class="text-start">{{ lr.text }}</td>
+                        <td class="fw-bold text-success">{% if lr.status == 'AVAILABLE' %}✓{% endif %}</td>
+                        <td class="fw-bold text-warning-emphasis">{% if lr.status == 'PARTIALLY_AVAILABLE' %}✓{% endif %}</td>
+                        <td class="fw-bold text-danger">{% if lr.status == 'NOT_AVAILABLE' %}✗{% endif %}</td>
+                        <td class="text-start">{{ lr.notes|default:"—" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- T8: Foundational 6 Attachments (أ–و) -->
+        <h5 class="fw-bold text-dark bg-light p-2 rounded border-start border-4 border-primary mb-2">
+            3. وثائق البيانات الأساسية والعامة — المرفقات التأسيسية الستة (جدول T8: مرفق أ – مرفق و)
+        </h5>
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered official-table small text-center mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:16%;">البيان</th>
+                        <th class="text-start">المؤشر والأدلة والشواهد</th>
+                        <th style="width:10%;">رقم المرفق</th>
+                        <th style="width:9%;">متوفر</th>
+                        <th style="width:10%;">غير متوفر</th>
+                        <th style="width:18%;">الملاحظات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fr in foundational_rows %}
+                    <tr>
+                        <td class="fw-bold">{{ fr.group }}</td>
+                        <td class="text-start">{{ fr.title }}</td>
+                        <td><span class="badge bg-dark">{{ fr.ref }}</span></td>
+                        <td class="fw-bold text-success">{% if fr.status == 'AVAILABLE' %}✓{% endif %}</td>
+                        <td class="fw-bold text-danger">{% if fr.status == 'NOT_AVAILABLE' %}✗{% endif %}</td>
+                        <td class="text-start">{{ fr.notes|default:"—" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- T4: SSR 4 Progress Stages + 18 Readiness Items -->
+        <h5 class="fw-bold text-dark bg-light p-2 rounded border-start border-4 border-success mb-2">
+            4. ثانياً: تقييم جاهزية الدراسة الذاتية والبيئة الميدانية (جدول T4 — 18 بنداً)
+        </h5>
+        <div class="small mb-2">
+            <strong>مرحلة إنجاز المؤسسة للدراسة الذاتية:</strong>
+            <span class="badge bg-primary">{{ chk.get_ssr_progress_stage_display }}</span>
+        </div>
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered official-table small text-center mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:5%;">م</th>
+                        <th class="text-start">بند الجاهزية</th>
+                        <th style="width:9%;">متوفرة</th>
+                        <th style="width:12%;">متوفرة إلى حد ما</th>
+                        <th style="width:10%;">غير متوفرة</th>
+                        <th style="width:22%;">الملاحظات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for sr in ssr18_rows %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td class="text-start">{{ sr.text }}</td>
+                        <td class="fw-bold text-success">{% if sr.status == 'AVAILABLE' %}✓{% endif %}</td>
+                        <td class="fw-bold text-warning-emphasis">{% if sr.status == 'PARTIALLY_AVAILABLE' %}✓{% endif %}</td>
+                        <td class="fw-bold text-danger">{% if sr.status == 'NOT_AVAILABLE' %}✗{% endif %}</td>
+                        <td class="text-start">{{ sr.notes|default:"—" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Per-Standard Summary Table -->
+        <h5 class="fw-bold text-dark bg-light p-2 rounded border-start border-4 border-dark mb-2">
+            5. خلاصة نسب التحقق والجاهزية على مستوى كل معيار (نماذج 1 – {{ readiness_standards|length }})
+        </h5>
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered official-table small text-center mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>النموذج</th>
+                        <th class="text-start">المعيار الرئيسي</th>
+                        <th>المؤشرات المفحوصة</th>
+                        <th>الشواهد (متوفر / جزئي / مفقود)</th>
+                        <th>إقرار الجامعة</th>
+                        <th>نسبة الجاهزية</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for std in readiness_standards %}
+                    <tr>
+                        <td class="fw-bold">نموذج {{ std.model_number }}</td>
+                        <td class="text-start fw-bold">{{ std.category.code }} — {{ std.category.title }}</td>
+                        <td>{{ std.stats.ind_checked }} / {{ std.stats.ind_total }} ({{ std.stats.ind_pct }}%)</td>
+                        <td>
+                            <span class="text-success fw-bold">{{ std.stats.ev_avail }}</span> /
+                            <span class="text-warning-emphasis fw-bold">{{ std.stats.ev_partial }}</span> /
+                            <span class="text-danger fw-bold">{{ std.stats.ev_missing }}</span>
+                            <span class="text-muted">(من {{ std.stats.ev_total }})</span>
+                        </td>
+                        <td>{{ std.stats.uni_claimed }} / {{ std.stats.ev_total }}</td>
+                        <td><span class="badge {% if std.stats.readiness_pct >= 70 %}bg-success{% elif std.stats.readiness_pct >= 50 %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ std.stats.readiness_pct }}%</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot class="table-secondary fw-bold">
+                    <tr>
+                        <td colspan="2" class="text-start">الإجمالي العام</td>
+                        <td>{{ summary.checked_ind }} / {{ summary.total_ind }} ({{ summary.ind_pct }}%)</td>
+                        <td>{{ summary.avail_ev }} / {{ summary.partial_ev }} / {{ summary.missing_ev }} (من {{ summary.total_ev }})</td>
+                        <td>{{ summary.uni_claimed_ev }} (فجوة: {{ summary.claim_gap_count }})</td>
+                        <td>{{ summary.composite_pct }}%</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+
+        <!-- T5 & T6: Committee Recommendations & Signatures -->
+        <h5 class="fw-bold text-dark bg-light p-2 rounded border-start border-4 border-primary mb-2">
+            6. توصيات وقرار لجنة التحقق من الجاهزية (جدول T5) وأعضاء اللجنة (جدول T6)
+        </h5>
+        <div class="table-responsive mb-3">
+            <table class="table table-sm table-bordered official-table small mb-0">
+                <thead class="table-light text-center">
+                    <tr>
+                        <th style="width:6%;">الاختيار</th>
+                        <th>قرار وتوصية اللجنة الرسمية</th>
+                        <th style="width:32%;">الملاحظات والتفاصيل</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="{% if chk.result == 'READY' %}table-success fw-bold{% endif %}">
+                        <td class="text-center fs-6">{% if chk.result == 'READY' %}☑{% else %}☐{% endif %}</td>
+                        <td>يمكن للكلية/للجامعة تسليم التقرير ووثائقه الداعمة للمجلس لاستكمال إجراءات الاعتماد، بشرط استيعاب الملاحظات الآتية:</td>
+                        <td>{% if chk.result == 'READY' %}{{ chk.report_summary }}{% endif %}</td>
+                    </tr>
+                    <tr class="{% if chk.result == 'DEFICIENCY_RETURNED' %}table-warning fw-bold{% endif %}">
+                        <td class="text-center fs-6">{% if chk.result == 'DEFICIENCY_RETURNED' %}☑{% else %}☐{% endif %}</td>
+                        <td>تأجيل السير حتى استكمال النواقص (بما لا يزيد عن 3 أشهر — دليل أبريل 2022م ص58، حتى {{ chk.deferral_until_date|date:"Y-m-d"|default:"—" }}):</td>
+                        <td>{% if chk.result == 'DEFICIENCY_RETURNED' %}{{ chk.deficiency_notes }}{% endif %}</td>
+                    </tr>
+                    <tr class="{% if chk.result == 'DEFER_6M_REVERIFY' %}table-warning fw-bold{% endif %}">
+                        <td class="text-center fs-6">{% if chk.result == 'DEFER_6M_REVERIFY' %}☑{% else %}☐{% endif %}</td>
+                        <td>لا يمكن للكلية/للجامعة تسليم التقرير ووثائقه الداعمة للمجلس إلا بعد فترة لا تزيد عن ستة أشهر (حتى {{ chk.reverify_until_date|date:"Y-m-d"|default:"—" }}) وتنزل لجنة التحقق للمرة الثانية، مع استيعاب الملاحظات الآتية:</td>
+                        <td>{% if chk.result == 'DEFER_6M_REVERIFY' %}{{ chk.deficiency_notes }}{% endif %}</td>
+                    </tr>
+                    <tr class="{% if chk.result == 'INELIGIBLE_1Y' %}table-danger fw-bold{% endif %}">
+                        <td class="text-center fs-6">{% if chk.result == 'INELIGIBLE_1Y' %}☑{% else %}☐{% endif %}</td>
+                        <td>لا يمكن للكلية/للجامعة تسليم التقرير ووثائقه الداعمة للمجلس لاستكمال إجراءات الاعتماد في الوقت الراهن (فرصة عام كامل للتأهيل والدعم الفني حتى {{ chk.ineligible_until_date|date:"Y-m-d"|default:"—" }}):</td>
+                        <td>{% if chk.result == 'INELIGIBLE_1Y' %}{{ chk.deficiency_notes }}{% endif %}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="bg-light border rounded p-3 small mb-3">
+            <div><strong>ملخص التقرير الفني:</strong> {{ chk.report_summary }}</div>
+            {% if chk.deficiency_notes %}
+            <div class="mt-2 text-danger"><strong>تفاصيل النواقص والملاحظات المطلوب استيعابها:</strong> {{ chk.deficiency_notes }}</div>
+            {% endif %}
+        </div>
+
+        <!-- T6: Committee Members Table -->
+        <div class="table-responsive mb-4">
+            <table class="table table-sm table-bordered official-table small text-center mb-0">
+                <thead class="table-light">
+                    <tr><th style="width:6%;">م</th><th>الاسم</th><th style="width:24%;">الصفة</th><th style="width:28%;">التوقيع</th></tr>
+                </thead>
+                <tbody>
+                    {% for cm in chk.committee_members_list %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td class="fw-bold">{{ cm.name }}</td>
+                        <td>{{ cm.role }}</td>
+                        <td style="height:34px;"></td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td>1</td>
+                        <td class="fw-bold">{{ chk.checked_by.get_full_name|default:chk.checked_by.username|default:"لجنة التحقق من الجاهزية" }}</td>
+                        <td>رئيس / عضو لجنة التحقق من الجاهزية (المرحلة ب)</td>
+                        <td style="height:34px;"></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Official Signer Stamps (Committee + Chairman Sovereign Decision — Guide 2022 p.58) -->
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                {% include 'includes/user_signature_stamp.html' with signer=chk.checked_by role_label="رئيس / عضو لجنة التحقق من الجاهزية (المرحلة ب)" signed_at=chk.checked_at compact=True %}
+            </div>
+            <div class="col-md-6">
+                <div class="border rounded p-3 h-100 {% if chk.chairman_approval_status == 'APPROVED' %}border-success bg-success bg-opacity-10{% elif chk.chairman_approval_status == 'RETURNED' %}border-warning bg-warning bg-opacity-10{% else %}bg-light{% endif %} small">
+                    <div class="fw-bold text-dark mb-1">
+                        <i class="fa-solid fa-gavel text-primary me-1"></i>
+                        اعتماد رئيس مجلس الاعتماد الأكاديمي السيادي (دليل 2022م ص58)
+                    </div>
+                    {% if chk.chairman_approved_by %}
+                    <div><strong>الحالة:</strong> <span class="badge {% if chk.chairman_approval_status == 'APPROVED' %}bg-success{% else %}bg-warning text-dark{% endif %}">{% if chk.chairman_approval_status == 'APPROVED' %}معتمد رسمياً{% else %}مُعاد للجنة للتدقيق{% endif %}</span></div>
+                    <div><strong>القرار النهائي المعتمد:</strong> {{ chk.get_result_display }}</div>
+                    {% if chk.chairman_approval_notes %}<div class="mt-1"><strong>توجيهات رئيس المجلس:</strong> {{ chk.chairman_approval_notes }}</div>{% endif %}
+                    <div class="mt-2">
+                        {% include 'includes/user_signature_stamp.html' with signer=chk.chairman_approved_by role_label="رئيس مجلس الاعتماد الأكاديمي" signed_at=chk.chairman_approved_at compact=True %}
+                    </div>
+                    {% else %}
+                    <div class="text-muted">بانتظار مراجعة واعتماد رئيس مجلس الاعتماد الأكاديمي لتوصية اللجنة.</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Detailed Per-Standard Verification Forms (نموذج 1 – نموذج 9 / 1–8) -->
+        <div class="page-break">
+            <h5 class="fw-bold text-dark bg-light p-2 rounded border-start border-4 border-primary mb-3">
+                7. الملحق التفصيلي: نماذج فحص المعايير والمؤشرات والشواهد المرجعية (نموذج 1 – نموذج {{ readiness_standards|length }})
+            </h5>
+
+            {% for std in readiness_standards %}
+            <div class="mb-4 {% if not forloop.first %}page-break{% endif %}">
+                <div class="bg-dark text-white p-2 rounded-top fw-bold d-flex justify-content-between align-items-center small">
+                    <span>نموذج {{ std.model_number }}: استمارة فحص {{ std.category.code }} — {{ std.category.title }}</span>
+                    <span class="badge bg-warning text-dark">نسبة الجاهزية: {{ std.stats.readiness_pct }}%</span>
+                </div>
+                <table class="table table-sm table-bordered small mb-2">
+                    <tbody>
+                        <tr>
+                            <th class="table-light" style="width:22%;">اسم الكلية / الجامعة</th>
+                            <td>{{ basic_info.college_name }} — {{ basic_info.university_name }}</td>
+                            <th class="table-light" style="width:16%;">تاريخ التحقق</th>
+                            <td class="font-monospace" style="width:18%;">{{ chk.readiness_visit_date|date:"Y-m-d"|default:chk.checked_at|date:"Y-m-d" }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <!-- Indicators -->
+                <div class="fw-bold small text-primary mb-1">أ) نتائج فحص المؤشرات ({{ std.indicators|length }}):</div>
+                <div class="table-responsive mb-2">
+                    <table class="table table-sm table-bordered official-table mb-0" style="font-size:.78rem;">
+                        <thead class="table-light text-center">
+                            <tr>
+                                <th style="width:9%;">الرقم</th>
+                                <th class="text-start">المؤشر</th>
+                                <th style="width:14%;">تقييم الجامعة</th>
+                                <th style="width:14%;">نتيجة الفحص</th>
+                                <th style="width:22%;">ملاحظات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for ir in std.indicators %}
+                            <tr>
+                                <td class="text-center font-monospace fw-bold">{{ ir.indicator.code }}</td>
+                                <td>{{ ir.indicator.title }}</td>
+                                <td class="text-center">
+                                    {% if ir.ssr_response %}
+                                        {% if is_institutional_track and ir.ssr_response.institutional_likert_rating %}{{ ir.ssr_response.get_institutional_likert_rating_display }}{% else %}{{ ir.ssr_response.get_compliance_level_display }}{% endif %}
+                                    {% else %}—{% endif %}
+                                </td>
+                                <td class="text-center fw-bold {% if ir.status == 'AVAILABLE' %}text-success{% elif ir.status == 'NOT_AVAILABLE' %}text-danger{% elif ir.status == 'PARTIALLY_AVAILABLE' %}text-warning-emphasis{% endif %}">
+                                    {{ ir.status_label }}
+                                </td>
+                                <td>{{ ir.notes|default:"—" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Numbered Evidences -->
+                {% if std.evidences %}
+                <div class="fw-bold small text-success mb-1">ب) نتائج فحص الشواهد والأدلة المرجعية المرقّمة ({{ std.evidences|length }}):</div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered official-table mb-0" style="font-size:.76rem;">
+                        <thead class="table-secondary text-center">
+                            <tr>
+                                <th style="width:10%;">الرقم / المرفق</th>
+                                <th class="text-start">الشواهد والأدلة المطلوبة</th>
+                                <th style="width:12%;">إقرار الجامعة</th>
+                                <th style="width:14%;">نتيجة الفحص</th>
+                                <th style="width:20%;">الملاحظات</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for er in std.evidences %}
+                            <tr>
+                                <td class="text-center font-monospace">
+                                    <strong>{{ er.required.code }}</strong>
+                                    {% if er.required.attachment_number %}<div class="text-muted">مرفق ({{ er.required.attachment_number }})</div>{% endif %}
+                                </td>
+                                <td>{{ er.required.title }}</td>
+                                <td class="text-center">{% if er.uni_item %}{{ er.uni_item.get_availability_display }}{% else %}—{% endif %}</td>
+                                <td class="text-center fw-bold {% if er.status == 'AVAILABLE' %}text-success{% elif er.status == 'NOT_AVAILABLE' %}text-danger{% elif er.status == 'PARTIALLY_AVAILABLE' %}text-warning-emphasis{% endif %}">
+                                    {{ er.status_label }}
+                                </td>
+                                <td>{{ er.notes|default:"—" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

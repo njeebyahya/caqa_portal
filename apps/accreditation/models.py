@@ -1,45 +1,95 @@
 from django.db import models
 from django.conf import settings
-from apps.standards.models import AccreditationTrackType, StandardIndicator, RubricEvaluationLevel
+from django.utils import timezone
+from apps.standards.models import (
+    AccreditationTrackType,
+    StandardCategory,
+    StandardIndicator,
+    StandardRequiredEvidence,
+    RubricEvaluationLevel,
+)
 
 class StageChoices(models.IntegerChoices):
-    STAGE_1 = 1, 'المرحلة 1: التهيئة والدراسة الذاتية ورفع الشواهد'
-    STAGE_2 = 2, 'المرحلة 2: الفحص المكتبي الأولي واستيفاء الشروط'
-    STAGE_3 = 3, 'المرحلة 3: تشكيل لجان المراجعة والتقييم الخارجي'
-    STAGE_4 = 4, 'المرحلة 4: الزيارة الميدانية والمعاينة الواقعية'
-    STAGE_5 = 5, 'المرحلة 5: مسودة التقرير، حق الرد، والتقرير النهائي'
-    STAGE_6 = 6, 'المرحلة 6: مداولات المجلس وقرار الاعتماد والشهادة'
-    STAGE_7 = 7, 'المرحلة 7: المتابعة السنوية الدورية والتحسين المستمر'
+    STAGE_1 = 1, 'المرحلة (أ): التقدم والتحقق من التأهل واتفاقية الدعم الفني والدفعة 1'
+    STAGE_2 = 2, 'المرحلة (ب): الجاهزية للاعتماد، التقييم الذاتي، ولجنة التحقق (≤ 30 يوماً)'
+    STAGE_3 = 3, 'المرحلة (ت): المراجعة المكتبية الفنية والتقرير الأولي (فريق مشكّل من رئيس المجلس ≤ 30 يوماً)'
+    STAGE_4 = 4, 'المرحلة (ث): فريق المراجعين الخارجيين (التشكيل، إخطار الجامعة 7 أيام، الالتزامات الـ 8 والحقوق الـ 7)'
+    STAGE_5 = 5, 'المرحلة (ج): الزيارة الميدانية للمراجعة الخارجية (الدفعة 2، الجدولة ≤ 3 أشهر، المدة والتمديد)'
+    STAGE_6 = 6, 'المرحلة (ح): التقرير النهائي ذو الفصول الـ 4، لجنة المراجعة الفنية، رد الجامعة، والمحضر المشترك'
+    STAGE_7 = 7, 'المرحلة (خ): الملف الجامع، قرار المجلس، الدفعة الثالثة (30%)، الشهادة والسجل الوطني'
 
 class ApplicationStatus(models.TextChoices):
+    # --- المرحلة (أ): التقدم والتحقق من التأهل، الدفعة الأولى، وإبرام اتفاقية الدعم الفني ---
     DRAFT = 'DRAFT', 'مسودة قيد الإعداد'
     PENDING_DEAN_APPROVAL = 'PENDING_DEAN_APPROVAL', 'بانتظار توقيع واعتماد عميد الكلية'
     PENDING_PRESIDENT_APPROVAL = 'PENDING_PRESIDENT_APPROVAL', 'بانتظار توقيع واعتماد رئيس الجامعة'
-    PENDING_REVIEW = 'PENDING_REVIEW', 'تم الإرسال لمدير عام الاعتماد والتراخيص (بانتظار التحقق والإحالة للمالية)'
-    PENDING_FINANCE_ESTIMATION = 'PENDING_FINANCE_ESTIMATION', 'محال لمدير عام الشؤون المالية والإدارية لتحديد التكلفة'
-    PENDING_DG_FINAL_DECISION = 'PENDING_DG_FINAL_DECISION', 'تم تحديد التكلفة - بانتظار موافقة أو رفض مدير عام الاعتماد'
+    PENDING_INSTALLMENT_1_PAYMENT = 'PENDING_INSTALLMENT_1_PAYMENT', 'بانتظار سداد الدفعة الأولى (30%) ومطابقة الشؤون المالية'
+    PENDING_CHAIRMAN_INITIAL_DECISION = 'PENDING_CHAIRMAN_INITIAL_DECISION', 'تم سداد الدفعة الأولى - بانتظار قرار رئيس المجلس المبدئي'
+    PENDING_AGREEMENT_PREPARATION = 'PENDING_AGREEMENT_PREPARATION', 'بانتظار إعداد اتفاقية الدعم الفني للتأهل للاعتماد (مدير عام الاعتماد والترخيص)'
+    PENDING_AGREEMENT_CHAIRMAN_DISPATCH = 'PENDING_AGREEMENT_CHAIRMAN_DISPATCH', 'بانتظار مراجعة وإرسال الاتفاقية للجامعة (رئيس المجلس)'
+    PENDING_AGREEMENT_UNIVERSITY_SIGN = 'PENDING_AGREEMENT_UNIVERSITY_SIGN', 'الاتفاقية لدى الجامعة للمراجعة وتوقيع رئيس الجامعة'
+    PENDING_AGREEMENT_FINAL_SIGN = 'PENDING_AGREEMENT_FINAL_SIGN', 'وقّعها رئيس الجامعة - بانتظار التوقيع النهائي لرئيس المجلس'
+    AGREEMENT_EXPIRED_CANCELLED = 'AGREEMENT_EXPIRED_CANCELLED', 'لاغية تلقائياً لانتهاء مدة اتفاقية الدعم الفني (6–9 أشهر + التمديد)'
+
+    # --- حالات تاريخية محفوظة للتوافق مع السجلات السابقة ---
+    PENDING_REVIEW = 'PENDING_REVIEW', 'تم الإرسال لمدير عام الاعتماد والتراخيص (مسار سابق)'
+    PENDING_FINANCE_ESTIMATION = 'PENDING_FINANCE_ESTIMATION', 'محال للشؤون المالية (مسار سابق)'
+    PENDING_DG_FINAL_DECISION = 'PENDING_DG_FINAL_DECISION', 'بانتظار قرار مدير عام الاعتماد (مسار سابق)'
     PRESIDENT_ENDORSED = 'PRESIDENT_ENDORSED', 'معتمد ومصادق عليه من رئيس الجامعة'
-    ACCEPTED_PENDING_SELF_EVALUATION = 'ACCEPTED_PENDING_SELF_EVALUATION', 'تمت الموافقة على الطلب وتحديد التكلفة'
-    SELF_EVALUATION_IN_PROGRESS = 'SELF_EVALUATION_IN_PROGRESS', 'التقييم الذاتي قيد الإعداد'
-    SELF_EVALUATION_SUBMITTED = 'SELF_EVALUATION_SUBMITTED', 'تم تسليم التقييم الذاتي رسمياً'
+    ACCEPTED_PENDING_SELF_EVALUATION = 'ACCEPTED_PENDING_SELF_EVALUATION', 'تم توقيع الاتفاقية وفتح المرحلة (ب) للتقييم الذاتي'
+
+    # --- المرحلة (ب): التقييم الذاتي والشواهد ولجنة التحقق من الجاهزية (≤ 30 يوماً) ---
+    SELF_EVALUATION_IN_PROGRESS = 'SELF_EVALUATION_IN_PROGRESS', 'التقييم الذاتي وتجميع الشواهد قيد الإعداد (ب)'
+    SELF_EVALUATION_SUBMITTED = 'SELF_EVALUATION_SUBMITTED', 'تم تسليم التقييم الذاتي والشواهد رسمياً'
+    SSR_SUBMITTED_TO_CHAIRMAN = 'SSR_SUBMITTED_TO_CHAIRMAN', 'ملف التقييم الذاتي والشواهد لدى رئيس المجلس لتشكيل/إحالة لجنة التحقق (ب)'
+    INITIAL_READINESS_CHECK = 'INITIAL_READINESS_CHECK', 'قيد التحقق من الجاهزية لدى لجنة التحقق (≤ 30 يوماً — ب)'
+    READINESS_PENDING_CHAIRMAN_APPROVAL = 'READINESS_PENDING_CHAIRMAN_APPROVAL', 'توصية لجنة التحقق من الجاهزية مرفوعة لرئيس المجلس للاعتماد (ب)'
+    READINESS_DEFICIENCY_RETURNED = 'READINESS_DEFICIENCY_RETURNED', 'تأجيل السير لاستكمال نواقص الجاهزية (≤ 3 أشهر / ≤ 6 أشهر — ب)'
+    INELIGIBLE_1Y_COOLDOWN = 'INELIGIBLE_1Y_COOLDOWN', 'عدم أهلية المؤسسة حالياً — فرصة عام للتأهيل وإعادة التقدم لاتفاقية الدعم الفني (ص58)'
+
+    # --- المرحلة (ت): المراجعة المكتبية الفنية والتقرير الأولي (فريق مشكّل من رئيس المجلس ≤ 30 يوماً) ---
+    PENDING_DESK_REVIEW_TEAM_FORMATION = 'PENDING_DESK_REVIEW_TEAM_FORMATION', 'اعتمدت الجاهزية — بانتظار تشكيل رئيس المجلس لفريق المراجعة المكتبية (ت)'
+    TECHNICAL_DESK_REVIEW = 'TECHNICAL_DESK_REVIEW', 'قيد الفحص والمراجعة المكتبية الفنية من فريق المراجعة المشكّل من رئيس المجلس (ت)'
+    PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN = 'PRELIMINARY_REPORT_SUBMITTED_TO_CHAIRMAN', 'تم تسليم التقرير الأولي للمراجعة المكتبية إلى رئيس المجلس (جاهز للمرحلة ث)'
+    PRELIMINARY_REPORT_ISSUED = 'PRELIMINARY_REPORT_ISSUED', 'صدر التقرير الأولي للمراجعة المكتبية (مهلة استكمال ملاحظات الجامعة)'
+
+    # --- المرحلة (ث): تشكيل فريق المراجعين الخارجيين، إخطار المؤسسة (7 أيام)، والتكليف ---
+    PANEL_PROPOSED_TO_CHAIRMAN = 'PANEL_PROPOSED_TO_CHAIRMAN', 'تم رفع مقترح فريق المراجعين الخارجيين لرئيس المجلس (ث)'
+    PANEL_PENDING_BOARD_APPROVAL = 'PANEL_PENDING_BOARD_APPROVAL', 'مقترح فريق المراجعين الخارجيين معروض للتصويت في جلسة المجلس (ث)'
+    PANEL_REPLACEMENT_REQUIRED = 'PANEL_REPLACEMENT_REQUIRED', 'مطلوب استبدال عضو/أعضاء مرفوضين أو مقبول الاعتراض عليهم (ث)'
+    PANEL_PENDING_COI = 'PANEL_PENDING_COI', 'بانتظار إخطار الجامعة (7 أيام) وقبول التكليف وتوقيع إقرار النزاهة والالتزامات الـ 8 (ث)'
+
+    # --- المرحلة (ج): الدفعة الثانية والزيارة الميدانية للمراجعة الخارجية ---
+    PENDING_INSTALLMENT_2_PAYMENT = 'PENDING_INSTALLMENT_2_PAYMENT', 'بانتظار سداد الدفعة الثانية (40%) ومطابقة الشؤون المالية قبل الزيارة (ج)'
+    PENDING_VISIT_PLAN = 'PENDING_VISIT_PLAN', 'تم سداد الدفعة الثانية - بانتظار جدولة خطة الزيارة الميدانية ≤ 3 أشهر (ج)'
+    SITE_VISIT_SCHEDULED = 'SITE_VISIT_SCHEDULED', 'الزيارة الميدانية مجدولة ومبلّغة للفريق والجامعة (ج)'
+    SITE_VISIT_COMPLETED = 'SITE_VISIT_COMPLETED', 'اكتملت الزيارة الميدانية وجارٍ إعداد التقرير النهائي ذي الفصول الأربعة خلال 14 يوماً (ج ← ح)'
+    DRAFT_REPORT_ISSUED = 'DRAFT_REPORT_ISSUED', 'صدرت مسودة تقرير الزيارة الميدانية'
+    WAITING_INSTITUTION_RESPONSE = 'WAITING_INSTITUTION_RESPONSE', 'بانتظار رد المؤسسة على التوصيات / مسودة التقرير (ح)'
+    RESPONSE_SUBMITTED = 'RESPONSE_SUBMITTED', 'تم استلام رد المؤسسة وجاهز للمناقشة المشتركة والمحضر المشترك (ح)'
+
+    # --- المرحلة (ح): التقرير النهائي ذو الفصول الأربعة، لجنة المراجعة الفنية، رد الجامعة، والمحضر المشترك ---
+    TECH_REVIEW_AND_UNI_REPLY_PENDING = 'TECH_REVIEW_AND_UNI_REPLY_PENDING', 'التقرير النهائي (4 فصول) لدى رئيس المجلس ولجنة المراجعة الفنية ومخاطبة الجامعة بالتوصيات (ح)'
+    FINAL_REPORT_READY = 'FINAL_REPORT_READY', 'اكتمل التقرير النهائي والمراجعة الفنية والمحضر المشترك — جاهز للملف الجامع (ح ← خ)'
+
+    # --- المرحلة (خ): الملف الجامع، القرار النهائي، الدفعة الثالثة، الشهادة والسجل الوطني ---
+    COMPREHENSIVE_DOSSIER_READY = 'COMPREHENSIVE_DOSSIER_READY', 'اكتمل الملف الجامع وأُرسل لرئيس المجلس (خ)'
+    IN_COUNCIL_REVIEW = 'IN_COUNCIL_REVIEW', 'الملف الجامع معروض على جلسة المجلس للتصويت والقرار النهائي (خ)'
+    PENDING_INSTALLMENT_3_PAYMENT = 'PENDING_INSTALLMENT_3_PAYMENT', 'صدر قرار المنح - بانتظار سداد الدفعة الثالثة (30%) وبراءة الذمة لإصدار الشهادة (خ)'
+    CERTIFICATE_ISSUED = 'CERTIFICATE_ISSUED', 'تم استيفاء الدفعة الثالثة وإصدار شهادة الاعتماد الرسمية (خ)'
+    FULL_ACCREDITATION = 'FULL_ACCREDITATION', 'حاصل على الاعتماد الكامل (7 سنوات — دليل أبريل 2022م)'
+    CONDITIONAL_ACCREDITATION = 'CONDITIONAL_ACCREDITATION', 'حاصل على الاعتماد المشروط'
+    DENIED = 'DENIED', 'تأجيل أو رفض الاعتماد'
+
+    # --- حالات مساندة / تاريخية ---
     REJECTED = 'REJECTED', 'طلب اعتماد مرفوض'
     SUBMITTED = 'SUBMITTED', 'تم التقديم رسمياً للأمانة'
     DESK_UNDER_REVIEW = 'DESK_UNDER_REVIEW', 'قيد الفحص المكتبي'
     DESK_DEFICIENCY = 'DESK_DEFICIENCY', 'نقص وثائق مطلوب استكماله'
     DESK_ACCEPTED = 'DESK_ACCEPTED', 'مستوفي للشروط والأهلية'
-    REFERRED_TO_EVALUATION = 'REFERRED_TO_EVALUATION', 'محال إلى مدير عام التقييم والمراجعة الخارجية'
+    REFERRED_TO_EVALUATION = 'REFERRED_TO_EVALUATION', 'محال لإدارة الاعتماد والمراجعة الخارجية'
     FINANCIAL_CLEARED = 'FINANCIAL_CLEARED', 'مستوفي السداد والإبراء المالي'
-    PANEL_ASSIGNED = 'PANEL_ASSIGNED', 'تم تشكيل لجنة التقييم الخارجي'
-    SITE_VISIT_SCHEDULED = 'SITE_VISIT_SCHEDULED', 'الزيارة الميدانية مجدولة'
-    SITE_VISIT_COMPLETED = 'SITE_VISIT_COMPLETED', 'اكتملت الزيارة الميدانية'
-    DRAFT_REPORT_ISSUED = 'DRAFT_REPORT_ISSUED', 'صدرت مسودة تقرير المراجعة'
-    WAITING_INSTITUTION_RESPONSE = 'WAITING_INSTITUTION_RESPONSE', 'بانتظار رد المؤسسة (حق الرد)'
-    RESPONSE_SUBMITTED = 'RESPONSE_SUBMITTED', 'تم استلام رد المؤسسة'
-    FINAL_REPORT_READY = 'FINAL_REPORT_READY', 'التقرير النهائي معتمد من المحكمين'
-    IN_COUNCIL_REVIEW = 'IN_COUNCIL_REVIEW', 'معروض على مجلس الإدارة'
-    FULL_ACCREDITATION = 'FULL_ACCREDITATION', 'حاصل على الاعتماد الكامل (5 سنوات)'
-    CONDITIONAL_ACCREDITATION = 'CONDITIONAL_ACCREDITATION', 'حاصل على الاعتماد المشروط'
-    DENIED = 'DENIED', 'تأجيل أو رفض الاعتماد'
+    PANEL_ASSIGNED = 'PANEL_ASSIGNED', 'تم تشكيل واعتماد لجنة التقييم الخارجي'
 
 
 class AccreditationApplication(models.Model):
@@ -92,7 +142,7 @@ class AccreditationApplication(models.Model):
         verbose_name='المرحلة الحالية من دورة العمل'
     )
     status = models.CharField(
-        max_length=40,
+        max_length=55,
         choices=ApplicationStatus.choices,
         default=ApplicationStatus.DRAFT,
         verbose_name='حالة الطلب التفصيلية'
@@ -196,6 +246,123 @@ class AccreditationApplication(models.Model):
         verbose_name='شهادة الترخيص الوزاري المرتبطة (من خزنة التراخيص)'
     )
 
+    # --- ضوابط الأهلية التنظيمية قبل التقديم (الترخيص النهائي وتخريج دفعة أولى) ---
+    has_valid_final_license_confirmed = models.BooleanField(
+        default=False,
+        verbose_name='إقرار سريان الترخيص الوزاري النهائي'
+    )
+    graduated_first_cohort_confirmed = models.BooleanField(
+        default=False,
+        verbose_name='إقرار تخريج دفعة أولى على الأقل (للاعتماد البرامجي)'
+    )
+    first_cohort_graduation_year = models.CharField(
+        max_length=20,
+        blank=True,
+        verbose_name='سنة تخرج الدفعة الأولى'
+    )
+
+    # --- دورة تجديد الاعتماد الأكاديمي (دليل أبريل 2022 ص66: الشهر الأول من السنة السابعة + تقرير آخر زيارة) ---
+    is_renewal = models.BooleanField(
+        default=False,
+        db_index=True,
+        verbose_name='طلب تجديد اعتماد أكاديمي (دليل 2022 ص66)'
+    )
+    renewed_from_certificate = models.ForeignKey(
+        'decisions.AccreditationCertificate',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='renewal_applications',
+        verbose_name='شهادة الاعتماد السابقة محل التجديد'
+    )
+    last_accreditation_report_file = models.FileField(
+        upload_to='applications/renewal_reports/%Y/',
+        blank=True,
+        null=True,
+        verbose_name='تقرير آخر زيارة / اعتماد سابق (مرفق التجديد — ص66)'
+    )
+    renewal_window_checked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ التحقق من نافذة التجديد (السنة السابعة)'
+    )
+
+    # --- أعلام استيفاء الدفعات المالية الثلاث الآلية (30% / 40% / 30%) ---
+    installment_1_cleared = models.BooleanField(
+        default=False,
+        verbose_name='استيفاء الدفعة الأولى (30% عند تقديم الطلب)'
+    )
+    installment_2_cleared = models.BooleanField(
+        default=False,
+        verbose_name='استيفاء الدفعة الثانية (40% قبل الزيارة الميدانية)'
+    )
+    installment_3_cleared = models.BooleanField(
+        default=False,
+        verbose_name='استيفاء الدفعة الثالثة والأخيرة (30% قبل إصدار الشهادة)'
+    )
+
+    # --- قرار رئيس المجلس المبدئي (المرحلة الأولى) ---
+    chairman_initial_decision_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='chairman_initial_decisions',
+        verbose_name='رئيس المجلس متخذ القرار المبدئي'
+    )
+    chairman_initial_decision_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ القرار المبدئي لرئيس المجلس'
+    )
+    chairman_initial_notes = models.TextField(
+        blank=True,
+        verbose_name='ملاحظات وتوجيهات رئيس المجلس عند القبول/الرفض المبدئي'
+    )
+
+    # --- مهلة استكمال الجامعة بعد التقرير الأولي للمراجعة المكتبية (المرحلة الرابعة) ---
+    desk_revision_deadline = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='الموعد النهائي لمهلة استكمال الجامعة بعد المراجعة المكتبية'
+    )
+    desk_revision_locked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ إغلاق وتثبيت نسخة التقييم الذاتي قبل الزيارة الميدانية'
+    )
+
+    # --- الملف الجامع (المرحلة السادسة) ---
+    comprehensive_dossier_ready_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ استكمال وإرسال الملف الجامع لرئيس المجلس'
+    )
+    comprehensive_dossier_notes = models.TextField(
+        blank=True,
+        verbose_name='مذكرة مدير عام الاعتماد والترخيص المرافقة للملف الجامع'
+    )
+    # دليل 2022 ص56 و ص58: خيار التأهل بقرار وزاري خاص + منسق المجلس مع المؤسسة
+    ministerial_eligibility_decree_ref = models.CharField(
+        max_length=150,
+        blank=True,
+        verbose_name='رقم وتاريخ القرار الوزاري الخاص بالتأهل للاعتماد (إن وُجد — ص56)'
+    )
+    ministerial_eligibility_decree_file = models.FileField(
+        upload_to='accreditation/ministerial_decrees/%Y/',
+        blank=True,
+        null=True,
+        verbose_name='مرفق القرار الوزاري الخاص بالتأهل (ص56)'
+    )
+    council_coordinator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='coordinated_accreditation_applications',
+        verbose_name='منسق المجلس مع المؤسسة (قناة التواصل الرسمية لطلب الأدلة — ص58)'
+    )
+
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ إنشاء الطلب')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='آخر تحديث')
 
@@ -203,6 +370,11 @@ class AccreditationApplication(models.Model):
         verbose_name = 'طلب اعتماد'
         verbose_name_plural = 'طلبات الاعتماد'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['institution', 'status'], name='idx_app_inst_stat'),
+            models.Index(fields=['status', 'current_stage'], name='idx_app_stat_stg'),
+            models.Index(fields=['-created_at'], name='idx_app_created'),
+        ]
 
     def __str__(self):
         target = f"{self.program.name} ({self.institution.name})" if self.program else self.institution.name
@@ -319,6 +491,12 @@ class AccreditationApplication(models.Model):
             ApplicationStatus.DRAFT,
             ApplicationStatus.PENDING_DEAN_APPROVAL,
             ApplicationStatus.PENDING_PRESIDENT_APPROVAL,
+            ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+            ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
+            ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+            ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
+            ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN,
+            ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,
             ApplicationStatus.PENDING_REVIEW,
             ApplicationStatus.PENDING_FINANCE_ESTIMATION,
             ApplicationStatus.PENDING_DG_FINAL_DECISION,
@@ -330,6 +508,9 @@ class AccreditationApplication(models.Model):
             ApplicationStatus.ACCEPTED_PENDING_SELF_EVALUATION,
             ApplicationStatus.SELF_EVALUATION_IN_PROGRESS,
             ApplicationStatus.SELF_EVALUATION_SUBMITTED,
+            ApplicationStatus.SSR_SUBMITTED_TO_CHAIRMAN,
+            ApplicationStatus.READINESS_DEFICIENCY_RETURNED,
+            ApplicationStatus.PRELIMINARY_REPORT_ISSUED,
             ApplicationStatus.SUBMITTED,
             ApplicationStatus.DESK_UNDER_REVIEW,
             ApplicationStatus.DESK_DEFICIENCY,
@@ -351,6 +532,55 @@ class SelfStudyReport(models.Model):
     methodology = models.TextField(blank=True, verbose_name='المنهجية المتبعة وآليات جمع وتحليل البيانات')
     strengths_overview = models.TextField(blank=True, verbose_name='أبرز نقاط القوة بحسب التقييم الداخلي')
     weaknesses_and_challenges = models.TextField(blank=True, verbose_name='التحديات ومواطن التحسين المطلوبة')
+    has_program_labs = models.BooleanField(
+        default=True,
+        verbose_name='يتضمن البرنامج مختبرات/معامل تطبيقية (قاعدة إعادة توزيع المعيار 6)'
+    )
+    preliminary_data = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='الجداول التمهيدية والبيانات المؤسسية/البرامجية الرسمية (دليل 2021 / مارس 2022)'
+    )
+    # ضوابط إعداد وتسليم التقييم الذاتي (دليل 2022 ص57-58 — المرحلة ب)
+    supervisory_committee_names = models.TextField(
+        blank=True,
+        verbose_name='اللجنة الإشرافية لإعداد دراسة التقييم الذاتي (ص57)'
+    )
+    executive_committee_names = models.TextField(
+        blank=True,
+        verbose_name='اللجنة التنفيذية وممثلو كل معيار من معايير الاعتماد (ص57)'
+    )
+    evidence_collection_schedule = models.TextField(
+        blank=True,
+        verbose_name='الجدول الزمني الدقيق لجمع الأدلة والشواهد وإعداد الدراسة (ص57)'
+    )
+    initial_results_discussion_summary = models.TextField(
+        blank=True,
+        verbose_name='توثيق مناقشة النتائج الأولية على أوسع نطاق (الإدارة، التدريس، الطلبة، الخريجون — ص57)'
+    )
+    hard_copies_5_delivered_confirmed = models.BooleanField(
+        default=False,
+        verbose_name='تأكيد تسليم خمس (5) نسخ ورقية مطبوعة للمجلس (ص58)'
+    )
+    electronic_copy_delivered_confirmed = models.BooleanField(
+        default=False,
+        verbose_name='تأكيد تسليم النسخة الإلكترونية ونسخة الشواهد والأدلة (ص58)'
+    )
+    president_data_accuracy_letter = models.TextField(
+        blank=True,
+        verbose_name='خطاب رئيس المؤسسة إلى رئيس المجلس يفيد بصحة كافة البيانات الواردة بالدراسة (ص58)'
+    )
+    president_accuracy_letter_file = models.FileField(
+        upload_to='ssr/accuracy_letters/%Y/',
+        blank=True,
+        null=True,
+        verbose_name='مرفق خطاب رئيس المؤسسة بصحة البيانات (PDF/صورة — ص58)'
+    )
+    ssr_submitted_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ التسليم الرسمي لدراسة التقييم الذاتي للمجلس (ضابط الـ 9 أشهر والـ 3 أشهر للزيارة)'
+    )
     is_locked = models.BooleanField(default=False, verbose_name='مغلق بعد التسليم النهائي')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -375,6 +605,13 @@ class SelfStudyIndicatorResponse(models.Model):
         NOT_MET = 'NOT_MET', 'غير مستوفى'
         INSUFFICIENT_EVIDENCE = 'INSUFFICIENT_EVIDENCE', 'غير متاح له دليل كافٍ'
 
+    class InstitutionalLikertRating(models.IntegerChoices):
+        VERY_WEAK = 1, '1 — ضعيفة جداً'
+        WEAK = 2, '2 — ضعيفة'
+        MODERATE = 3, '3 — متوسطة'
+        STRONG = 4, '4 — قوية'
+        VERY_STRONG = 5, '5 — قوية جداً'
+
     report = models.ForeignKey(
         SelfStudyReport,
         on_delete=models.CASCADE,
@@ -391,7 +628,13 @@ class SelfStudyIndicatorResponse(models.Model):
         max_length=30,
         choices=ComplianceLevel.choices,
         default=ComplianceLevel.MET,
-        verbose_name='مستوى تحقق المتطلب'
+        verbose_name='مستوى تحقق المتطلب (المسار البرامجي)'
+    )
+    institutional_likert_rating = models.PositiveSmallIntegerField(
+        choices=InstitutionalLikertRating.choices,
+        null=True,
+        blank=True,
+        verbose_name='التقدير الخماسي للمؤسسة (1 ضعيفة جداً ← 5 قوية جداً — دليل المؤسسي مارس 2022 ص13)'
     )
     justification = models.TextField(blank=True, verbose_name='التبرير وشرح واقع المؤسسة')
     strengths = models.TextField(blank=True, verbose_name='نقاط القوة')
@@ -406,8 +649,97 @@ class SelfStudyIndicatorResponse(models.Model):
         verbose_name_plural = 'تقييمات مؤشرات الدراسة الذاتية'
         unique_together = ('report', 'indicator')
 
+    def save(self, *args, **kwargs):
+        if self.institutional_likert_rating in (1, 2, 3, 4, 5):
+            if self.institutional_likert_rating >= 4:
+                self.compliance_level = self.ComplianceLevel.MET
+            elif self.institutional_likert_rating == 3:
+                self.compliance_level = self.ComplianceLevel.PARTIALLY_MET
+            else:
+                self.compliance_level = self.ComplianceLevel.NOT_MET
+        super().save(*args, **kwargs)
+
     def __str__(self):
+        if self.institutional_likert_rating:
+            return f"{self.indicator.code} - {self.get_institutional_likert_rating_display()}"
         return f"{self.indicator.code} - {self.get_compliance_level_display()}"
+
+
+class SelfStudyEvidenceChecklistItem(models.Model):
+    """
+    قائمة تحقق الشواهد المرجعية الرسمية المرقّمة لكل طلب اعتماد:
+    - تعبئ الجامعة: (متوفر / غير متوفر / لا ينطبق + رقم المرفق + ملف الشاهد).
+    - تطابق لجنة المقيمين الخارجيين: (مطابق ✓ / غير مطابق ✗ + ملاحظات اللجنة).
+    """
+    class AvailabilityStatus(models.TextChoices):
+        AVAILABLE = 'AVAILABLE', 'متوفر'
+        NOT_AVAILABLE = 'NOT_AVAILABLE', 'غير متوفر'
+        NOT_APPLICABLE = 'NOT_APPLICABLE', 'لا ينطبق'
+
+    class ReviewerMatchStatus(models.TextChoices):
+        PENDING = 'PENDING', 'بانتظار المطابقة'
+        MATCHED = 'MATCHED', 'مطابق ✓'
+        NOT_MATCHED = 'NOT_MATCHED', 'غير مطابق ✗'
+
+    application = models.ForeignKey(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='evidence_checklist_items',
+        verbose_name='طلب الاعتماد'
+    )
+    required_evidence = models.ForeignKey(
+        StandardRequiredEvidence,
+        on_delete=models.CASCADE,
+        related_name='application_checklist_items',
+        verbose_name='الشاهد المرجعي الرسمي'
+    )
+    availability = models.CharField(
+        max_length=20,
+        choices=AvailabilityStatus.choices,
+        default=AvailabilityStatus.NOT_AVAILABLE,
+        verbose_name='حالة التوفر (تعبأ من الجامعة)'
+    )
+    attachment_ref = models.CharField(
+        max_length=80,
+        blank=True,
+        verbose_name='رقم المرفق / رمز الحفظ في ملف الجامعة'
+    )
+    evidence_file = models.FileField(
+        upload_to='evidences/checklist/%Y/%m/',
+        blank=True,
+        null=True,
+        verbose_name='ملف الشاهد المرفق (اختياري)'
+    )
+    university_notes = models.TextField(blank=True, verbose_name='ملاحظات الجامعة')
+    reviewer_match = models.CharField(
+        max_length=20,
+        choices=ReviewerMatchStatus.choices,
+        default=ReviewerMatchStatus.PENDING,
+        verbose_name='مطابقة لجنة المقيمين الخارجيين (مطابق ✓ / غير مطابق ✗)'
+    )
+    reviewer_notes = models.TextField(blank=True, verbose_name='ملاحظات لجنة المقيمين الخارجيين')
+    verified_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='verified_checklist_evidences',
+        verbose_name='المقيم المطابق'
+    )
+    verified_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ المطابقة')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'بند قائمة تحقق الشواهد الرسمية'
+        verbose_name_plural = 'قوائم تحقق الشواهد الرسمية'
+        unique_together = ('application', 'required_evidence')
+        ordering = ['required_evidence__category__order', 'required_evidence__order']
+        indexes = [
+            models.Index(fields=['application', 'reviewer_match'], name='idx_chk_app_match'),
+        ]
+
+    def __str__(self):
+        return f"{self.application.application_number} | {self.required_evidence.code} ({self.get_availability_display()})"
 
 
 class EvidenceDocument(models.Model):
@@ -599,6 +931,19 @@ class IndicatorEvaluationScore(models.Model):
         default=RubricEvaluationLevel.SUBSTANTIALLY_MET,
         verbose_name='درجة الاستيفاء وفق سلم التقدير'
     )
+    awarded_score = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name='الدرجة المستحقة الرقمية للمؤشر (من الدرجة النهائية)'
+    )
+    # أدوات التحقق الأربع للجنة المقيمين الخارجيين (دليل 2021 ومارس 2022)
+    source_document_review = models.BooleanField(default=False, verbose_name='فحص الوثائق')
+    source_observation = models.BooleanField(default=False, verbose_name='ملاحظة')
+    source_individual_interview = models.BooleanField(default=False, verbose_name='مقابلة فردية')
+    source_group_interview = models.BooleanField(default=False, verbose_name='مقابلة جماعية')
+    attachment_ref = models.CharField(max_length=80, blank=True, verbose_name='رقم المرفق الذي تم فحصه')
     strengths = models.TextField(blank=True, verbose_name='نقاط القوة المرصودة')
     weaknesses = models.TextField(blank=True, verbose_name='نقاط الضعف وفرص التحسين')
     evidence_verification_notes = models.TextField(blank=True, verbose_name='ملاحظات التحقق الميداني من الأدلة')
@@ -608,14 +953,69 @@ class IndicatorEvaluationScore(models.Model):
         verbose_name = 'تقييم مؤشر'
         verbose_name_plural = 'تقييمات المؤشرات'
         unique_together = ('application', 'indicator', 'evaluator')
+        indexes = [
+            models.Index(fields=['application', 'indicator'], name='idx_score_app_ind'),
+        ]
 
     def __str__(self):
         return f"{self.indicator.code} - {self.get_score_level_display()} بواسطة ({self.evaluator.username})"
 
 
+class StandardCategoryEvaluationSummary(models.Model):
+    """
+    خلاصة وتوصيات لجنة المقيمين الخارجيين لكل معيار رئيسي (دليل البرامجي 2021 والمؤسسي مارس 2022):
+    تشمل الحكم اللفظي (مستوفٍ / مستوفٍ جزئياً / غير مستوفٍ) + نقاط القوة + نقاط الضعف + مقترحات التحسين.
+    """
+    class VerbalJudgment(models.TextChoices):
+        MET = 'MET', 'مستوفٍ'
+        PARTIALLY_MET = 'PARTIALLY_MET', 'مستوفٍ جزئياً'
+        NOT_MET = 'NOT_MET', 'غير مستوفٍ'
+
+    application = models.ForeignKey(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='category_evaluation_summaries',
+        verbose_name='طلب الاعتماد'
+    )
+    category = models.ForeignKey(
+        StandardCategory,
+        on_delete=models.CASCADE,
+        related_name='application_evaluation_summaries',
+        verbose_name='المعيار الرئيسي'
+    )
+    verbal_judgment = models.CharField(
+        max_length=20,
+        choices=VerbalJudgment.choices,
+        default=VerbalJudgment.PARTIALLY_MET,
+        verbose_name='الحكم اللفظي للجنة على المعيار'
+    )
+    strengths = models.TextField(blank=True, verbose_name='نقاط القوة للمعيار الرئيسي')
+    weaknesses = models.TextField(blank=True, verbose_name='نقاط الضعف ومواطن القصور للمعيار')
+    improvement_suggestions = models.TextField(blank=True, verbose_name='مقترحات التحسين للمعيار الرئيسي')
+    committee_notes = models.TextField(blank=True, verbose_name='ملاحظات المقيمين الخارجيين الإجمالية على المعيار')
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='authored_category_summaries',
+        verbose_name='المقيّم المحرر للخلاصة'
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'خلاصة تقييم معيار رئيسي'
+        verbose_name_plural = 'خلاصات تقييم المعايير الرئيسية'
+        unique_together = ('application', 'category')
+        ordering = ['category__order']
+
+    def __str__(self):
+        return f"{self.application.application_number} | {self.category.code} ({self.get_verbal_judgment_display()})"
+
+
 class ExternalReviewReport(models.Model):
     class FinalRecommendation(models.TextChoices):
-        FULL_ACCREDITATION = 'FULL_ACCREDITATION', 'التوصية بمنح الاعتماد الكامل (5 سنوات)'
+        FULL_ACCREDITATION = 'FULL_ACCREDITATION', 'التوصية بمنح الاعتماد الكامل (7 سنوات)'
         CONDITIONAL_ACCREDITATION = 'CONDITIONAL_ACCREDITATION', 'التوصية بمنح الاعتماد المشروط مع خطة تصحيحية'
         POSTPONE_OR_DENY = 'POSTPONE_OR_DENY', 'التوصية بتأجيل أو حجب الاعتماد لعدم استيفاء المتطلبات الأساسية'
 
@@ -702,6 +1102,20 @@ class ReviewerDeskReport(models.Model):
         verbose_name='حالة التقرير المكتبي'
     )
     submitted_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ الرفع للأمانة العامة')
+    # ضوابط المرحلة (ت) دليل 2022 ص58: مهلة ≤ 30 يوماً وتسليم التقرير الأولي مباشرة لرئيس المجلس
+    received_ssr_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ استلام فريق المراجعة لوثائق التقرير الذاتي')
+    preliminary_due_date = models.DateField(null=True, blank=True, verbose_name='آخر موعد لتسليم التقرير الأولي (≤ 30 يوماً من الاستلام — ص58)')
+    submitted_to_chairman_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ تسليم التقرير الأولي إلى رئيس المجلس')
+    chairman_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_preliminary_desk_reports',
+        verbose_name='رئيس المجلس المستلم للتقرير الأولي'
+    )
+    chairman_reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اطلاع وتوجيه رئيس المجلس')
+    chairman_review_notes = models.TextField(blank=True, verbose_name='توجيهات وملاحظات رئيس المجلس على التقرير الأولي')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -825,7 +1239,7 @@ class FinalExternalEvaluationReport(models.Model):
     وتتضمن الأقسام الاثنا عشر المنصوص عليها، وتمر بالمسار التنظيمي الخماسي المعتمد حتى مناقشة مجلس الإدارة.
     """
     class RecommendationType(models.TextChoices):
-        FULL_ACCREDITATION = 'FULL_ACCREDITATION', 'التوصية بمنح الاعتماد الأكاديمي الكامل (5 سنوات)'
+        FULL_ACCREDITATION = 'FULL_ACCREDITATION', 'التوصية بمنح الاعتماد الأكاديمي الكامل (7 سنوات)'
         CONDITIONAL_ACCREDITATION = 'CONDITIONAL_ACCREDITATION', 'التوصية بمنح الاعتماد الأكاديمي المشروط (سنتان مع خطة تحسين)'
         DENIAL_OR_POSTPONEMENT = 'DENIAL', 'التوصية بحجب أو تأجيل الاعتماد لعدم استيفاء المتطلبات الأساسية'
 
@@ -901,6 +1315,57 @@ class FinalExternalEvaluationReport(models.Model):
     docketed_for_council_at = models.DateTimeField(null=True, blank=True, verbose_name='3. تاريخ إدراج الأمانة للتقرير في جدول أعمال المجلس')
     council_discussion_date = models.DateField(null=True, blank=True, verbose_name='4. تاريخ مناقشة المجلس للتقرير')
     council_discussion_notes = models.TextField(blank=True, verbose_name='5. محضر وملاحظات مناقشة المجلس بحضور الفريق')
+    # ضوابط المرحلة (ح) دليل 2022 ص61–62: الفصول الأربعة الرسمية + مهلة الأسبوعين (14 يوماً) + مخاطبة الجامعة بالتوصيات وردها
+    chapter_1_intro = models.TextField(
+        blank=True,
+        verbose_name='الفصل الأول: الوصف التعريفي للمؤسسة أو البرنامج (ص62)'
+    )
+    chapter_2_standards_compliance = models.TextField(
+        blank=True,
+        verbose_name='الفصل الثاني: تحديد مدى استيفاء المؤسسة أو البرنامج لمعايير الاعتماد (ص62)'
+    )
+    chapter_3_strengths_and_proposals = models.TextField(
+        blank=True,
+        verbose_name='الفصل الثالث: نتائج المراجعة ومواطن القوة والمقترحات التطويرية (ص62)'
+    )
+    chapter_4_accreditation_recommendations = models.TextField(
+        blank=True,
+        verbose_name='الفصل الرابع: توصيات الاعتماد الأكاديمي (ص62)'
+    )
+    delivery_deadline_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='آخر موعد لتسليم التقرير النهائي لرئيس المجلس (أسبوعان / 14 يوماً من انتهاء الزيارة — ص61)'
+    )
+    submitted_to_chairman_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ تسليم التقرير النهائي مباشرة إلى رئيس المجلس (ص61)'
+    )
+    council_sent_recommendations_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ مخاطبة المجلس للجامعة بالتوصيات الواردة في التقرير (ص61)'
+    )
+    council_recommendations_memo = models.TextField(
+        blank=True,
+        verbose_name='مخاطبة المجلس للجامعة بالتوصيات الواردة في التقرير النهائي'
+    )
+    uni_recommendations_reply_text = models.TextField(
+        blank=True,
+        verbose_name='رد الجامعة على التوصيات المرسلة من المجلس (ص62)'
+    )
+    uni_recommendations_reply_file = models.FileField(
+        upload_to='reports/uni_rec_replies/%Y/',
+        blank=True,
+        null=True,
+        verbose_name='مرفق رد الجامعة على توصيات التقرير النهائي'
+    )
+    uni_recommendations_reply_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ استلام المجلس لرد الجامعة على التوصيات (ص62)'
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -954,8 +1419,8 @@ class ApplicationStatusHistory(models.Model):
     )
     from_stage = models.IntegerField(choices=StageChoices.choices, verbose_name='من مرحلة')
     to_stage = models.IntegerField(choices=StageChoices.choices, verbose_name='إلى مرحلة')
-    from_status = models.CharField(max_length=35, choices=ApplicationStatus.choices, verbose_name='من حالة')
-    to_status = models.CharField(max_length=35, choices=ApplicationStatus.choices, verbose_name='إلى حالة')
+    from_status = models.CharField(max_length=55, choices=ApplicationStatus.choices, verbose_name='من حالة')
+    to_status = models.CharField(max_length=55, choices=ApplicationStatus.choices, verbose_name='إلى حالة')
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -970,6 +1435,9 @@ class ApplicationStatusHistory(models.Model):
         verbose_name = 'سجل انتقال حالة الطلب'
         verbose_name_plural = 'سجلات انتقالات حالات الطلبات'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['application', '-created_at'], name='idx_hist_app_dt'),
+        ]
 
     def __str__(self):
         return f"[{self.created_at.strftime('%Y-%m-%d %H:%M')}] {self.application.application_number}: {self.from_status} -> {self.to_status}"
@@ -1528,6 +1996,909 @@ class SecretariatActionLog(models.Model):
 
     def __str__(self):
         return f"[قسم {self.section_number}] {self.title}"
+
+
+# ==============================================================================
+# نماذج دورة الاعتماد الأكاديمي المحدّثة (6 مراحل رسمية - مجلس الاعتماد اليمني)
+# ==============================================================================
+
+class AccreditationAgreement(models.Model):
+    """
+    المرحلة الأولى (الخطوة 4): اتفاقية التقييم والاعتماد الرسمية وفق نموذج مجلس الاعتماد اليمني.
+    يعدّها مدير عام الاعتماد والترخيص → رئيس المجلس → الجامعة للمراجعة وتوقيع رئيس الجامعة
+    → رئيس المجلس للتوقيع النهائي وبدء دورة التقييم الذاتي.
+    """
+    class AgreementStatus(models.TextChoices):
+        DRAFT = 'DRAFT', 'مسودة قيد الإعداد (مدير عام الاعتماد والترخيص)'
+        SENT_TO_CHAIRMAN = 'SENT_TO_CHAIRMAN', 'مُرسلة لرئيس المجلس للمراجعة والتوجيه للجامعة'
+        SENT_TO_UNIVERSITY = 'SENT_TO_UNIVERSITY', 'مُرسلة للجامعة (رئيس الجامعة ومسؤول الجودة) للمراجعة والتوقيع'
+        SIGNED_BY_UNIVERSITY = 'SIGNED_BY_UNIVERSITY', 'موقّعة من رئيس الجامعة - بانتظار التوقيع النهائي لرئيس المجلس'
+        FULLY_EXECUTED = 'FULLY_EXECUTED', 'اتفاقية نافذة وموقّعة نهائياً من الطرفين'
+        EXPIRED_CANCELLED = 'EXPIRED_CANCELLED', 'لاغية تلقائياً لانتهاء المدة النظامية (6–9 أشهر + تمديد 3 أشهر كحد أقصى)'
+
+    application = models.OneToOneField(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='agreement',
+        verbose_name='طلب الاعتماد المرتبط'
+    )
+    agreement_number = models.CharField(max_length=60, unique=True, verbose_name='رقم اتفاقية التقييم والاعتماد')
+    agreement_text = models.TextField(verbose_name='نص وبنود اتفاقية التقييم والاعتماد المعتمدة')
+    status = models.CharField(
+        max_length=30,
+        choices=AgreementStatus.choices,
+        default=AgreementStatus.DRAFT,
+        db_index=True,
+        verbose_name='حالة الاتفاقية'
+    )
+    prepared_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='prepared_agreements',
+        verbose_name='مُعدّ الاتفاقية (مدير عام الاعتماد والترخيص)'
+    )
+    prepared_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ إعداد الاتفاقية')
+    chairman_sent_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ إرسال رئيس المجلس للجامعة')
+    uni_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_uni_agreements',
+        verbose_name='المراجع في الجامعة (مسؤول الجودة)'
+    )
+    uni_review_notes = models.TextField(blank=True, verbose_name='ملاحظات مراجعة الجامعة للاتفاقية')
+    president_signed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='president_signed_agreements',
+        verbose_name='رئيس الجامعة الموقّع'
+    )
+    president_signed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ توقيع رئيس الجامعة')
+    chairman_signed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='chairman_signed_agreements',
+        verbose_name='رئيس المجلس الموقّع نهائياً'
+    )
+    chairman_signed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ التوقيع النهائي لرئيس المجلس')
+    # ضوابط المدة القانونية للاتفاقية (دليل أبريل 2022 ص56: 6-9 أشهر + تمديد وحيد ≤3 أشهر ثم إلغاء تلقائي)
+    duration_months = models.PositiveSmallIntegerField(
+        default=6,
+        verbose_name='مدة الاتفاقية النظامية بالأشهر (من 6 إلى 9 أشهر)'
+    )
+    extension_months = models.PositiveSmallIntegerField(
+        default=0,
+        verbose_name='مدة التمديد الممنوح بالأشهر (حد أقصى 3 أشهر لمرة واحدة)'
+    )
+    extension_reason = models.TextField(blank=True, verbose_name='مبررات تمديد الاتفاقية')
+    extended_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اعتماد التمديد')
+    expires_at = models.DateField(null=True, blank=True, verbose_name='تاريخ انتهاء سريان الاتفاقية')
+    secgen_notes = models.TextField(blank=True, verbose_name='ملاحظات المتابعة التنفيذية للأمين العام')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'اتفاقية التقييم والاعتماد'
+        verbose_name_plural = 'اتفاقيات التقييم والاعتماد'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"اتفاقية [{self.agreement_number}] - {self.application.application_number}"
+
+    @property
+    def is_expired_now(self):
+        if self.status == self.AgreementStatus.EXPIRED_CANCELLED:
+            return True
+        if self.expires_at and self.status == self.AgreementStatus.FULLY_EXECUTED:
+            return timezone.localdate() > self.expires_at
+        return False
+
+
+class TechnicalSupportEngagement(models.Model):
+    """
+    المرحلة الثانية (مسار الدعم الفني الاختياري):
+    طلب دعم فني اختياري من الجامعة ← رسم ثابت منفصل من اللائحة المالية ← اتفاقية الدعم الفني
+    ← تشكيل فريق الدعم الفني (برئاسة رئيس المجلس أو عضو مجلس + خبراء المجلس)
+    ← توثيق النزولات الميدانية والورش التدريبية والاستشارات الفنية.
+    """
+    class EngagementStatus(models.TextChoices):
+        REQUESTED = 'REQUESTED', 'تم تقديم طلب الدعم الفني من الجامعة'
+        FEE_PENDING = 'FEE_PENDING', 'بانتظار سداد رسم الدعم الفني الثابت ومطابقة المالية'
+        AGREEMENT_SIGNED = 'AGREEMENT_SIGNED', 'تم توقيع اتفاقية الدعم الفني وتشكيل الفريق'
+        IN_PROGRESS = 'IN_PROGRESS', 'مسار الدعم الفني قيد التنفيذ (نزولات/ورش/استشارات)'
+        COMPLETED = 'COMPLETED', 'اكتمل الدعم الفني وجاهز لتسليم التقييم الذاتي'
+        CANCELLED = 'CANCELLED', 'ملغى'
+
+    application = models.ForeignKey(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='technical_support_engagements',
+        verbose_name='طلب الاعتماد المرتبط'
+    )
+    engagement_number = models.CharField(max_length=60, unique=True, verbose_name='رقم ملف الدعم الفني')
+    request_letter_text = models.TextField(verbose_name='نص رسالة طلب الدعم الفني الرسمية من الجامعة')
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='requested_tech_supports',
+        verbose_name='مقدم الطلب (مسؤول الجودة بالجامعة)'
+    )
+    requested_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ طلب الدعم الفني')
+    fee_invoice = models.ForeignKey(
+        'operations.Invoice',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tech_support_engagements',
+        verbose_name='مطالبة رسم الدعم الفني الثابت'
+    )
+    fee_cleared = models.BooleanField(default=False, verbose_name='تم سداد ومطابقة رسم الدعم الفني')
+    agreement_text = models.TextField(blank=True, verbose_name='نص اتفاقية الدعم الفني والتأهيل للاعتماد')
+    agreement_signed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ إبرام اتفاقية الدعم الفني')
+    team_chair = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='chaired_tech_support_engagements',
+        verbose_name='رئيس فريق الدعم الفني (رئيس المجلس أو أحد أعضائه)'
+    )
+    status = models.CharField(
+        max_length=25,
+        choices=EngagementStatus.choices,
+        default=EngagementStatus.REQUESTED,
+        db_index=True,
+        verbose_name='حالة مسار الدعم الفني'
+    )
+    completion_report = models.TextField(blank=True, verbose_name='تقرير ختام الدعم الفني والتوصيات التأهيلية')
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ انتهاء مسار الدعم الفني')
+
+    class Meta:
+        verbose_name = 'مسار دعم فني وتأهيل للاعتماد'
+        verbose_name_plural = 'مسارات الدعم الفني والتأهيل للاعتماد'
+        ordering = ['-requested_at']
+
+    def __str__(self):
+        return f"دعم فني [{self.engagement_number}] - {self.application.application_number}"
+
+    @classmethod
+    def get_conflicted_user_ids(cls, application) -> set:
+        """
+        جدار حماية تضارب المصالح (COI Firewall):
+        يُرجع معرفات جميع المستخدمين الذين شاركوا (رئيساً أو عضواً) في أي فريق دعم فني
+        لنفس طلب الاعتماد (أو لنفس الجامعة/البرنامج في نفس العام الأكاديمي)،
+        لحظر ترشيحهم تلقائياً في فريق التقييم الخارجي المحايد.
+        """
+        engagements = cls.objects.filter(
+            application=application
+        ).exclude(status=cls.EngagementStatus.CANCELLED)
+        user_ids = set(
+            engagements.exclude(team_chair_id__isnull=True).values_list('team_chair_id', flat=True)
+        )
+        member_ids = TechnicalSupportMember.objects.filter(
+            engagement__in=engagements
+        ).values_list('user_id', flat=True)
+        user_ids.update(member_ids)
+        return user_ids
+
+
+class TechnicalSupportMember(models.Model):
+    """عضو في فريق الدعم الفني والتأهيل للاعتماد."""
+    engagement = models.ForeignKey(
+        TechnicalSupportEngagement,
+        on_delete=models.CASCADE,
+        related_name='members',
+        verbose_name='ملف الدعم الفني'
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='tech_support_memberships',
+        verbose_name='الخبير / المختص'
+    )
+    role_title = models.CharField(
+        max_length=120,
+        default='خبير ومختص تقييم وضمان جودة',
+        verbose_name='الصفة في فريق الدعم الفني'
+    )
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'عضو فريق دعم فني'
+        verbose_name_plural = 'أعضاء فرق الدعم الفني'
+        unique_together = ('engagement', 'user')
+
+    def __str__(self):
+        return f"{self.user.get_full_name() or self.user.username} ({self.engagement.engagement_number})"
+
+
+class TechnicalSupportActivity(models.Model):
+    """أنشطة ومخرجات الدعم الفني (نزولات ميدانية، ورش تدريبية، استشارات وتوجيه فني)."""
+    class ActivityType(models.TextChoices):
+        FIELD_VISIT = 'FIELD_VISIT', 'نزول ميداني تشخيصي للجامعة/الكلية'
+        TRAINING_WORKSHOP = 'TRAINING_WORKSHOP', 'ورشة تدريبية لكوادر الجامعة ومركز الجودة'
+        CONSULTATION = 'CONSULTATION', 'جلسة استشارات وتوجيه فني للقيادات والأقسام'
+
+    engagement = models.ForeignKey(
+        TechnicalSupportEngagement,
+        on_delete=models.CASCADE,
+        related_name='activities',
+        verbose_name='ملف الدعم الفني'
+    )
+    activity_type = models.CharField(
+        max_length=25,
+        choices=ActivityType.choices,
+        default=ActivityType.CONSULTATION,
+        verbose_name='نوع النشاط التأهيلي'
+    )
+    title = models.CharField(max_length=255, verbose_name='عنوان النشاط')
+    activity_date = models.DateField(verbose_name='تاريخ التنفيذ')
+    summary = models.TextField(verbose_name='ملخص ما تم تنفيذه وما لوحظ')
+    recommendations = models.TextField(blank=True, verbose_name='التوجيهات وتنبيهات النواقص للجامعة')
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='recorded_tech_support_activities',
+        verbose_name='مسجّل النشاط'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'نشاط دعم فني'
+        verbose_name_plural = 'أنشطة الدعم الفني'
+        ordering = ['-activity_date', '-created_at']
+
+    def __str__(self):
+        return f"{self.get_activity_type_display()} - {self.title}"
+
+
+class InitialReadinessCheck(models.Model):
+    """
+    المرحلة الثالثة (الخطوة 1): تقرير الفحص الإداري الأولي للجاهزية واستيفاء الشكل والمرفقات
+    قبل تشكيل فريق المراجعين الخارجيين — يصدره مدير عام الاعتماد والترخيص.
+    يدعم خيار القبول للانتقال لاقتراح الفريق، أو الإعادة للجامعة لاستكمال النواقص خلال مهلة محددة.
+    """
+    class ReadinessResult(models.TextChoices):
+        READY = 'READY', 'مستوفٍ وجاهز — السير في استكمال إجراءات الاعتماد (الانتقال لتشكيل الفريق)'
+        DEFICIENCY_RETURNED = 'DEFICIENCY_RETURNED', 'تأجيل السير حتى استكمال النواقص (بما لا يزيد عن 3 أشهر — ص58)'
+        DEFER_6M_REVERIFY = 'DEFER_6M_REVERIFY', 'تأجيل السير ≤ 6 أشهر ونزول لجنة التحقق للمرة الثانية (نموذج 2024م)'
+        INELIGIBLE_1Y = 'INELIGIBLE_1Y', 'عدم أهلية المؤسسة حالياً / لا يمكن التسليم في الوقت الراهن (فرصة عام للتأهيل)'
+
+    class SSRProgressStage(models.IntegerChoices):
+        STAGE_1_TEAM = 1, 'المرحلة الأولى: تشكيل الفريق لإعداد الدراسة الذاتية'
+        STAGE_2_DATA = 2, 'المرحلة الثانية: تجهيز البيانات'
+        STAGE_3_WRITING = 3, 'المرحلة الثالثة: كتابة تقرير الدراسة الذاتية'
+        STAGE_4_DELIVERY = 4, 'المرحلة الرابعة: تسليم وثائق التقييم الذاتي والتقرير'
+
+    application = models.ForeignKey(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='initial_readiness_checks',
+        verbose_name='طلب الاعتماد'
+    )
+    checked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='performed_readiness_checks',
+        verbose_name='الفاحص (مدير عام الاعتماد والترخيص)'
+    )
+    docs_complete = models.BooleanField(default=True, verbose_name='اكتمال الوثائق والمرفقات الأساسية')
+    standards_formally_linked = models.BooleanField(default=True, verbose_name='ارتباط الشواهد شكلياً بالمعايير الوطنية المعتمدة')
+    attachments_verified = models.BooleanField(default=True, verbose_name='سلامة الملفات المرفقة وقابليتها للفتح والعرض')
+    result = models.CharField(
+        max_length=25,
+        choices=ReadinessResult.choices,
+        default=ReadinessResult.READY,
+        verbose_name='نتيجة الفحص الأولي للجاهزية'
+    )
+    report_summary = models.TextField(verbose_name='ملخص تقرير الفحص الأولي للجاهزية')
+    deficiency_notes = models.TextField(blank=True, verbose_name='تفاصيل النواقص المطلوب استكمالها (في حال الإعادة)')
+    recommend_technical_support = models.BooleanField(
+        default=False,
+        verbose_name='توصية للجامعة بالاستفادة من مسار الدعم الفني'
+    )
+    completion_deadline_days = models.PositiveSmallIntegerField(
+        default=14,
+        verbose_name='مهلة الاستكمال الممنوحة للجامعة (بالأيام — بحد أقصى 90 يوماً)'
+    )
+    check_deadline_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='الموعد النظامي لفحص الجاهزية (خلال 30 يوماً من تسليم الوثائق — ص58)'
+    )
+    deferral_until_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ انتهاء مهلة التأجيل (≤ 3 أشهر)'
+    )
+    ineligible_until_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ انتهاء فرصة إعادة التأهيل بعدم الأهلية (عام كامل — ص58)'
+    )
+    reverify_until_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ انتهاء مهلة الستة أشهر للزيارة الثانية للجنة التحقق (نموذج 2024م)'
+    )
+    # --- حقول نموذج ولجنة التحقق الميداني من الجاهزية (أكتوبر 2024م) ---
+    readiness_visit_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ زيارة لجنة التحقق من الجاهزية'
+    )
+    is_second_verification_visit = models.BooleanField(
+        default=False,
+        verbose_name='زيارة تحقق ثانية (بعد مهلة الستة أشهر)'
+    )
+    committee_chair_name = models.CharField(
+        max_length=150,
+        blank=True,
+        verbose_name='رئيس لجنة التحقق من الجاهزية'
+    )
+    committee_members_list = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name='أعضاء لجنة التحقق من الجاهزية (الاسم والصفة)'
+    )
+    ssr_progress_stage = models.PositiveSmallIntegerField(
+        choices=SSRProgressStage.choices,
+        default=SSRProgressStage.STAGE_4_DELIVERY,
+        verbose_name='مرحلة إنجاز الدراسة الذاتية (1–4)'
+    )
+    legal_status_checklist = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='نموذج التحقق من الوضع القانوني (3 بنود: متوفرة / إلى حد ما / غير متوفرة)'
+    )
+    ssr_readiness_18_items = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='تقييم جاهزية الدراسة الذاتية (18 بنداً بمقياس ثلاثي)'
+    )
+    foundational_attachments_check = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='فحص المرفقات التأسيسية الستة (أ–و)'
+    )
+    is_draft = models.BooleanField(
+        default=False,
+        verbose_name='مسودة فحص أولي قيد الاستكمال'
+    )
+    basic_info_snapshot = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='جدول المعلومات الأساسية (T2 — نموذج 2024م)'
+    )
+    legal_status_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='ملاحظات بنود الوضع القانوني (T3)'
+    )
+    ssr_readiness_18_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='ملاحظات بنود الجاهزية الـ 18 (T4)'
+    )
+    foundational_attachments_notes = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='ملاحظات المرفقات التأسيسية الستة أ–و (T8)'
+    )
+    indicator_checks = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='نتائج الفحص الأولي لكل مؤشر على حدة (نموذج 1–9)'
+    )
+    evidence_checks = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='نتائج الفحص الأولي لكل شاهد مرجعي مرقّم (مرفق 1–300 / 1–187)'
+    )
+    computed_readiness_summary = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='خلاصة نسب الجاهزية والمقارنة والإنذارات المحسوبة آلياً'
+    )
+    class ChairmanApprovalStatus(models.TextChoices):
+        PENDING_CHAIRMAN = 'PENDING_CHAIRMAN', 'مرفوع إلى رئيس المجلس للاعتماد (ص58)'
+        APPROVED = 'APPROVED', 'معتمد بقرار رئيس المجلس'
+        RETURNED = 'RETURNED', 'مُعاد من رئيس المجلس للمراجعة'
+
+    chairman_approval_status = models.CharField(
+        max_length=25,
+        choices=ChairmanApprovalStatus.choices,
+        default=ChairmanApprovalStatus.APPROVED,
+        verbose_name='موقف رئيس المجلس من توصية لجنة التحقق (ص58)'
+    )
+    chairman_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='approved_readiness_checks',
+        verbose_name='رئيس المجلس المعتمد لتوصية الجاهزية'
+    )
+    chairman_approved_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اعتماد رئيس المجلس')
+    chairman_approval_notes = models.TextField(blank=True, verbose_name='توجيهات وقرار رئيس المجلس بشأن الجاهزية')
+    checked_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ الفحص وإصدار التقرير')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='تاريخ آخر تحديث')
+
+    class Meta:
+        verbose_name = 'تقرير فحص أولي للجاهزية'
+        verbose_name_plural = 'تقارير الفحص الأولي للجاهزية'
+        ordering = ['-checked_at']
+
+    def __str__(self):
+        return f"فحص جاهزية [{self.application.application_number}] - {self.get_result_display()}"
+
+
+class ExternalPanelProposal(models.Model):
+    """
+    المرحلة الثالثة (الخطوات 2–4): مقترح تشكيل فريق التقييم (المراجعين) الخارجي.
+    يرفعه مدير عام الاعتماد والترخيص لرئيس المجلس ← يُدرج في جلسة مجلس (أو تصويت بالتمرير للبدلاء)
+    ← تصويت أعضاء المجلس على الموافقة/الاعتراض لكل عضو ← استبدال المرفوضين
+    ← إرسال خطابات التكليف ← توقيع إقرارات النزاهة ← إطلاق ملفات التقييم الذاتي للفريق.
+    """
+    class VotingMode(models.TextChoices):
+        BOARD_SESSION = 'BOARD_SESSION', 'جلسة مجلس رسمية مكتملة النصاب'
+        CIRCULATION_VOTE = 'CIRCULATION_VOTE', 'التصويت بالتمرير (وفق اللائحة لاستكمال البديل)'
+
+    class ProposalStatus(models.TextChoices):
+        SUBMITTED_TO_CHAIRMAN = 'SUBMITTED_TO_CHAIRMAN', 'مرفوع لرئيس المجلس لإدراجه في جلسة'
+        IN_BOARD_VOTING = 'IN_BOARD_VOTING', 'معروض للتصويت على أعضاء الفريق في المجلس'
+        PARTIALLY_REJECTED_NEEDS_REPLACEMENT = 'PARTIALLY_REJECTED_NEEDS_REPLACEMENT', 'يوجد عضو/أعضاء مرفوضون ومطلوب استبدالهم'
+        APPROVED = 'APPROVED', 'معتمد نهائياً بقرار مجلس الإدارة'
+        APPOINTMENT_SENT = 'APPOINTMENT_SENT', 'تم إرسال خطابات التكليف وبانتظار إقرارات النزاهة'
+        RELEASED_TO_PANEL = 'RELEASED_TO_PANEL', 'اكتملت إقرارات النزاهة وأُرسلت الملفات للفريق'
+
+    application = models.ForeignKey(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='panel_proposals',
+        verbose_name='طلب الاعتماد'
+    )
+    proposal_number = models.CharField(max_length=60, unique=True, verbose_name='رقم مقترح تشكيل الفريق')
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='submitted_panel_proposals',
+        verbose_name='رافع المقترح (مدير عام الاعتماد والترخيص)'
+    )
+    proposed_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ رفع المقترح')
+    voting_mode = models.CharField(
+        max_length=25,
+        choices=VotingMode.choices,
+        default=VotingMode.BOARD_SESSION,
+        verbose_name='آلية الاعتماد والتصويت'
+    )
+    council_meeting = models.ForeignKey(
+        'decisions.CouncilMeeting',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='external_panel_proposals',
+        verbose_name='جلسة المجلس التي نوقش فيها المقترح'
+    )
+    status = models.CharField(
+        max_length=40,
+        choices=ProposalStatus.choices,
+        default=ProposalStatus.SUBMITTED_TO_CHAIRMAN,
+        db_index=True,
+        verbose_name='حالة المقترح'
+    )
+    class UniversityResponseStatus(models.TextChoices):
+        NOT_NOTIFIED = 'NOT_NOTIFIED', 'لم تُخطر الجامعة بعد بأسماء الفريق'
+        PENDING = 'PENDING', 'أُخطرت الجامعة — بانتظار الموافقة أو الاعتراض المسبب (مهلة 7 أيام)'
+        APPROVED = 'APPROVED', 'وافقت الجامعة ووقّعت سياسة عدم تضارب المصالح'
+        OBJECTED = 'OBJECTED', 'اعترضت الجامعة بتبرير مسبب — مطلوب إعادة تشكيل/استبدال'
+        DEEMED_APPROVED = 'DEEMED_APPROVED', 'موافقة ضمنية (انقضاء مهلة الأسبوع دون اعتراض — ص59)'
+
+    proposal_rationale = models.TextField(blank=True, verbose_name='مبررات وبيانات اختيار الفريق المقترح')
+    decision_summary = models.TextField(blank=True, verbose_name='نتائج وقرار جلسة المجلس بشأن الفريق')
+    approved_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ الاعتماد النهائي للفريق')
+    # حق الجامعة في الموافقة أو الاعتراض المسبب على أسماء الفريق خلال 7 أيام (دليل أبريل 2022 ص55، 58-59)
+    university_notified_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ إخطار الجامعة بأسماء فريق المراجعة')
+    university_objection_deadline = models.DateField(null=True, blank=True, verbose_name='آخر موعد لرد الجامعة أو اعتراضها (7 أيام من الإخطار)')
+    university_response_status = models.CharField(
+        max_length=25,
+        choices=UniversityResponseStatus.choices,
+        default=UniversityResponseStatus.NOT_NOTIFIED,
+        verbose_name='موقف الجامعة من أسماء فريق المراجعة'
+    )
+    university_coi_policy_signed = models.BooleanField(default=False, verbose_name='توقيع الجامعة على سياسة عدم تضارب المصالح')
+    university_objection_reason = models.TextField(blank=True, verbose_name='مبررات اعتراض الجامعة على أحد أعضاء الفريق')
+    university_responded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='responded_panel_proposals',
+        verbose_name='ممثل الجامعة المجيب'
+    )
+    university_responded_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ رد الجامعة')
+    # دليل 2022 ص59: قرار المجلس في قبول أو رفض اعتراض الجامعة المسبب + عداد إعادة الإخطار بعد التعديل
+    class ObjectionCouncilDecision(models.TextChoices):
+        NONE = 'NONE', 'لا يوجد اعتراض'
+        PENDING_COUNCIL = 'PENDING_COUNCIL', 'اعتراض الجامعة مرفوع للمجلس للبت فيه (ص59)'
+        UPHELD_REPLACE = 'UPHELD_REPLACE', 'وافق المجلس على الاعتراض — مطلوب استبدال وإعادة إخطار الجامعة'
+        OVERRULED_KEEP = 'OVERRULED_KEEP', 'رفض المجلس الاعتراض لعدم كفاية المبرر — إبقاء الفريق المعتمد'
+
+    objection_council_decision = models.CharField(
+        max_length=25,
+        choices=ObjectionCouncilDecision.choices,
+        default=ObjectionCouncilDecision.NONE,
+        verbose_name='قرار المجلس بشأن اعتراض الجامعة المسبب (ص59)'
+    )
+    objection_decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='decided_panel_objections',
+        verbose_name='معتمد قرار المجلس في الاعتراض'
+    )
+    objection_decided_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ البت في اعتراض الجامعة')
+    objection_decision_notes = models.TextField(blank=True, verbose_name='حيثيات قرار المجلس في اعتراض الجامعة')
+    objected_member_id_snapshot = models.PositiveIntegerField(null=True, blank=True, verbose_name='معرّف العضو المعترض عليه')
+    re_notification_count = models.PositiveSmallIntegerField(default=0, verbose_name='عدد مرات إعادة إخطار الجامعة بعد التعديل')
+
+    class Meta:
+        verbose_name = 'مقترح تشكيل فريق تقييم خارجي'
+        verbose_name_plural = 'مقترحات تشكيل فرق التقييم الخارجي'
+        ordering = ['-proposed_at']
+
+    def __str__(self):
+        return f"مقترح فريق [{self.proposal_number}] - {self.application.application_number}"
+
+    @property
+    def is_university_cleared_for_appointment(self):
+        """الموافقة الصريحة أو الموافقة الضمنية بعد انقضاء 7 أيام (ص59)، مع التوافق العكسي إذا لم تُفعّل نافذة الإخطار بعد."""
+        if self.university_response_status in (
+            self.UniversityResponseStatus.APPROVED,
+            self.UniversityResponseStatus.DEEMED_APPROVED,
+        ):
+            return True
+        if (
+            self.university_response_status == self.UniversityResponseStatus.PENDING
+            and self.university_objection_deadline
+            and timezone.localdate() > self.university_objection_deadline
+        ):
+            return True
+        return False
+
+
+class ExternalPanelProposalMember(models.Model):
+    """عضو مرشح ضمن مقترح تشكيل فريق التقييم الخارجي، مع تتبع التصويت والاستبدال والتكليف وإقرار النزاهة."""
+    class MemberStatus(models.TextChoices):
+        PROPOSED = 'PROPOSED', 'مرشح بانتظار تصويت المجلس'
+        APPROVED = 'APPROVED', 'معتمد من مجلس الإدارة'
+        REJECTED = 'REJECTED', 'مرفوض / مُعترض عليه في جلسة المجلس'
+        REPLACED = 'REPLACED', 'تم استبداله بمرشح بديل'
+
+    proposal = models.ForeignKey(
+        ExternalPanelProposal,
+        on_delete=models.CASCADE,
+        related_name='proposed_members',
+        verbose_name='مقترح الفريق'
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='panel_proposal_nominations',
+        verbose_name='الخبير / المحكّم المرشح'
+    )
+    is_chair = models.BooleanField(default=False, verbose_name='مرشح لرئاسة الفريق')
+    specialization_note = models.CharField(max_length=255, blank=True, verbose_name='التخصص والخبرة الأكاديمية')
+    academic_experience_years = models.PositiveSmallIntegerField(
+        default=5,
+        verbose_name='سنوات الخبرة في العمل الأكاديمي (لا تقل عن 5 سنوات — ص59)'
+    )
+    held_public_dept_head_or_higher = models.BooleanField(
+        default=True,
+        verbose_name='شغل منصباً قيادياً حكومياً لا يقل عن رئيس قسم (شرط رئيس الفريق — ص59)'
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=MemberStatus.choices,
+        default=MemberStatus.PROPOSED,
+        db_index=True,
+        verbose_name='حالة الاعتماد'
+    )
+    is_replacement = models.BooleanField(default=False, verbose_name='مرشح بديل عن عضو مرفوض')
+    replaces_member = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='replacements',
+        verbose_name='العضو المرفوض الذي حلّ محله'
+    )
+    appointment_sent_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ إرسال خطاب التكليف')
+    accepted_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ قبول التكليف')
+    coi_signed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ توقيع إقرار النزاهة')
+    # دليل 2022 ص59–61: التحقق من الكشف المعتمد + التعهّد بالالتزامات الـ 8 + الحقوق الـ 7 (التدريب واللوجستيات)
+    certified_evaluator_verified = models.BooleanField(
+        default=True,
+        verbose_name='تم التحقق من اجتياز البرنامج التدريبي والانضمام لكشف المراجعين المعتمدين (ص59)'
+    )
+    obligations_8_acknowledged = models.BooleanField(
+        default=False,
+        verbose_name='إقرار والتزام المراجع بالالتزامات الثمانية (السرية، الحياد، عدم الاستشارة، تسليم الوثائق — ص60)'
+    )
+    refresher_training_completed = models.BooleanField(
+        default=False,
+        verbose_name='تأكيد حصول العضو على التدريب التذكيري والجدول التفصيلي قبل البدء (ص60)'
+    )
+    logistics_support_confirmed = models.BooleanField(
+        default=False,
+        verbose_name='تأمين الدعم المهني والإداري واللوجستي (السكن والضيافة والتنقل خارج العاصمة — ص61)'
+    )
+
+    class Meta:
+        verbose_name = 'مرشح في مقترح فريق التقييم الخارجي'
+        verbose_name_plural = 'المرشحون في مقترحات فرق التقييم الخارجي'
+        ordering = ['-is_chair', 'id']
+
+    def __str__(self):
+        role_txt = 'رئيس الفريق' if self.is_chair else 'عضو فريق'
+        return f"{self.user.get_full_name() or self.user.username} ({role_txt}) - {self.get_status_display()}"
+
+
+class PanelMemberBoardVote(models.Model):
+    """تصويت عضو مجلس الإدارة (موافق / معترض) على كل عضو مرشح في فريق التقييم الخارجي."""
+    class VoteChoice(models.TextChoices):
+        APPROVE = 'APPROVE', 'موافق على العضو'
+        OBJECT = 'OBJECT', 'معترض / رفض العضو'
+
+    proposal_member = models.ForeignKey(
+        ExternalPanelProposalMember,
+        on_delete=models.CASCADE,
+        related_name='board_votes',
+        verbose_name='المرشح محل التصويت'
+    )
+    voter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='panel_member_votes',
+        verbose_name='عضو مجلس الإدارة المصوّت'
+    )
+    vote = models.CharField(
+        max_length=15,
+        choices=VoteChoice.choices,
+        verbose_name='التصويت'
+    )
+    reason = models.TextField(blank=True, verbose_name='سبب الاعتراض أو الملاحظة')
+    voted_at = models.DateTimeField(auto_now_add=True, verbose_name='وقت التصويت')
+
+    class Meta:
+        verbose_name = 'تصويت مجلس الإدارة على عضو فريق تقييم'
+        verbose_name_plural = 'تصويتات مجلس الإدارة على أعضاء فرق التقييم'
+        unique_together = ('proposal_member', 'voter')
+
+    def __str__(self):
+        return f"{self.voter} -> {self.proposal_member.user}: {self.get_vote_display()}"
+
+
+class TechnicalReportReviewCommittee(models.Model):
+    """
+    لجنة المراجعة الفنية لتقرير المراجعة الخارجية والمحضر المشترك مع فريق المراجعة (دليل أبريل 2022 ص55، 61-62):
+    - تُشكّل من أعضاء مجلس الإدارة لتدقيق التقرير النهائي لفريق المراجعة (الفصول الـ 4 الرسمية).
+    - توثق محضر مناقشة رد الجامعة على التوصيات مع فريق المراجعة الخارجية قبل رفع الأوليات للتصويت النهائي.
+    """
+    class ReviewStatus(models.TextChoices):
+        FORMED = 'FORMED', 'تم تشكيل لجنة المراجعة الفنية'
+        REVIEW_SUBMITTED = 'REVIEW_SUBMITTED', 'تم رفع تقرير المراجعة الفنية لرئيس المجلس'
+        JOINT_MINUTES_READY = 'JOINT_MINUTES_READY', 'اكتمل المحضر المشترك لمناقشة رد الجامعة وجاهز للمجلس'
+
+    application = models.OneToOneField(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='technical_report_review',
+        verbose_name='طلب الاعتماد'
+    )
+    chair_member = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='chaired_tech_report_reviews',
+        verbose_name='رئيس لجنة المراجعة الفنية (عضو مجلس الإدارة)'
+    )
+    committee_members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name='tech_report_review_memberships',
+        verbose_name='أعضاء لجنة المراجعة الفنية'
+    )
+    formed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='formed_tech_report_reviews',
+        verbose_name='المشكّل (رئيس المجلس)'
+    )
+    formed_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ تشكيل اللجنة')
+    # التحقق من الفصول الأربعة الرسمية لتقرير المراجعة الخارجية (ص62)
+    ch1_intro_verified = models.BooleanField(default=True, verbose_name='الفصل 1: الوصف التعريفي للمؤسسة/البرنامج')
+    ch2_compliance_verified = models.BooleanField(default=True, verbose_name='الفصل 2: مدى استيفاء معايير الاعتماد')
+    ch3_strengths_recs_verified = models.BooleanField(default=True, verbose_name='الفصل 3: مواطن القوة والتوصيات والمقترحات')
+    ch4_accreditation_rec_verified = models.BooleanField(default=True, verbose_name='الفصل 4: توصيات الاعتماد')
+    report_delivery_within_2weeks = models.BooleanField(default=True, verbose_name='التزام الفريق بتسليم التقرير خلال أسبوعين من الزيارة')
+    technical_review_findings = models.TextField(blank=True, verbose_name='تقرير لجنة المراجعة الفنية المرفوع لرئيس المجلس')
+    joint_discussion_minutes = models.TextField(blank=True, verbose_name='محضر مناقشة رد الجامعة على التوصيات مع فريق المراجعة الخارجية')
+    status = models.CharField(
+        max_length=25,
+        choices=ReviewStatus.choices,
+        default=ReviewStatus.FORMED,
+        verbose_name='حالة المراجعة الفنية والمحضر المشترك'
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اعتماد التقرير والمحضر ورفعه للمجلس')
+
+    class Meta:
+        verbose_name = 'لجنة المراجعة الفنية لتقرير المراجعة الخارجية'
+        verbose_name_plural = 'لجان المراجعة الفنية لتقارير المراجعة الخارجية'
+
+    def __str__(self):
+        return f"لجنة مراجعة فنية [{self.application.application_number}] - {self.get_status_display()}"
+
+
+class ReadinessVerificationCommittee(models.Model):
+    """
+    المرحلة (ب) — لجنة التحقق من جاهزية البرنامج/المؤسسة (دليل أبريل 2022م ص58 + نموذج أكتوبر 2024م):
+    يشكّلها «رئيس مجلس الاعتماد الأكاديمي» حصراً بحسابات حقيقية (من المحكمين/الخبراء أو أعضاء المجلس)
+    مع تطبيق جدار حظر تضارب المصالح (COI Firewall) ضد أعضاء فريق الدعم الفني ومنسوبي المؤسسة.
+    تتولى هذه اللجنة حصراً تعبئة استمارة التحقق الميداني والمكتبي الشاملة (نموذج 2024م)
+    ورفع التوصية إلى رئيس المجلس خلال مدة ≤ 30 يوماً — بفصل تام عن مدير عام الاعتماد والترخيص.
+    """
+    application = models.OneToOneField(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='readiness_verification_committee',
+        verbose_name='طلب الاعتماد'
+    )
+    formed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='formed_readiness_committees',
+        verbose_name='المشكّل (رئيس مجلس الاعتماد)'
+    )
+    chair_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='chaired_readiness_committees',
+        verbose_name='رئيس لجنة التحقق من الجاهزية'
+    )
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name='readiness_committee_memberships',
+        verbose_name='أعضاء لجنة التحقق من الجاهزية'
+    )
+    due_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='آخر موعد لرفع توصية لجنة التحقق لرئيس المجلس (≤ 30 يوماً — ص58)'
+    )
+    formation_notes = models.TextField(blank=True, verbose_name='قرار وملاحظات رئيس المجلس بتشكيل لجنة التحقق')
+    formed_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'لجنة التحقق من الجاهزية (المرحلة ب)'
+        verbose_name_plural = 'لجان التحقق من الجاهزية (المرحلة ب)'
+
+    def __str__(self):
+        return f"لجنة التحقق من الجاهزية ({self.application.application_number})"
+
+    def is_member(self, user):
+        if not user or not user.is_authenticated:
+            return False
+        if self.chair_user_id == user.id:
+            return True
+        return self.members.filter(pk=user.id).exists()
+
+    def get_all_users(self):
+        users = []
+        seen = set()
+        if self.chair_user_id:
+            users.append(self.chair_user)
+            seen.add(self.chair_user_id)
+        for m in self.members.all():
+            if m.id not in seen:
+                users.append(m)
+                seen.add(m.id)
+        return users
+
+
+class PreliminaryDeskReviewTeam(models.Model):
+    """
+    المرحلة (ت) — فريق المراجعة المكتبية الفنية والتقرير الأولي (دليل 2022 ص58):
+    يشكّله رئيس المجلس بعد اجتياز المرحلة (ب) واعتماد جاهزية المؤسسة (وليس مدير عام الاعتماد والترخيص).
+    يتولى هذا الفريق فحص ملفات التقييم الذاتي والشواهد، وطلب المزيد من الأدلة عبر منسق المجلس،
+    وإعداد وتسليم التقرير الأولي مباشرة إلى رئيس المجلس خلال مدة ≤ شهر (30 يوماً) ليُدرج لاحقاً في الملف الجامع.
+    """
+    application = models.OneToOneField(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='preliminary_desk_team',
+        verbose_name='طلب الاعتماد'
+    )
+    formed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='formed_preliminary_desk_teams',
+        verbose_name='المشكّل (رئيس مجلس الاعتماد)'
+    )
+    chair_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='chaired_preliminary_desk_teams',
+        verbose_name='رئيس فريق المراجعة المكتبية الأولية'
+    )
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name='preliminary_desk_team_memberships',
+        verbose_name='أعضاء فريق المراجعة المكتبية الأولية'
+    )
+    council_coordinator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='coordinated_preliminary_desk_teams',
+        verbose_name='منسق المجلس مع المؤسسة للتواصل وطلب الأدلة الإضافية (ص58)'
+    )
+    ssr_received_at = models.DateTimeField(
+        default=timezone.now,
+        verbose_name='تاريخ استلام الفريق لوثائق التقرير الذاتي'
+    )
+    preliminary_due_date = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='آخر موعد لتسليم التقرير الأولي لرئيس المجلس (≤ 30 يوماً — ص58)'
+    )
+    formation_notes = models.TextField(blank=True, verbose_name='قرار وملاحظات رئيس المجلس بتشكيل فريق المراجعة المكتبية')
+    formed_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'فريق المراجعة المكتبية الأولية (المرحلة ت)'
+        verbose_name_plural = 'فرق المراجعة المكتبية الأولية (المرحلة ت)'
+
+    def __str__(self):
+        return f"فريق المراجعة المكتبية (ت) — {self.application.application_number}"
+
+    def is_member(self, user):
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+        return self.chair_user_id == user.id or self.members.filter(pk=user.pk).exists()
+
+
+
 
 
 

@@ -76,7 +76,7 @@ class Phase2OpeningLicensingCycleE2ETest(TestCase):
         self.secgen = _mk('secgen_o2', User.Roles.COUNCIL_SECRETARY_GENERAL)
         self.council_sec = _mk('csec_o2', User.Roles.COUNCIL_SECRETARY)
         self.dg_acc = _mk('dgacc_o2', User.Roles.DG_ACCREDITATION)
-        self.dg_eval = _mk('dgeval_o2', User.Roles.DG_EVALUATION)
+        self.dg_eval = _mk('dgeval_o2', User.Roles.DG_ACCREDITATION)
         self.dg_fin = _mk('dgfin_o2', User.Roles.DG_FINANCE_ADMIN)
         self.chairman = _mk('chair_o2', User.Roles.COUNCIL_CHAIRMAN)
         self.expert = _mk('exp_o2', User.Roles.EXTERNAL_REVIEWER)
@@ -340,13 +340,13 @@ class Phase2OpeningLicensingCycleE2ETest(TestCase):
         self.assertEqual(req.stage, OpeningRequest.Stage.STAGE_3_DESK_REVIEW)
         self.assertTrue(req.fee_verified)
 
-        # Strict RBAC: Finance & Evaluation CANNOT conduct Desk Review (403)
+        # Strict RBAC: Finance & Secretariat CANNOT conduct Desk Review (403)
         self.assertEqual(
             fin_c.post(reverse('institutions:opening_desk_review', kwargs={'pk': req.pk}), {'desk_action': 'PASS_TO_SITE_VISIT'}).status_code,
             403,
         )
         self.assertEqual(
-            dgeval_c.post(reverse('institutions:opening_desk_review', kwargs={'pk': req.pk}), {'desk_action': 'PASS_TO_SITE_VISIT'}).status_code,
+            csec_c.post(reverse('institutions:opening_desk_review', kwargs={'pk': req.pk}), {'desk_action': 'PASS_TO_SITE_VISIT'}).status_code,
             403,
         )
 
@@ -394,15 +394,15 @@ class Phase2OpeningLicensingCycleE2ETest(TestCase):
         self.assertEqual(req.stage, OpeningRequest.Stage.STAGE_4_SITE_VISIT)
 
         # ------------------------------------------------------------------
-        # STAGE 4: Assign Technical Committee (DG Evaluation) + COI Gate + Field Capacity + Report
+        # STAGE 4: Assign Technical Committee (DG Accreditation — post-consolidation) + COI Gate + Field Capacity + Report
         # ------------------------------------------------------------------
-        # Strict RBAC: DG Finance & DG Accreditation CANNOT assign field committee (403)
+        # Strict RBAC: DG Finance & Secretariat CANNOT assign field committee (403)
         self.assertEqual(
             fin_c.post(reverse('institutions:opening_assign_committee', kwargs={'pk': req.pk}), {'visit_date': '2026-07-20', 'expert_ids': [self.expert.pk]}).status_code,
             403,
         )
         self.assertEqual(
-            dgacc_c.post(reverse('institutions:opening_assign_committee', kwargs={'pk': req.pk}), {'visit_date': '2026-07-20', 'expert_ids': [self.expert.pk]}).status_code,
+            csec_c.post(reverse('institutions:opening_assign_committee', kwargs={'pk': req.pk}), {'visit_date': '2026-07-20', 'expert_ids': [self.expert.pk]}).status_code,
             403,
         )
         self.assertEqual(

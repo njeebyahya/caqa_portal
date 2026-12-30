@@ -439,8 +439,18 @@
                 {% for st in university_staff %}
                 <tr>
                     <td>
-                        <div class="fw-bold">{{ st.academic_title }} {{ st.get_full_name|default:st.username }}</div>
-                        <small class="text-muted font-monospace">@{{ st.username }}</small>
+                        <div class="d-flex align-items-center gap-2">
+                            {% if st.has_profile_photo %}
+                            <img src="{{ st.profile_photo_url }}" alt="{{ st.username }}" class="rounded-circle border" style="width: 34px; height: 34px; object-fit: cover;">
+                            {% endif %}
+                            <div>
+                                <div class="fw-bold">{{ st.academic_title }} {{ st.get_full_name|default:st.username }}</div>
+                                <small class="text-muted font-monospace">@{{ st.username }}</small>
+                                <a href="{% url 'accounts:user_official_dossier' st.pk %}" class="badge bg-light text-primary border text-decoration-none ms-1" title="استعراض الملف الشخصي والسيرة الذاتية">
+                                    <i class="fa-solid fa-address-card me-1"></i>الملف/CV
+                                </a>
+                            </div>
+                        </div>
                     </td>
                     <td><div>{{ st.email }}</div><small class="text-muted">{{ st.phone|default:"—" }}</small></td>
                     <td><span class="badge {% if st.role == 'UNIVERSITY_PRESIDENT' %}bg-primary{% elif st.role == 'COLLEGE_DEAN' %}bg-success{% elif st.role == 'COLLEGE_QUALITY_OFFICER' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ st.get_role_display }}</span></td>

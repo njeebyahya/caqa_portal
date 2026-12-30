@@ -1,0 +1,196 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}أدوات نظام الجودة الداخلي — {{ institution.name }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-primary">
+                <i class="fa-solid fa-layer-group me-2"></i>
+                أدوات نظام ضمان الجودة الداخلي: {{ institution.name }}
+            </h4>
+            <div class="text-muted small">
+                وفق القرار الوزاري (16/2020) للوحدات الـ 5 لمركز ضمان الجودة + مصفوفة نواتج التعلم (PILOs ص41) + جدول خطة التحسين ذي الأعمدة السبعة (ص51).
+            </div>
+        </div>
+        <span class="badge bg-success fs-6">استيفاء وحدات قرار 16/2020: {{ qa_profile.active_units_count }} / 5 ({{ qa_profile.compliance_percent }}%)</span>
+    </div>
+
+    <!-- Section 1: QA Center 5 Mandatory Units (Decree 16/2020) -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-primary text-white fw-bold">
+            1. ملف مركز التطوير وضمان الجودة الجامعي والوحدات الخمس الإلزامية (القرار الوزاري 16/2020)
+        </div>
+        <div class="card-body small">
+            <form method="post" action="{% url 'institutions:save_qa_center_profile' institution.pk %}">
+                {% csrf_token %}
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4"><label class="form-label fw-bold mb-1">مسمى المركز</label><input type="text" name="center_name" class="form-control form-control-sm" value="{{ qa_profile.center_name }}" {% if not can_edit %}disabled{% endif %}></div>
+                    <div class="col-md-3"><label class="form-label fw-bold mb-1">رقم قرار الإنشاء</label><input type="text" name="establishment_decree_number" class="form-control form-control-sm" value="{{ qa_profile.establishment_decree_number }}" {% if not can_edit %}disabled{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label fw-bold mb-1">تاريخ التأسيس</label><input type="date" name="establishment_date" class="form-control form-control-sm" value="{{ qa_profile.establishment_date|date:'Y-m-d' }}" {% if not can_edit %}disabled{% endif %}></div>
+                    <div class="col-md-3"><label class="form-label fw-bold mb-1">عميد / مدير المركز</label><input type="text" name="director_name" class="form-control form-control-sm" value="{{ qa_profile.director_name }}" {% if not can_edit %}disabled{% endif %}></div>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4 border rounded p-2">
+                        <label class="fw-bold"><input type="checkbox" name="unit_academic_accreditation_active" value="1" {% if qa_profile.unit_academic_accreditation_active %}checked{% endif %} {% if not can_edit %}disabled{% endif %}> 1. وحدة التخطيط الاستراتيجي</label>
+                        <input type="text" name="unit_academic_accreditation_head" class="form-control form-control-sm mt-1" value="{{ qa_profile.unit_academic_accreditation_head }}" placeholder="اسم رئيس وحدة التخطيط الاستراتيجي" {% if not can_edit %}disabled{% endif %}>
+                    </div>
+                    <div class="col-md-4 border rounded p-2">
+                        <label class="fw-bold"><input type="checkbox" name="unit_training_development_active" value="1" {% if qa_profile.unit_training_development_active %}checked{% endif %} {% if not can_edit %}disabled{% endif %}> 2. وحدة البرامج والدعم الفني</label>
+                        <input type="text" name="unit_training_development_head" class="form-control form-control-sm mt-1" value="{{ qa_profile.unit_training_development_head }}" placeholder="اسم رئيس وحدة البرامج والدعم الفني" {% if not can_edit %}disabled{% endif %}>
+                    </div>
+                    <div class="col-md-4 border rounded p-2">
+                        <label class="fw-bold"><input type="checkbox" name="unit_measurement_evaluation_active" value="1" {% if qa_profile.unit_measurement_evaluation_active %}checked{% endif %} {% if not can_edit %}disabled{% endif %}> 3. وحدة القياس والتقويم</label>
+                        <input type="text" name="unit_measurement_evaluation_head" class="form-control form-control-sm mt-1" value="{{ qa_profile.unit_measurement_evaluation_head }}" placeholder="اسم رئيس وحدة القياس والتقويم" {% if not can_edit %}disabled{% endif %}>
+                    </div>
+                    <div class="col-md-6 border rounded p-2">
+                        <label class="fw-bold"><input type="checkbox" name="unit_studies_research_active" value="1" {% if qa_profile.unit_studies_research_active %}checked{% endif %} {% if not can_edit %}disabled{% endif %}> 4. وحدة البرامج الأكاديمية</label>
+                        <input type="text" name="unit_studies_research_head" class="form-control form-control-sm mt-1" value="{{ qa_profile.unit_studies_research_head }}" placeholder="اسم رئيس وحدة البرامج الأكاديمية" {% if not can_edit %}disabled{% endif %}>
+                    </div>
+                    <div class="col-md-6 border rounded p-2">
+                        <label class="fw-bold"><input type="checkbox" name="unit_info_systems_db_active" value="1" {% if qa_profile.unit_info_systems_db_active %}checked{% endif %} {% if not can_edit %}disabled{% endif %}> 5. وحدة التوثيق والمعلومات</label>
+                        <input type="text" name="unit_info_systems_db_head" class="form-control form-control-sm mt-1" value="{{ qa_profile.unit_info_systems_db_head }}" placeholder="اسم رئيس وحدة التوثيق والمعلومات" {% if not can_edit %}disabled{% endif %}>
+                    </div>
+                </div>
+                {% if can_edit %}
+                <button type="submit" class="btn btn-primary btn-sm fw-bold">حفظ وتحديث بيانات مركز الجودة والوحدات الـ 5</button>
+                {% endif %}
+            </form>
+        </div>
+    </div>
+
+    <!-- Section 2: PILOs Matrix (p. 41) -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-dark text-white fw-bold">
+            2. مصفوفة نواتج التعلم المستهدفة للبرنامج الأكاديمي (PILOs — دليل أبريل 2022 ص41)
+        </div>
+        <div class="card-body small">
+            {% if can_edit %}
+            <form method="post" action="{% url 'institutions:add_program_pilo' institution.pk %}" class="border rounded p-2 bg-light mb-3">
+                {% csrf_token %}
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                        <select name="program_id" class="form-select form-select-sm" required>
+                            <option value="">— اختر البرنامج —</option>
+                            {% for p in programs %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <select name="domain" class="form-select form-select-sm" required>
+                            {% for v, l in pilo_domains %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2"><input type="text" name="code" class="form-control form-control-sm" placeholder="الرمز (K1/C1/P1/G1)" required></div>
+                    <div class="col-md-4"><input type="text" name="statement" class="form-control form-control-sm" placeholder="صياغة ناتج التعلم المستهدف *" required></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-3"><input type="text" name="teaching_strategies" class="form-control form-control-sm" placeholder="استراتيجيات التعليم والتعلم"></div>
+                    <div class="col-md-3"><input type="text" name="assessment_methods" class="form-control form-control-sm" placeholder="أساليب القياس والتقويم"></div>
+                    <div class="col-md-4"><input type="text" name="mapped_courses" class="form-control form-control-sm" placeholder="المقررات المحققة للناتج"></div>
+                    <div class="col-md-2"><button type="submit" class="btn btn-dark btn-sm w-100 fw-bold">إضافة PILO</button></div>
+                </div>
+            </form>
+            {% endif %}
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light">
+                        <tr><th>البرنامج</th><th>المجال (ص41)</th><th>الرمز</th><th>ناتج التعلم المستهدف</th><th>التدريس والتقويم</th><th>المقررات</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for item in pilos %}
+                        <tr>
+                            <td>{{ item.program.name }}</td>
+                            <td>{{ item.get_domain_display }}</td>
+                            <td class="font-monospace fw-bold">{{ item.code }}</td>
+                            <td>{{ item.statement }}</td>
+                            <td>{{ item.teaching_strategies }} / {{ item.assessment_methods }}</td>
+                            <td>{{ item.mapped_courses }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="text-center text-muted">لم تُضف نواتج تعلم (PILOs) بعد.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Section 3: Official 7-Column Improvement Plan Table (p. 51) -->
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-success text-white fw-bold">
+            3. جدول خطة التحسين الذاتية الرسمي ذو الأعمدة السبعة (دليل أبريل 2022 ص51)
+        </div>
+        <div class="card-body small">
+            {% if can_edit %}
+            <form method="post" action="{% url 'institutions:add_internal_improvement_item' institution.pk %}" class="border rounded p-2 bg-light mb-3">
+                {% csrf_token %}
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3"><input type="text" name="standard_field" class="form-control form-control-sm" placeholder="1. جوانب التحسين (المعيار / المجال) *" required></div>
+                    <div class="col-md-3"><input type="text" name="weakness_point" class="form-control form-control-sm" placeholder="تفاصيل الفجوة / نقطة الضعف"></div>
+                    <div class="col-md-3"><input type="text" name="required_improvement" class="form-control form-control-sm" placeholder="2. مقترحات التحسين المطلوب *" required></div>
+                    <div class="col-md-3"><input type="text" name="implementation_activities" class="form-control form-control-sm" placeholder="3. آليات وأنشطة التنفيذ *" required></div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3"><input type="text" name="performance_indicator" class="form-control form-control-sm" placeholder="4. مؤشرات التنفيذ والأداء *" required></div>
+                    <div class="col-md-2"><input type="date" name="start_date" class="form-control form-control-sm" title="5أ. بداية فترة التنفيذ"></div>
+                    <div class="col-md-2"><input type="date" name="end_date" class="form-control form-control-sm" title="5ب. نهاية فترة التنفيذ"></div>
+                    <div class="col-md-2"><input type="text" name="target_timeframe" class="form-control form-control-sm" placeholder="5. الفترة (نص اختياري)"></div>
+                    <div class="col-md-3"><input type="text" name="responsible_party" class="form-control form-control-sm" placeholder="6. الجهة المسؤولة *" required></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-5"><input type="text" name="required_resources" class="form-control form-control-sm" placeholder="7. الموارد المطلوبة (المادية والبشرية والمالية — ص51)"></div>
+                    <div class="col-md-3">
+                        <select name="program_id" class="form-select form-select-sm">
+                            <option value="">نطاق مؤسسي عام</option>
+                            {% for p in programs %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <select name="status" class="form-select form-select-sm">
+                            {% for sv, sl in item_statuses %}<option value="{{ sv }}">{{ sl }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2"><button type="submit" class="btn btn-success btn-sm w-100 fw-bold">إضافة بند</button></div>
+                </div>
+            </form>
+            {% endif %}
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>1. جوانب التحسين</th>
+                            <th>2. مقترحات التحسين</th>
+                            <th>3. آليات التنفيذ</th>
+                            <th>4. مؤشرات التنفيذ</th>
+                            <th>5. فترة التنفيذ (بداية / نهاية)</th>
+                            <th>6. الجهة المسؤولة</th>
+                            <th>7. الموارد المطلوبة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in improvement_items %}
+                        <tr>
+                            <td>
+                                <div class="fw-bold">{{ row.standard_field }}</div>
+                                {% if row.weakness_point %}<div class="text-muted">{{ row.weakness_point }}</div>{% endif %}
+                                {% if row.program %}<span class="badge bg-info-subtle text-dark">{{ row.program.name }}</span>{% endif %}
+                            </td>
+                            <td>{{ row.required_improvement }}</td>
+                            <td>{{ row.implementation_activities }}</td>
+                            <td>{{ row.performance_indicator }}</td>
+                            <td class="text-nowrap">{{ row.timeframe_display }}</td>
+                            <td>{{ row.responsible_party }}</td>
+                            <td>{{ row.required_resources|default:"—" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="7" class="text-center text-muted">لم تُضف بنود في جدول خطة التحسين الذاتية بعد.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

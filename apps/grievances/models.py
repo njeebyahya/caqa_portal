@@ -520,6 +520,16 @@ class GrievanceCommittee(models.Model):
         auto_now_add=True,
         verbose_name='تاريخ صدور أمر التشكيل'
     )
+    committee_report_deadline = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='الموعد النظامي لرفع تقرير اللجنة (30 يوماً من التشكيل — دليل 2022 ص64)'
+    )
+    council_ruling_deadline = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='الموعد النظامي لبت مجلس الإدارة في التظلم (30 يوماً من رفع التقرير — ص64)'
+    )
     coi_declared = models.BooleanField(
         default=False,
         db_index=True,
@@ -611,6 +621,10 @@ class GrievanceCommitteeMember(models.Model):
         choices=MemberRole.choices,
         default=MemberRole.MEMBER,
         verbose_name='الدور في اللجنة'
+    )
+    is_public_university_faculty = models.BooleanField(
+        default=True,
+        verbose_name='من أعضاء هيئة التدريس بالجامعات الحكومية / ذوي الخبرة المستقلين (ص64)'
     )
     coi_signed = models.BooleanField(
         default=False,
@@ -722,3 +736,204 @@ class BlacklistedReviewerForApplication(models.Model):
 
     def __str__(self):
         return f"استبعاد {self.reviewer.username} من طلب {self.application.application_number}"
+
+
+class InstitutionComplaint(models.Model):
+    """
+    نظام الشكاوى الرسمي ضد المؤسسات والبرامج المعتمدة (دليل أبريل 2022 — ص64–65):
+    - شكوى مكتوبة وموقعة ومرفقة بالشواهد (لا تُقبل الشكاوى المجهولة؛ مع خيار حفظ سرية هوية الشاكي عن المؤسسة).
+    - إرسال نسخة لرئيس المؤسسة للرد خلال 14 يوماً.
+    - تشكيل لجنة تحقيق برئاسة مدير عام الاعتماد + ممثل الشؤون القانونية + مراجعَين (ترفع تقريرها خلال 10 أيام).
+    - قرار المجلس النهائي خلال 60 يوماً (حفظ / إنذار / تعديل القرار / سحب الاعتماد وتحديث السجل الوطني).
+    """
+    class ComplainantCapacity(models.TextChoices):
+        STUDENT = 'STUDENT', 'طالب / طالبة'
+        FACULTY = 'FACULTY', 'عضو هيئة تدريس'
+        GRADUATE = 'GRADUATE', 'خريج / خريجة'
+        EMPLOYER = 'EMPLOYER', 'جهة توظيف / سوق عمل'
+        INSTITUTION_STAFF = 'INSTITUTION_STAFF', 'كادر إداري أو أكاديمي'
+        PARENT_PUBLIC = 'PARENT_PUBLIC', 'ولي أمر / مستفيد خارجي'
+
+    class ComplaintStatus(models.TextChoices):
+        SUBMITTED = 'SUBMITTED', 'مقدّمة ومقيّدة لدى المجلس'
+        SENT_TO_INSTITUTION = 'SENT_TO_INSTITUTION', 'أُرسلت نسخة لرئيس الجامعة للرد (مهلة 14 يوماً)'
+        INSTITUTION_REPLIED = 'INSTITUTION_REPLIED', 'ورد رد الجامعة — بانتظار تشكيل لجنة التحقيق'
+        UNDER_INVESTIGATION = 'UNDER_INVESTIGATION', 'قيد تحقيق اللجنة (مدير عام الاعتماد + القانونية + مراجعان — 10 أيام)'
+        COMMITTEE_REPORT_SUBMITTED = 'COMMITTEE_REPORT_SUBMITTED', 'رُفع تقرير لجنة التحقيق — بانتظار قرار المجلس (60 يوماً)'
+        RESOLVED_DISMISSED = 'RESOLVED_DISMISSED', 'مغلقة: حفظ الشكوى / تأييد استمرار الاعتماد'
+        RESOLVED_WARNING = 'RESOLVED_WARNING', 'مغلقة: توجيه إنذار رسمي للمؤسسة'
+        RESOLVED_MODIFIED = 'RESOLVED_MODIFIED', 'مغلقة: تعديل قرار ودرجة الاعتماد'
+        RESOLVED_REVOKED = 'RESOLVED_REVOKED', 'مغلقة: سحب وإلغاء الاعتماد وتحديث السجل الوطني'
+
+    class CommitteeRecommendation(models.TextChoices):
+        DISMISS = 'DISMISS', 'حفظ الشكوى لعدم كفاية الأدلة أو عدم صحتها'
+        FURTHER_INSPECTION_VISIT = 'FURTHER_INSPECTION_VISIT', 'مزيد من الفحص وتنفيذ زيارة ميدانية مفاجئة للتحقق'
+        RECOMMEND_WARNING = 'RECOMMEND_WARNING', 'التوصية بتوجيه إنذار رسمي للمؤسسة'
+        RECOMMEND_MODIFY = 'RECOMMEND_MODIFY', 'التوصية بتعديل قرار أو درجة الاعتماد'
+        RECOMMEND_REVOCATION = 'RECOMMEND_REVOCATION', 'التوصية بسحب وإلغاء شهادة الاعتماد الأكاديمي'
+
+    class CouncilOutcome(models.TextChoices):
+        DISMISS = 'DISMISS', 'حفظ الشكوى واستمرار سريان الاعتماد'
+        WARNING = 'WARNING', 'توجيه إنذار رسمي للمؤسسة مع متابعة'
+        MODIFY_DECISION = 'MODIFY_DECISION', 'تعديل قرار الاعتماد الأكاديمي'
+        REVOKE_ACCREDITATION = 'REVOKE_ACCREDITATION', 'سحب وإلغاء الاعتماد وتحديث السجل الوطني فوراً'
+
+    complaint_number = models.CharField(max_length=50, unique=True, db_index=True, verbose_name='رقم قيد الشكوى الرسمي')
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.CASCADE,
+        related_name='official_complaints',
+        verbose_name='المؤسسة المشكو ضدها'
+    )
+    program = models.ForeignKey(
+        'institutions.AcademicProgram',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='official_complaints',
+        verbose_name='البرنامج الأكاديمي (إن وجد)'
+    )
+    certificate = models.ForeignKey(
+        'decisions.AccreditationCertificate',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='complaints',
+        verbose_name='شهادة الاعتماد المرتبطة'
+    )
+    # بيانات الشاكي (يُمنع قبول الشكاوى المجهولة — ص65، مع خيار إخفاء الهوية عن المؤسسة فقط)
+    complainant_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='submitted_institution_complaints',
+        verbose_name='حساب مقدم الشكوى'
+    )
+    complainant_full_name = models.CharField(max_length=200, verbose_name='اسم مقدم الشكوى الكامل (إلزامي — لا تُقبل المجهولة)')
+    complainant_capacity = models.CharField(
+        max_length=25,
+        choices=ComplainantCapacity.choices,
+        default=ComplainantCapacity.STUDENT,
+        verbose_name='صفة مقدم الشكوى'
+    )
+    complainant_contact_phone = models.CharField(max_length=50, verbose_name='هاتف التواصل للشاكي')
+    complainant_contact_email = models.EmailField(blank=True, verbose_name='البريد الإلكتروني للشاكي')
+    keep_complainant_confidential = models.BooleanField(
+        default=False,
+        verbose_name='إبقاء هوية مقدم الشكوى سرية عن المؤسسة المشكو ضدها (ص65)'
+    )
+
+    subject = models.CharField(max_length=255, verbose_name='موضوع الشكوى')
+    description = models.TextField(verbose_name='تفاصيل ووقائع الشكوى المكتوبة')
+    evidence_summary = models.TextField(verbose_name='بيان الشواهد والأدلة المؤيدة للشكوى (إلزامي — ص65)')
+    evidence_file = models.FileField(
+        upload_to='complaints/evidence/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='ملف الشواهد المرفق (PDF / صورة)'
+    )
+    status = models.CharField(
+        max_length=35,
+        choices=ComplaintStatus.choices,
+        default=ComplaintStatus.SUBMITTED,
+        db_index=True,
+        verbose_name='حالة الشكوى'
+    )
+    submitted_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ تقديم الشكوى')
+    council_decision_deadline = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name='الموعد النظامي لبت المجلس (60 يوماً من التقديم — ص65)'
+    )
+
+    # المرحلة 1: إرسال نسخة لرئيس الجامعة للرد خلال 14 يوماً
+    sent_to_institution_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ إرسال نسخة الشكوى لرئيس الجامعة')
+    institution_reply_deadline = models.DateField(null=True, blank=True, verbose_name='آخر موعد لرد رئيس الجامعة (14 يوماً — ص65)')
+    institution_reply_text = models.TextField(blank=True, verbose_name='رد رئيس الجامعة وتوضيحات المؤسسة')
+    institution_replied_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='replied_institution_complaints',
+        verbose_name='المجيب عن المؤسسة (رئيس الجامعة)'
+    )
+    institution_replied_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ رد رئيس الجامعة')
+
+    # المرحلة 2: لجنة التحقيق (برئاسة مدير عام الاعتماد + ممثل القانونية + مراجعَين — تقرير خلال 10 أيام)
+    investigation_chair = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='chaired_complaint_investigations',
+        verbose_name='رئيس لجنة التحقيق (مدير عام الاعتماد والترخيص — ص65)'
+    )
+    investigation_legal_member = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='legal_complaint_investigations',
+        verbose_name='ممثل الشؤون القانونية بلجنة التحقيق'
+    )
+    investigation_reviewers = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name='reviewer_complaint_investigations',
+        verbose_name='المراجعان العضوان بلجنة التحقيق'
+    )
+    committee_formed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='formed_complaint_committees',
+        verbose_name='المشكّل للجنة التحقيق (رئيس المجلس)'
+    )
+    committee_formed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ تشكيل لجنة التحقيق')
+    committee_report_deadline = models.DateField(null=True, blank=True, verbose_name='موعد رفع تقرير لجنة التحقيق (10 أيام — ص65)')
+    committee_recommendation = models.CharField(
+        max_length=30,
+        choices=CommitteeRecommendation.choices,
+        blank=True,
+        verbose_name='توصية لجنة التحقيق'
+    )
+    committee_findings_report = models.TextField(blank=True, verbose_name='تقرير ونتائج لجنة التحقيق')
+    committee_reported_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ رفع تقرير لجنة التحقيق')
+
+    # المرحلة 3: قرار مجلس الإدارة النهائي (خلال 60 يوماً)
+    docketed_meeting = models.ForeignKey(
+        'decisions.CouncilMeeting',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='docketed_complaints',
+        verbose_name='جلسة المجلس المدرجة فيها الشكوى'
+    )
+    council_final_outcome = models.CharField(
+        max_length=30,
+        choices=CouncilOutcome.choices,
+        blank=True,
+        verbose_name='قرار مجلس الإدارة النهائي في الشكوى'
+    )
+    council_decision_decree = models.CharField(max_length=120, blank=True, verbose_name='رقم قرار المجلس في الشكوى')
+    council_decision_notes = models.TextField(blank=True, verbose_name='حيثيات قرار المجلس النهائي')
+    council_decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='decided_institution_complaints',
+        verbose_name='معتمد قرار المجلس (رئيس المجلس)'
+    )
+    council_decided_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ قرار المجلس النهائي')
+
+    class Meta:
+        verbose_name = 'شكوى رسمية ضد مؤسسة معتمدة'
+        verbose_name_plural = 'نظام الشكاوى الرسمي ضد المؤسسات المعتمدة (ص64–65)'
+        ordering = ['-submitted_at']
+
+    def __str__(self):
+        return f"[{self.complaint_number}] شكوى ضد {self.institution.name} ({self.get_status_display()})"

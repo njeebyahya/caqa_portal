@@ -1,0 +1,295 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}مسار الدعم الفني الاختياري — {{ app.application_number }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-primary">
+                <i class="fa-solid fa-hands-helping me-2 text-warning"></i>
+                مسار الدعم الفني والتأهيل للاعتماد (اختياري)
+            </h4>
+            <div class="text-muted small">
+                رقم الطلب: <span class="badge bg-dark font-monospace">{{ app.application_number }}</span>
+                &nbsp;|&nbsp; الجامعة: <strong>{{ app.institution.name }}</strong>
+                &nbsp;|&nbsp; الرسم الثابت المنفصل باللائحة المالية: <strong class="text-success">{{ ts_fee_schedule.amount_yer|floatformat:0 }} ر.ي</strong>
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'accreditation:caqa_phase2_workspace' app.pk %}" class="btn btn-outline-primary btn-sm">
+                <i class="fa-solid fa-arrow-right me-1"></i> العودة لمساحة التقييم الذاتي والشواهد
+            </a>
+        </div>
+    </div>
+
+    <div class="alert alert-warning border-warning small mb-4">
+        <i class="fa-solid fa-shield-halved me-1"></i>
+        <strong>ضمان الحياد وتضارب المصالح (COI Firewall):</strong>
+        مسار الدعم الفني هو مسار تأهيلي واستشاري مسبق لمساعدة الجامعة على إعداد التقييم الذاتي وتوثيق الشواهد (نزولات ميدانية، ورش تدريبية، استشارات فنية).
+        يحظر النظام تلقائياً ترشيح رئيس أو أي عضو من فريق الدعم الفني للمشاركة في <strong>فريق التقييم الخارجي المحايد</strong> لنفس الطلب.
+    </div>
+
+    <!-- Option A: No Engagement Yet -> University Can Request Optional Technical Support -->
+    {% if not engagement %}
+        {% if can_request_ts %}
+        <div class="card border-primary shadow-sm">
+            <div class="card-header bg-primary text-white fw-bold">
+                <i class="fa-solid fa-envelope-open-text me-1"></i> تقديم رسالة رسمية بطلب «الدعم الفني والتأهيل للاعتماد»
+            </div>
+            <div class="card-body">
+                <p class="small text-muted">
+                    عند إرسال هذا الطلب، يصدر النظام آلياً مطالبة برسم الدعم الفني الثابت المنفصل وفق اللوائح المالية الوطنية
+                    (<strong>{{ ts_fee_schedule.amount_yer|floatformat:0 }} ر.ي</strong>).
+                </p>
+                <form method="post" action="{% url 'accreditation:tech_support_request' app.pk %}">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label fw-bold small">نص رسالة طلب الدعم الفني الرسمية من الجامعة *</label>
+                        <textarea name="request_letter_text" class="form-control" rows="5" required
+                                  placeholder="نرفع إليكم رغبة الجامعة في الاستفادة من مسار الدعم الفني والتأهيل للاعتماد لمساندة فرق التقييم الذاتي وتدقيق الشواهد..."></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary fw-bold">
+                        <i class="fa-solid fa-paper-plane me-1"></i> إرسال طلب الدعم الفني وإصدار الرسم الثابت آلياً
+                    </button>
+                </form>
+            </div>
+        </div>
+        {% else %}
+        <div class="alert alert-info">لم تطلب الجامعة مسار الدعم الفني الاختياري لهذا الطلب (وهو مسار اختياري يمكن للجامعة تجاوزه والتسليم المباشر للتقييم الذاتي).</div>
+        {% endif %}
+    {% else %}
+    <!-- Active Engagement Overview -->
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>ملف الدعم الفني ({{ engagement.engagement_number }})</span>
+                    <span class="badge bg-warning text-dark">{{ engagement.get_status_display }}</span>
+                </div>
+                <div class="card-body small">
+                    <div class="mb-2"><strong>الجهة الطالبة:</strong> {{ app.institution.name }}</div>
+                    <div class="mb-2"><strong>نص الرسالة الرسمية:</strong><div class="p-2 bg-light rounded mt-1">{{ engagement.request_letter_text }}</div></div>
+                    {% if engagement.fee_invoice %}
+                    <div class="border rounded p-2 bg-light mb-2">
+                        <div class="fw-bold">مطالبة الرسم الثابت المنفصل ({{ engagement.fee_invoice.invoice_number }}):</div>
+                        <div>المبلغ: <strong class="font-monospace">{{ engagement.fee_invoice.total_amount|floatformat:0 }} ر.ي</strong></div>
+                        <div>الحالة: <span class="badge {% if engagement.fee_cleared %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ engagement.fee_invoice.get_status_display }}</span></div>
+                        {% if engagement.fee_invoice.payment_reference %}
+                        <div>المرجع البنكي: <span class="font-monospace">{{ engagement.fee_invoice.payment_reference }}</span></div>
+                        {% endif %}
+                        {% if engagement.fee_invoice.receipt_voucher_number %}
+                        <div class="text-success fw-bold">سند الاستلام الإلكتروني: <span class="font-monospace">{{ engagement.fee_invoice.receipt_voucher_number }}</span></div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    {% if engagement.team_chair %}
+                    <div class="border rounded p-2 bg-info-subtle mb-2">
+                        <div class="fw-bold mb-1"><i class="fa-solid fa-users me-1"></i> فريق الدعم الفني المشكّل:</div>
+                        <div><strong>رئيس الفريق:</strong> {{ engagement.team_chair.get_full_name|default:engagement.team_chair.username }} ({{ engagement.team_chair.get_role_display }})</div>
+                        <div class="mt-1"><strong>الخبراء والمختصون:</strong>
+                            {% for m in engagement.members.all %}
+                                <span class="badge bg-dark me-1">{{ m.user.get_full_name|default:m.user.username }}</span>
+                            {% empty %}
+                                <span class="text-muted">لا يوجد أعضاء إضافيون</span>
+                            {% endfor %}
+                        </div>
+                        <div class="text-danger mt-2" style="font-size:.76rem;">
+                            <i class="fa-solid fa-ban me-1"></i>
+                            جميع الأسماء أعلاه محظورة تلقائياً من الترشح في فريق التقييم الخارجي لنفس الطلب.
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Action: Upload Technical Support Fee Receipt -->
+            {% if can_upload_ts_receipt %}
+            <div class="card border-warning shadow-sm mb-4">
+                <div class="card-header bg-warning-subtle fw-bold">رفع إشعار سداد رسم الدعم الفني الثابت</div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'accreditation:tech_support_upload_receipt' engagement.pk %}" enctype="multipart/form-data">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold">رقم وتاريخ إشعار التوريد البنكي *</label>
+                            <input type="text" name="payment_reference" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">ملف سند التوريد</label>
+                            <input type="file" name="proof_of_payment" class="form-control form-control-sm">
+                        </div>
+                        <button type="submit" class="btn btn-warning btn-sm w-100 fw-bold">إرسال للمطابقة المالية</button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Action: DG Finance Verifies Technical Support Fee -->
+            {% if can_finance_verify_ts %}
+            <div class="card border-success shadow-sm mb-4">
+                <div class="card-header bg-success text-white fw-bold">المطابقة المالية لرسم الدعم الفني الثابت</div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'accreditation:tech_support_finance_verify' engagement.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <textarea name="finance_notes" class="form-control form-control-sm" rows="2" placeholder="ملاحظات المطابقة وإصدار سند الاستلام..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">
+                            <i class="fa-solid fa-check-double me-1"></i> تأكيد سداد رسم الدعم الفني وإصدار السند
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="col-lg-7">
+            <!-- Action: Council Chairman Signs Technical Support Agreement & Forms Team -->
+            {% if can_chairman_form_team %}
+            <div class="card border-primary shadow-sm mb-4">
+                <div class="card-header bg-primary text-white fw-bold">
+                    <i class="fa-solid fa-file-signature me-1"></i> إبرام اتفاقية الدعم الفني وتشكيل الفريق (رئيس المجلس)
+                </div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'accreditation:tech_support_form_team' engagement.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">رئيس فريق الدعم الفني (رئيس المجلس أو أحد أعضائه حصراً) *</label>
+                            <select name="team_chair_id" class="form-select form-select-sm" required>
+                                <option value="">— اختر رئيس فريق الدعم الفني —</option>
+                                {% for u in eligible_chairs %}
+                                <option value="{{ u.id }}">{{ u.get_full_name|default:u.username }} ({{ u.get_role_display }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">خبراء ومختصو فريق الدعم الفني من المجلس</label>
+                            <select name="member_ids" class="form-select form-select-sm" multiple size="5">
+                                {% for u in eligible_experts %}
+                                <option value="{{ u.id }}">{{ u.get_full_name|default:u.username }} — {{ u.get_role_display }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text small">اضغط Ctrl لاختيار أكثر من خبير.</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">نص اتفاقية الدعم الفني والتأهيل للاعتماد</label>
+                            <textarea name="agreement_text" class="form-control form-control-sm" rows="8">{{ default_ts_agreement }}</textarea>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100 fw-bold">
+                            <i class="fa-solid fa-stamp me-1"></i> إبرام الاتفاقية وتشكيل فريق الدعم الفني
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Agreement Text Preview -->
+            {% if engagement.agreement_signed_at %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-light fw-bold">
+                    <i class="fa-solid fa-scroll me-1 text-primary"></i> اتفاقية الدعم الفني المبرمة ({{ engagement.agreement_signed_at|date:"Y-m-d" }})
+                </div>
+                <div class="card-body small" style="white-space: pre-wrap;">{{ engagement.agreement_text }}</div>
+            </div>
+            {% endif %}
+
+            <!-- Log New Technical Support Activity -->
+            {% if can_log_activity %}
+            <div class="card border-info shadow-sm mb-4">
+                <div class="card-header bg-info-subtle fw-bold">
+                    <i class="fa-solid fa-plus-circle me-1"></i> توثيق نشاط دعم فني (نزول ميداني / ورشة تدريبية / استشارة فنية)
+                </div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'accreditation:tech_support_add_activity' engagement.pk %}">
+                        {% csrf_token %}
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold">نوع النشاط *</label>
+                                <select name="activity_type" class="form-select form-select-sm" required>
+                                    {% for val, lbl in activity_types %}
+                                    <option value="{{ val }}">{{ lbl }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold">عنوان النشاط *</label>
+                                <input type="text" name="title" class="form-control form-control-sm" required placeholder="مثال: ورشة توثيق الشواهد">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold">التاريخ</label>
+                                <input type="date" name="activity_date" class="form-control form-control-sm">
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold">ملخص التنفيذ والملاحظات *</label>
+                            <textarea name="summary" class="form-control form-control-sm" rows="2" required></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">التوجيهات وتنبيهات النواقص للجامعة قبل التسليم</label>
+                            <textarea name="recommendations" class="form-control form-control-sm" rows="2"></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-info text-dark fw-bold btn-sm">
+                            <i class="fa-solid fa-floppy-disk me-1"></i> توثيق النشاط وإشعار الجامعة
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Logged Activities Timeline -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-light fw-bold">
+                    <i class="fa-solid fa-list-check me-1 text-success"></i> سجل أنشطة الدعم الفني المنفّذة ({{ engagement.activities.count }})
+                </div>
+                <div class="card-body">
+                    {% for act in engagement.activities.all %}
+                    <div class="border-start border-3 border-primary ps-3 mb-3 small">
+                        <div class="d-flex justify-content-between">
+                            <strong><span class="badge bg-primary me-1">{{ act.get_activity_type_display }}</span> {{ act.title }}</strong>
+                            <span class="text-muted">{{ act.activity_date|date:"Y-m-d" }}</span>
+                        </div>
+                        <div class="mt-1">{{ act.summary }}</div>
+                        {% if act.recommendations %}
+                        <div class="text-success mt-1"><strong>التوجيهات:</strong> {{ act.recommendations }}</div>
+                        {% endif %}
+                    </div>
+                    {% empty %}
+                    <div class="text-muted small">لم تُسجّل أنشطة دعم فني بعد.</div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Complete Technical Support -->
+            {% if can_complete_ts %}
+            <div class="card border-success shadow-sm">
+                <div class="card-header bg-success text-white fw-bold">إنهاء مسار الدعم الفني وإصدار تقرير الختام</div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'accreditation:tech_support_complete' engagement.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">تقرير ختام الدعم الفني والتوصيات النهائية للجامعة</label>
+                            <textarea name="completion_report" class="form-control form-control-sm" rows="3"
+                                      placeholder="اكتملت أنشطة الدعم الفني وأصبحت الجامعة جاهزة للتسليم الرسمي لملف التقييم الذاتي والشواهد..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-success w-100 fw-bold">
+                            <i class="fa-solid fa-flag-checkered me-1"></i> إغلاق مسار الدعم الفني وفتح التسليم الرسمي للجامعة
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% elif engagement.status == 'COMPLETED' %}
+            <div class="alert alert-success shadow-sm">
+                <h6 class="fw-bold"><i class="fa-solid fa-circle-check me-1"></i> اكتمل مسار الدعم الفني بتاريخ {{ engagement.completed_at|date:"Y-m-d" }}</h6>
+                <p class="small mb-2">{{ engagement.completion_report }}</p>
+                <a href="{% url 'accreditation:caqa_phase2_workspace' app.pk %}" class="btn btn-sm btn-success">
+                    الانتقال لتسليم التقييم الذاتي والشواهد لرئيس المجلس ←
+                </a>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

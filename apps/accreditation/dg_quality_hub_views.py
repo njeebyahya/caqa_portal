@@ -66,7 +66,7 @@ def dg_quality_hub_dashboard(request):
 
     try:
         active_section = int(request.GET.get('section', 1))
-        if active_section < 1 or active_section > 5:
+        if active_section < 1 or active_section > 6:
             active_section = 1
     except (ValueError, TypeError):
         active_section = 1
@@ -113,11 +113,43 @@ def dg_quality_hub_dashboard(request):
         ).order_by('-updated_at')[:30]
     )
 
-    # 2. القسم الثاني: برامج التدريب والتأهيل والمشاركون
+    # 2. القسم الثاني: برامج التدريب والتأهيل والمشاركون + مراكز الجودة الداخلية (قرار 16/2020) والدعم الفني
+    from apps.institutions.models import (
+        Institution,
+        InstitutionQACenterProfile,
+        ProgramLearningOutcome,
+        InternalImprovementPlanItem,
+    )
+    from .models import TechnicalSupportEngagement
+    from .hub_queues import get_caqa_6phase_queues_for_user
+
+    caqa_6phase = get_caqa_6phase_queues_for_user(request.user)
     sec2_programs = TrainingProgram.objects.annotate(
         participants_count=Count('participants')
     ).prefetch_related('participants__user').order_by('-start_date')[:25]
     sec2_pending_certs_count = TrainingParticipant.objects.filter(certificate_issued=False).count()
+
+    # رصد مراكز التطوير وضمان الجودة الداخلية في الجامعات (القرار الوزاري 16/2020 + PILOs + خطة الـ 7 أعمدة)
+    sec2_internal_qa_centers = []
+    for inst in Institution.objects.order_by('name')[:30]:
+        qa_prof = InstitutionQACenterProfile.objects.filter(institution=inst).first()
+        pilos_cnt = ProgramLearningOutcome.objects.filter(program__college__institution=inst).count()
+        plan_cnt = InternalImprovementPlanItem.objects.filter(institution=inst).count()
+        active_units = qa_prof.active_units_count if qa_prof else 0
+        sec2_internal_qa_centers.append({
+            'institution': inst,
+            'qa_profile': qa_prof,
+            'active_units_count': active_units,
+            'units_pct': int(round((active_units / 5) * 100)),
+            'pilos_count': pilos_cnt,
+            'plan_items_count': plan_cnt,
+        })
+
+    sec2_tech_supports = list(
+        TechnicalSupportEngagement.objects.select_related(
+            'application__institution', 'team_chair'
+        ).order_by('-requested_at')[:20]
+    )
 
     # 3. القسم الثالث: المعايير الوطنية + معايير جاهزية الافتتاح (49 مؤشراً) ومسودات سياسات الجودة
     from apps.institutions.models import OpeningReadinessStandard, OpeningReadinessIndicator
@@ -180,27 +212,83 @@ def dg_quality_hub_dashboard(request):
         ]
     )[:30])
 
+    # 6. القسم السادس: تكليفات مدير عام الجودة في لجان الاعتماد (الجاهزية ب، الأولية ت، منسّق المجلس، الدعم الفني)
+    from .models import (
+        ApplicationStatus,
+        PreliminaryDeskReviewTeam,
+        ReadinessVerificationCommittee,
+        ReviewerClarificationRequest,
+        TechnicalSupportEngagement as _TSE,
+    )
+    sec6_readiness_committees = list(
+        ReadinessVerificationCommittee.objects.filter(
+            Q(chair_user=request.user) | Q(members=request.user)
+        ).select_related('application__institution', 'chair_user').distinct().order_by('-formed_at')[:20]
+    )
+    sec6_prelim_teams = list(
+        PreliminaryDeskReviewTeam.objects.filter(
+            Q(chair_user=request.user) | Q(members=request.user)
+        ).select_related('application__institution', 'chair_user', 'council_coordinator').distinct().order_by('-formed_at')[:20]
+    )
+    sec6_coord_raw = list(
+        PreliminaryDeskReviewTeam.objects.filter(
+            Q(council_coordinator=request.user) | Q(application__council_coordinator=request.user)
+        ).select_related('application__institution', 'chair_user').distinct().order_by('-formed_at')[:20]
+    )
+    sec6_coordinator_teams = []
+    sec6_coord_pending = 0
+    for pt in sec6_coord_raw:
+        to_fwd = ReviewerClarificationRequest.objects.filter(
+            application=pt.application, status=ReviewerClarificationRequest.RequestStatus.SUBMITTED_TO_COUNCIL
+        ).count()
+        uni_rep = ReviewerClarificationRequest.objects.filter(
+            application=pt.application, status=ReviewerClarificationRequest.RequestStatus.REPLIED
+        ).count()
+        if pt.application.status == ApplicationStatus.TECHNICAL_DESK_REVIEW:
+            sec6_coord_pending += (to_fwd + uni_rep)
+        sec6_coordinator_teams.append({'team': pt, 'to_forward': to_fwd, 'uni_replied': uni_rep})
+    sec6_my_tech_supports = list(
+        _TSE.objects.filter(
+            Q(team_chair=request.user) | Q(members__user=request.user)
+        ).select_related('application__institution', 'team_chair').distinct().order_by('-requested_at')[:20]
+    )
+    sec6_badge = (
+        sum(1 for rc in sec6_readiness_committees if rc.application.status == ApplicationStatus.INITIAL_READINESS_CHECK)
+        + sum(1 for pt in sec6_prelim_teams if pt.application.status == ApplicationStatus.TECHNICAL_DESK_REVIEW)
+        + sec6_coord_pending
+        + sum(1 for ts in sec6_my_tech_supports if ts.status == _TSE.EngagementStatus.IN_PROGRESS)
+    )
+    sec6_total = len(sec6_readiness_committees) + len(sec6_prelim_teams) + len(sec6_coordinator_teams) + len(sec6_my_tech_supports)
+
     sec1_badge = len(sec1_pending_cips) + len(sec1_pending_amrs)
     sec2_badge = sec2_pending_certs_count
     sec4_badge = len(sec4_open_tickets)
 
     sections_meta = [
         {'num': 1, 'title': '1. خطط التحسين وتقارير المتابعة السنوية', 'icon': 'fa-chart-line', 'badge': sec1_badge, 'total': cip_qs.count() + amr_qs.count()},
-        {'num': 2, 'title': '2. برامج التدريب والتأهيل وشهادات المشاركة', 'icon': 'fa-chalkboard-user', 'badge': sec2_badge, 'total': TrainingProgram.objects.count()},
+        {'num': 2, 'title': '2. التدريب، مراكز الجودة (16/2020)، والدعم الفني', 'icon': 'fa-chalkboard-user', 'badge': sec2_badge, 'total': TrainingProgram.objects.count() + len(sec2_internal_qa_centers)},
         {'num': 3, 'title': '3. المعايير الوطنية ومعايير الافتتاح والسياسات', 'icon': 'fa-book-bookmark', 'badge': unbalanced_versions_count, 'total': sec3_total_indicators + sec3_opening_indicators_total},
         {'num': 4, 'title': '4. استفسارات المعايير وبلاغات الجودة', 'icon': 'fa-headset', 'badge': sec4_badge, 'total': tickets_qs.count()},
         {'num': 5, 'title': '5. سجل المراجعات الفنية وأرشيف التأهيل', 'icon': 'fa-box-archive', 'badge': 0, 'total': len(sec5_reviewed_cips) + len(sec5_reviewed_amrs)},
+        {'num': 6, 'title': '6. تكليفاتي في لجان الاعتماد ومنسّق المجلس', 'icon': 'fa-clipboard-check', 'badge': sec6_badge, 'total': sec6_total},
     ]
 
     context = {
         'active_section': active_section,
         'sections_meta': sections_meta,
-        'total_pending_all': sec1_badge + sec2_badge + sec4_badge,
+        'caqa_6phase': caqa_6phase,
+        'total_pending_all': sec1_badge + sec2_badge + sec4_badge + sec6_badge,
+        'sec6_readiness_committees': sec6_readiness_committees,
+        'sec6_prelim_teams': sec6_prelim_teams,
+        'sec6_coordinator_teams': sec6_coordinator_teams,
+        'sec6_my_tech_supports': sec6_my_tech_supports,
         'sec1_pending_cips': sec1_pending_cips,
         'sec1_pending_amrs': sec1_pending_amrs,
         'sec1_visits': sec1_visits,
         'sec1_cycles_6stage': sec1_cycles_6stage,
         'sec2_programs': sec2_programs,
+        'sec2_internal_qa_centers': sec2_internal_qa_centers,
+        'sec2_tech_supports': sec2_tech_supports,
         'track_choices': AccreditationTrackType.choices,
         'sec3_versions': sec3_versions,
         'unbalanced_versions_count': unbalanced_versions_count,

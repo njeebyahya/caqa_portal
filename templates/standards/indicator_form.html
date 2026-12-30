@@ -38,6 +38,26 @@
                 </div>
                 {% endif %}
 
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label fw-bold">رمز المعيار الفرعي (اختياري):</label>
+                        <input type="text" name="sub_standard_code" class="form-control" value="{{ indicator.sub_standard_code|default:'' }}" placeholder="مثال: 1-1 أو 2-6">
+                    </div>
+                    <div class="col-md-8 mb-3">
+                        <label class="form-label fw-bold">عنوان المعيار الفرعي (اختياري):</label>
+                        <input type="text" name="sub_standard_title" class="form-control" value="{{ indicator.sub_standard_title|default:'' }}" placeholder="مثال: التوجهات الاستراتيجية / قاعات التدريس">
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold">النطاق التخصصي للمؤشر:</label>
+                    <select name="applicable_sector" class="form-select">
+                        {% for s_val, s_label in sector_choices %}
+                        <option value="{{ s_val }}" {% if indicator.applicable_sector == s_val or not indicator and s_val == 'GENERAL' %}selected{% endif %}>{{ s_label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
                 <div class="mb-3">
                     <label class="form-label fw-bold">نص ومضمون المؤشر الفرعي:</label>
                     <textarea name="title" class="form-control" rows="2" placeholder="أدخل نص المؤشر بدقة..." required>{{ indicator.title|default:'' }}</textarea>
@@ -51,6 +71,15 @@
                 <div class="mb-3">
                     <label class="form-label fw-bold">الشواهد والأدلة الإرشادية الواجب إرفاقها:</label>
                     <textarea name="suggested_evidences" class="form-control" rows="2" placeholder="مثال: اللوائح المعتمدة، محاضر الجلسات، كشوفات الدرجات...">{{ indicator.suggested_evidences|default:'' }}</textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold">درجة حرجية المؤشر (وفق دليل CAQA أبريل 2022 ص62):</label>
+                    <select name="criticality_level" class="form-select">
+                        {% for c_val, c_label in criticality_choices %}
+                        <option value="{{ c_val }}" {% if indicator.criticality_level == c_val or not indicator and c_val == 'NORMAL' %}selected{% endif %}>{{ c_label }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
 
                 <div class="form-check p-3 bg-danger bg-opacity-10 border border-danger rounded mb-4">

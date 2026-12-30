@@ -65,8 +65,7 @@ def _build_dynamic_login_account_groups():
         User.Roles.BOARD_MEMBER: ('مجلس الإدارة', 'bg-secondary', 'دراسة ملفات الاعتماد والتراخيص والتصويت الجماعي على القرارات والسياسات'),
         User.Roles.COUNCIL_SECRETARY_GENERAL: ('الأمانة العامة', 'bg-primary', 'قيادة الجهاز التنفيذي واستلام الملفات الجاهزة من السكرتارية ورفعها لرئيس المجلس'),
         User.Roles.COUNCIL_SECRETARY: ('سكرتارية الأمانة', 'bg-success', 'الوسيط المركزي: استقبال الطلبات، الفحص المكتبي، التوجيه للإدارات، ورفع الملفات للأمين العام'),
-        User.Roles.DG_ACCREDITATION: ('إدارة الاعتماد', 'bg-primary', 'الفحص المكتبي وتدقيق الأهلية وشروط الاعتماد والتراخيص'),
-        User.Roles.DG_EVALUATION: ('إدارة التقييم', 'bg-info text-dark', 'تشكيل لجان التحكيم الميداني والتقرير المقارن وإدارة الزيارات'),
+        User.Roles.DG_ACCREDITATION: ('إدارة الاعتماد والترخيص', 'bg-primary', 'إعداد الاتفاقيات، الفحص الأولي للجاهزية، اقتراح فرق التقييم الخارجي، وخطط الزيارات والملف الجامع'),
         User.Roles.DG_QUALITY: ('إدارة الجودة', 'bg-success', 'المعايير الوطنية وتأهيل المؤسسات والسجل الوطني للمحكمين'),
         User.Roles.DG_FINANCE_ADMIN: ('الشؤون المالية', 'bg-warning text-dark', 'إصدار المطالبات ومراجعة السداد البنكي وسندات إخلاء الطرف'),
         User.Roles.LEGAL_DIRECTOR: ('الشؤون القانونية', 'bg-danger', 'الفحص القانوني لعرائض الطعون والتظلمات والمذكرات التفسيرية'),
@@ -130,7 +129,6 @@ def _build_dynamic_login_account_groups():
         User.Roles.COUNCIL_SECRETARY_GENERAL,
         User.Roles.COUNCIL_SECRETARY,
         User.Roles.DG_ACCREDITATION,
-        User.Roles.DG_EVALUATION,
         User.Roles.DG_QUALITY,
         User.Roles.DG_FINANCE_ADMIN,
         User.Roles.LEGAL_DIRECTOR,
@@ -302,16 +300,38 @@ def login_view(request):
 
         existing_user = User.objects.filter(username=username).first()
         if existing_user and existing_user.is_locked:
-            record_audit_log(
-                user=existing_user,
-                action='LOGIN_BLOCKED_LOCKED_ACCOUNT',
-                target_model='User',
-                target_id=existing_user.pk,
-                details=f"منع تسجيل الدخول لحساب مقفل أمنياً (@{existing_user.username}). سبب القفل: {existing_user.lock_reason}",
-                request=request
-            )
-            messages.error(request, f"هذا الحساب مقفل أمنياً ({existing_user.lock_reason or 'تجاوز محاولات الدخول'}). يرجى التواصل مع مدير النظام لفك القفل.")
-            return render(request, 'accounts/login.html', _build_login_page_context())
+            # Auto-unlock after configured account_lockout_minutes ONLY for automatic failed-attempt locks
+            auto_unlocked = False
+            if existing_user.locked_at and (existing_user.lock_reason or '').startswith('تجاوز الحد الأقصى'):
+                from datetime import timedelta
+                from apps.accounts.models import SystemConfiguration
+                lockout_mins = max(1, int(SystemConfiguration.get_solo().account_lockout_minutes or 30))
+                if timezone.now() >= existing_user.locked_at + timedelta(minutes=lockout_mins):
+                    existing_user.is_locked = False
+                    existing_user.locked_at = None
+                    existing_user.lock_reason = ''
+                    existing_user.failed_login_attempts = 0
+                    existing_user.save(update_fields=['is_locked', 'locked_at', 'lock_reason', 'failed_login_attempts'])
+                    record_audit_log(
+                        user=existing_user,
+                        action='USER_ACCOUNT_AUTO_UNLOCKED',
+                        target_model='User',
+                        target_id=existing_user.pk,
+                        details=f"فك القفل التلقائي عن حساب (@{existing_user.username}) بعد انقضاء مدة القفل ({lockout_mins} دقيقة).",
+                        request=request,
+                    )
+                    auto_unlocked = True
+            if not auto_unlocked:
+                record_audit_log(
+                    user=existing_user,
+                    action='LOGIN_BLOCKED_LOCKED_ACCOUNT',
+                    target_model='User',
+                    target_id=existing_user.pk,
+                    details=f"منع تسجيل الدخول لحساب مقفل أمنياً (@{existing_user.username}). سبب القفل: {existing_user.lock_reason}",
+                    request=request
+                )
+                messages.error(request, f"هذا الحساب مقفل أمنياً ({existing_user.lock_reason or 'تجاوز محاولات الدخول'}). يرجى التواصل مع مدير النظام لفك القفل.")
+                return render(request, 'accounts/login.html', _build_login_page_context())
 
         if existing_user and not existing_user.is_active:
             record_audit_log(
@@ -406,8 +426,10 @@ def register_view(request):
             messages.error(request, "كلمتا المرور غير متطابقتين.")
             return render(request, 'accounts/register.html', {'institutions': institutions})
 
-        if len(password) < 8:
-            messages.error(request, "يجب أن تكون كلمة المرور 8 خانات على الأقل وفق معايير الأمان.")
+        from apps.accounts.middleware import validate_password_strength
+        pwd_ok, pwd_err = validate_password_strength(password)
+        if not pwd_ok:
+            messages.error(request, pwd_err)
             return render(request, 'accounts/register.html', {'institutions': institutions})
 
         if User.objects.filter(username=username).exists():
@@ -632,8 +654,14 @@ def admin_users_dashboard(request):
     inactive_users_count = User.objects.filter(is_active=False).count()
     locked_users_count = User.objects.filter(is_locked=True).count()
 
+    from apps.accounts.models import SystemConfiguration
+    per_page = max(10, min(100, int(SystemConfiguration.get_solo().pagination_size or 25)))
+    paginator = Paginator(users_qs, per_page)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
     context = {
-        'users_list': users_qs,
+        'users_list': page_obj,
+        'page_obj': page_obj,
         'status_filter': status_filter,
         'role_filter': role_filter,
         'inst_filter': inst_filter,
@@ -650,7 +678,7 @@ def admin_users_dashboard(request):
         'institutions': Institution.objects.all().order_by('name'),
         'colleges': College.objects.select_related('institution').order_by('institution__name', 'name'),
         'can_change_role': _is_user_admin_operator(request.user),
-        'is_sysadmin': request.user.role in [User.Roles.ADMIN, User.Roles.IT_DIRECTOR] or request.user.is_superuser,
+        'is_sysadmin': _is_user_admin_operator(request.user),
     }
     return render(request, 'accounts/admin_users_dashboard.html', context)
 
@@ -961,7 +989,6 @@ def dashboard_view(request):
         User.Roles.COUNCIL_SECRETARY_GENERAL,
         User.Roles.COUNCIL_SECRETARY,
         User.Roles.DG_ACCREDITATION,
-        User.Roles.DG_EVALUATION,
     ]:
         return redirect('portal:secretariat_dashboard')
 
@@ -1083,19 +1110,19 @@ def dashboard_view(request):
             'unpaid_invoices': Invoice.objects.filter(status=Invoice.PaymentStatus.UNPAID).count(),
         }
     elif role == User.Roles.DG_ACCREDITATION:
+        from apps.site_visits.models import SiteVisitSchedule
         directorate_data = {
             'pending_desk_review': AccreditationApplication.objects.filter(status__in=[
+                ApplicationStatus.INITIAL_READINESS_CHECK,
                 ApplicationStatus.DESK_UNDER_REVIEW,
                 ApplicationStatus.SELF_EVALUATION_SUBMITTED,
                 ApplicationStatus.SUBMITTED
             ]).count(),
-            'deficiency_followups': AccreditationApplication.objects.filter(status=ApplicationStatus.DESK_DEFICIENCY).count(),
+            'deficiency_followups': AccreditationApplication.objects.filter(status__in=[
+                ApplicationStatus.READINESS_DEFICIENCY_RETURNED,
+                ApplicationStatus.DESK_DEFICIENCY,
+            ]).count(),
             'accepted_desk_reviews': AccreditationApplication.objects.filter(status=ApplicationStatus.DESK_ACCEPTED).count(),
-        }
-    elif role == User.Roles.DG_EVALUATION:
-        from apps.site_visits.models import SiteVisitSchedule
-        directorate_data = {
-            'pending_team_assignment': AccreditationApplication.objects.filter(status=ApplicationStatus.DESK_ACCEPTED).count(),
             'active_site_visits': SiteVisitSchedule.objects.filter(status__in=[SiteVisitSchedule.VisitStatus.SCHEDULED, SiteVisitSchedule.VisitStatus.IN_PROGRESS]).count() if 'apps.site_visits' in settings.INSTALLED_APPS else 0,
             'reports_pending_council': AccreditationApplication.objects.filter(status=ApplicationStatus.FINAL_REPORT_READY).count(),
             'certified_evaluators_count': User.objects.filter(role=User.Roles.EXTERNAL_REVIEWER, is_certified_evaluator=True).count(),
@@ -1125,9 +1152,7 @@ def dashboard_view(request):
     elif user.is_reviewer:
         target_app = apps_qs.filter(current_stage__in=[3, 4]).order_by('-updated_at').first() or apps_qs.first()
     elif role == User.Roles.DG_ACCREDITATION:
-        target_app = apps_qs.filter(current_stage__in=[1, 3]).order_by('created_at').first() or apps_qs.first()
-    elif role == User.Roles.DG_EVALUATION:
-        target_app = apps_qs.filter(current_stage=4).order_by('created_at').first() or apps_qs.first()
+        target_app = apps_qs.filter(current_stage__in=[1, 3, 4, 5]).order_by('created_at').first() or apps_qs.first()
     elif role in [User.Roles.BOARD_MEMBER, User.Roles.COUNCIL_CHAIRMAN, User.Roles.COUNCIL_VICE_CHAIRMAN]:
         target_app = apps_qs.filter(current_stage__in=[5, 6]).order_by('created_at').first() or apps_qs.first()
 
@@ -1266,9 +1291,17 @@ def toggle_role_permission(request):
         return redirect('accounts:permission_matrix')
 
     perm_id = request.POST.get('permission_id')
-    role = request.POST.get('role')
-    action = request.POST.get('action')  # 'grant' or 'deny'
+    role = (request.POST.get('role') or '').strip()
+    action = (request.POST.get('action') or '').strip()  # 'grant' or 'deny'
     reason = request.POST.get('reason', '').strip()
+
+    if role not in set(User.Roles.values):
+        messages.error(request, "الدور الإداري المحدد غير صالح.")
+        return redirect('accounts:permission_matrix')
+
+    if action not in ('grant', 'deny'):
+        messages.error(request, "نوع الإجراء المطلوب على الصلاحية غير صالح.")
+        return redirect('accounts:permission_matrix')
 
     if not reason:
         messages.error(request, "السبب الإداري والمبرر إلزامي لتعديل صلاحيات الدور.")

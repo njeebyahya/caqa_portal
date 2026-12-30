@@ -147,7 +147,7 @@
     <div class="table-responsive">
         <table class="table table-bordered table-sm align-middle small">
             <thead class="table-light">
-                <tr><th>الرمز</th><th>المؤسسة التعليمية</th><th>النوع</th><th>المحافظة</th><th>الكليات ({{ colleges.count }})</th><th>البرامج ({{ programs.count }})</th></tr>
+                <tr><th>الرمز</th><th>المؤسسة التعليمية</th><th>النوع</th><th>المحافظة</th><th>الكليات ({{ colleges.count }})</th><th>البرامج ({{ programs.count }})</th><th>تعديل</th></tr>
             </thead>
             <tbody>
                 {% for inst in institutions %}
@@ -161,6 +161,54 @@
                         {% for col in inst.colleges.all %}
                             {% for p in col.programs.all %}<span class="badge bg-light text-dark border me-1">{{ p.name }}</span>{% endfor %}
                         {% endfor %}
+                    </td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-bs-toggle="modal" data-bs-target="#editInstModal{{ inst.pk }}" title="تعديل بيانات المؤسسة">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <div class="modal fade" id="editInstModal{{ inst.pk }}" tabindex="-1">
+                            <div class="modal-dialog">
+                                <div class="modal-content">
+                                    <form method="POST">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="edit_institution">
+                                        <input type="hidden" name="institution_id" value="{{ inst.pk }}">
+                                        <div class="modal-header bg-primary text-white">
+                                            <h6 class="modal-title fw-bold">تعديل بيانات المؤسسة: {{ inst.code }}</h6>
+                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                                        </div>
+                                        <div class="modal-body text-start">
+                                            <div class="mb-2">
+                                                <label class="form-label small fw-bold">اسم المؤسسة:</label>
+                                                <input type="text" name="name" value="{{ inst.name }}" class="form-control form-control-sm" required>
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="form-label small fw-bold">المحافظة:</label>
+                                                <input type="text" name="governorate" value="{{ inst.governorate }}" class="form-control form-control-sm">
+                                            </div>
+                                            <div class="mb-2">
+                                                <label class="form-label small fw-bold">اسم رئيس الجامعة / العميد:</label>
+                                                <input type="text" name="president_name" value="{{ inst.president_name }}" class="form-control form-control-sm">
+                                            </div>
+                                            <div class="row g-2">
+                                                <div class="col-6">
+                                                    <label class="form-label small fw-bold">البريد الرسمي:</label>
+                                                    <input type="email" name="official_email" value="{{ inst.official_email }}" class="form-control form-control-sm">
+                                                </div>
+                                                <div class="col-6">
+                                                    <label class="form-label small fw-bold">الهاتف الرسمي:</label>
+                                                    <input type="text" name="official_phone" value="{{ inst.official_phone }}" class="form-control form-control-sm">
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="modal-footer">
+                                            <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">إلغاء</button>
+                                            <button type="submit" class="btn btn-primary btn-sm fw-bold">حفظ التعديلات</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
                     </td>
                 </tr>
                 {% endfor %}

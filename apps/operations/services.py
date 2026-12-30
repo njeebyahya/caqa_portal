@@ -151,7 +151,6 @@ def notify_finance_to_secretariat(invoice, on_commit=False):
 
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
             User.Roles.DG_ACCREDITATION,
             User.Roles.DG_FINANCE_ADMIN,
             User.Roles.COUNCIL_SECRETARY_GENERAL,

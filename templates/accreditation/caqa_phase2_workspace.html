@@ -1,0 +1,997 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}المرحلة الثانية: التقييم الذاتي المدمج والشواهد والدعم الفني — {{ app.application_number }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <!-- Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-primary">
+                <i class="fa-solid fa-folder-tree me-2"></i>
+                المرحلة الثانية: استمارة التقييم الذاتي الموحّدة والشواهد المدمجة والدعم الفني (اختياري)
+            </h4>
+            <div class="text-muted small">
+                رقم الطلب: <span class="badge bg-dark font-monospace">{{ app.application_number }}</span>
+                &nbsp;|&nbsp; الجامعة: <strong>{{ app.institution.name }}</strong>
+                {% if app.college %}&nbsp;|&nbsp; الكلية: <strong>{{ app.college.name }}</strong>{% endif %}
+                {% if app.program %}&nbsp;|&nbsp; البرنامج: <strong>{{ app.program.name }}</strong>{% endif %}
+                &nbsp;|&nbsp; الحالة: <span class="badge bg-primary">{{ app.get_status_display }}</span>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            {% if app.status == 'INITIAL_READINESS_CHECK' and request.user.role == 'DG_ACCREDITATION' or app.status == 'INITIAL_READINESS_CHECK' and request.user.is_superuser %}
+            <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-primary btn-sm fw-bold shadow-sm">
+                <i class="fa-solid fa-clipboard-check me-1"></i> إجراء الفحص الأولي للجاهزية (المرحلة 3)
+            </a>
+            {% endif %}
+            <a href="{% url 'accreditation:technical_support_console' app.pk %}" class="btn btn-outline-warning text-dark btn-sm fw-bold">
+                <i class="fa-solid fa-hands-helping me-1"></i> مسار الدعم الفني (اختياري)
+            </a>
+            <a href="{% url 'accreditation:self_study_report_view' app.pk %}" class="btn btn-outline-success btn-sm fw-bold">
+                <i class="fa-solid fa-file-contract me-1"></i> ملف التقييم الذاتي الكامل (A4 / Word)
+            </a>
+            <a href="{% url 'accreditation:application_detail' app.pk %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fa-solid fa-arrow-right me-1"></i> ملف الطلب
+            </a>
+        </div>
+    </div>
+
+    <!-- Official 7-Letter Stepper (أ - خ) -->
+    {% include 'accreditation/includes/seven_letter_stepper.html' %}
+
+    {% if app.status == 'AGREEMENT_EXPIRED_CANCELLED' %}
+    <div class="alert alert-danger border-danger shadow-sm mb-3">
+        <i class="fa-solid fa-ban me-1"></i>
+        <strong>الاتفاقية ملغاة تلقائياً (دليل 2022م ص56):</strong>
+        انتهت المدة النظامية لاتفاقية التأهل للاعتماد دون تسليم ملف التقييم الذاتي، وبالتالي تم إغلاق التحرير والتسليم على هذا الطلب.
+    </div>
+    {% endif %}
+
+    <!-- KPI Strip -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3">
+                    <div class="text-muted small">تغطية مؤشرات التقييم الذاتي</div>
+                    <div class="fs-4 fw-bold text-primary">{{ answered_indicators }} / {{ total_indicators }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3">
+                    <div class="text-muted small">مؤشرات مدعومة بشواهد مباشرة</div>
+                    <div class="fs-4 fw-bold text-success">{{ indicators_with_evidence }} / {{ total_indicators }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3">
+                    <div class="text-muted small">الشواهد المرجعية الرسمية المتوفرة</div>
+                    <div class="fs-4 fw-bold text-dark">{{ checklist_available_count }} / {{ checklist_total }}</div>
+                    <div class="small text-muted">مرفقات مباشرة بالمؤشرات: {{ total_evidences }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100 {% if active_engagement %}border-start border-4 border-warning{% endif %}">
+                <div class="card-body py-3">
+                    <div class="text-muted small">مسار الدعم الفني الاختياري</div>
+                    {% if active_engagement %}
+                        <div class="fw-bold text-warning-emphasis small">{{ active_engagement.get_status_display }}</div>
+                        <a href="{% url 'accreditation:technical_support_console' app.pk %}" class="small text-decoration-none">
+                            إدارة ملف {{ active_engagement.engagement_number }} ←
+                        </a>
+                    {% else %}
+                        <div class="small text-muted">لم يُطلب (اختياري — رسم ثابت {{ ts_fee_schedule.amount_yer|floatformat:0 }} ر.ي)</div>
+                        <a href="{% url 'accreditation:technical_support_console' app.pk %}" class="small fw-bold text-decoration-none">
+                            تقديم طلب دعم فني ←
+                        </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Auto-Pulled Internal QA Outputs Card + One-Click Evidence Sync -->
+    {% include 'accreditation/_internal_qa_snapshot_card.html' with show_sync_button=can_edit_ssr %}
+
+    <!-- Stage (ب): Readiness Committee / Monitoring Banner -->
+    {% if app.status == 'INITIAL_READINESS_CHECK' %}
+        {% if readiness_committee and request.user in readiness_committee.get_all_users or request.user.is_superuser %}
+        <div class="card border-primary shadow-sm mb-4">
+            <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3 bg-primary-subtle rounded">
+                <div>
+                    <h6 class="fw-bold text-primary mb-1">
+                        <i class="fa-solid fa-clipboard-check me-1"></i> أنتم مكلّفون ضمن «لجنة التحقق من الجاهزية» (المرحلة ب — ≤ 30 يوماً)
+                    </h6>
+                    <p class="small text-dark mb-0">
+                        يمكنكم معاينة مؤشرات التقييم الذاتي والشواهد المدمجة أدناه، ثم الانتقال مباشرةً إلى استمارة التحقق الميداني والمكتبي (نموذج أكتوبر 2024م) معياراً بمعيار ورفع التوصية لرئيس المجلس.
+                    </p>
+                </div>
+                <a href="{% url 'accreditation:phase3_readiness_workspace' app.pk %}" class="btn btn-primary fw-bold px-4">
+                    <i class="fa-solid fa-clipboard-list me-1"></i> فتح استمارة التحقق من الجاهزية (2024م)
+                </a>
+            </div>
+        </div>
+        {% elif request.user.role == 'DG_ACCREDITATION' %}
+        <div class="card border-info shadow-sm mb-4">
+            <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3 bg-light rounded">
+                <div>
+                    <h6 class="fw-bold text-info-emphasis mb-1">
+                        <i class="fa-solid fa-eye me-1"></i> الملف حالياً لدى «لجنة التحقق من الجاهزية» المشكّلة من رئيس المجلس (للاطلاع والمتابعة فقط)
+                    </h6>
+                    <p class="small text-muted mb-0">
+                        وفق فصل الصلاحيات في المرحلة (ب)، تتولى لجنة التحقق المشكّلة من رئيس المجلس فحص الجاهزية ورفع التوصية لرئيس المجلس، ويمكنكم متابعة حالة الملف من شاشة المرحلة الثالثة.
+                    </p>
+                </div>
+                <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-outline-primary fw-bold px-4">
+                    <i class="fa-solid fa-arrow-left me-1"></i> متابعة حالة المرحلة الثالثة
+                </a>
+            </div>
+        </div>
+        {% endif %}
+    {% endif %}
+
+    <!-- Chairman Referral + Readiness Verification Committee Formation Banner (Stage ب) -->
+    {% if can_chairman_refer_ssr %}
+    <div class="card border-primary shadow-sm mb-4">
+        <div class="card-header bg-primary text-white fw-bold">
+            <i class="fa-solid fa-users-viewfinder me-1"></i> المرحلة (ب): إحالة ملف التقييم الذاتي وتشكيل «لجنة التحقق من الجاهزية» (رئيس المجلس حصراً — ≤ 30 يوماً)
+        </div>
+        <div class="card-body">
+            <p class="small mb-3">
+                تم تسليم ملف التقييم الذاتي والشواهد رسمياً من جامعة <strong>{{ app.institution.name }}</strong> (عدد الشواهد المدمجة: <strong>{{ total_evidences }}</strong> | الشواهد المرجعية المتوفرة: <strong>{{ checklist_available_count }} / {{ checklist_total }}</strong>).
+                وفق دليل 2022م (ص58) وفصل الصلاحيات، يشكّل <strong>رئيس المجلس حصراً</strong> «لجنة التحقق من الجاهزية» (مفصولة تماماً عن مدير عام الاعتماد والترخيص ومع جدار COI Firewall ضد فريق الدعم الفني ومنسوبي الجامعة) لإجراء الفحص المكتبي والميداني (نموذج أكتوبر 2024م) ورفع التوصية خلال ≤ 30 يوماً.
+            </p>
+            <form method="post" action="{% url 'accreditation:phase2_chairman_refer_ssr' app.pk %}" class="row g-3">
+                {% csrf_token %}
+                <div class="col-md-5">
+                    <label class="form-label small fw-bold">رئيس لجنة التحقق من الجاهزية <span class="text-danger">*</span></label>
+                    <select name="readiness_chair_user_id" class="form-select form-select-sm" required>
+                        <option value="">-- اختر رئيس لجنة التحقق (محكم / عضو مجلس / خبير) --</option>
+                        {% for u in eligible_readiness_committee_users %}
+                        <option value="{{ u.pk }}">{{ u.get_full_name|default:u.username }} — {{ u.get_role_display }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label small fw-bold">أعضاء لجنة التحقق من الجاهزية (يمكن اختيار أكثر من عضو بـ Ctrl)</label>
+                    <select name="readiness_member_user_ids" class="form-select form-select-sm" multiple size="3">
+                        {% for u in eligible_readiness_committee_users %}
+                        <option value="{{ u.pk }}">{{ u.get_full_name|default:u.username }} — {{ u.get_role_display }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="form-text" style="font-size:.73rem;">مستبعد تلقائياً: مدير عام الاعتماد والترخيص + أعضاء فريق الدعم الفني (COI Firewall) + منسوبو الجامعة.</div>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label small fw-bold">توجيه رئيس المجلس للجنة التحقق (اختياري)</label>
+                    <input type="text" name="referral_notes" class="form-control form-control-sm" placeholder="يُحال للجنة التحقق من الجاهزية لإجراء الفحص المكتبي والميداني (نموذج 2024م) ورفع التوصية خلال 30 يوماً...">
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold py-2">
+                        <i class="fa-solid fa-paper-plane me-1"></i> تشكيل لجنة التحقق وإحالة الملف (≤ 30 يوماً)
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Official Submission to Chairman Banner -->
+    {% if can_submit_ssr_to_chairman %}
+    <div class="card border-success shadow-sm mb-4">
+        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h6 class="fw-bold text-success mb-1">
+                    <i class="fa-solid fa-paper-plane me-1"></i> التسليم الرسمي لملف التقييم الذاتي والشواهد إلى رئيس المجلس
+                </h6>
+                <p class="small text-muted mb-0">
+                    بعد حفظ كافة بيانات الاستمارة والمؤشرات والشواهد بالزر الموحّد في أسفل الصفحة (وانتهاء مسار الدعم الفني إن طُلب)، أرسل الملف رسمياً إلى رئيس المجلس.
+                </p>
+            </div>
+            <form method="post" action="{% url 'accreditation:phase2_submit_ssr_chairman' app.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-success fw-bold px-4"
+                        onclick="return confirm('تأكيد التسليم الرسمي وإغلاق ملف التقييم الذاتي والشواهد وإرساله إلى رئيس المجلس؟');">
+                    <i class="fa-solid fa-lock me-1"></i> تسليم التقييم الذاتي والشواهد رسمياً لرئيس المجلس
+                </button>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- ===================================================================== -->
+    <!-- UNIFIED MASTER FORM: Saves Summary + Preliminary Tables + Indicators + All Evidences IN ONE CLICK -->
+    <!-- ===================================================================== -->
+    {% if can_edit_ssr %}
+    <form id="ssrUnifiedMasterForm" method="post" action="{% url 'accreditation:phase2_save_all' app.pk %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="alert alert-info border-0 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="small">
+                <i class="fa-solid fa-circle-info me-1 text-primary"></i>
+                <strong>استمارة التقييم الذاتي الموحّدة:</strong> يمكنك تعبئة جميع البيانات والجداول والمعايير والمؤشرات والشواهد (يدوياً أو باستخدام زر <strong>✨ تعبئة ذكية</strong>)، ثم الضغط على زر <strong>«حفظ جميع بيانات الاستمارة دفعة واحدة»</strong> في آخر الاستمارة لحفظ الكل معاً.
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnToggleAllStandards">
+                    <i class="fa-solid fa-arrows-up-down me-1"></i> فتح / طي جميع المعايير والقوائم
+                </button>
+                <a href="#unifiedSaveFooter" class="btn btn-success btn-sm fw-bold">
+                    <i class="fa-solid fa-arrow-down me-1"></i> الانتقال لزر الحفظ الموحّد
+                </a>
+            </div>
+        </div>
+    {% endif %}
+
+    <!-- 1. General SSR Narrative Summary -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-light fw-bold">
+            <i class="fa-solid fa-book-open me-2 text-primary"></i> 1) البيانات العامة والملخص التنفيذي والمنهجية لتقرير التقييم الذاتي
+        </div>
+        <div class="card-body">
+            {% if can_edit_ssr %}
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">الملخص التنفيذي للدراسة الذاتية</label>
+                    <textarea name="executive_summary" class="form-control form-control-sm" rows="3">{{ ssr.executive_summary }}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">لجنة التقييم الذاتي الداخلية</label>
+                    <textarea name="internal_committee_names" class="form-control form-control-sm" rows="3">{{ ssr.internal_committee_names }}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">النبذة التاريخية والتعريف بالمؤسسة / البرنامج</label>
+                    <textarea name="historical_background" class="form-control form-control-sm" rows="2">{{ ssr.historical_background }}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">المنهجية وآليات جمع الشواهد والأدلة</label>
+                    <textarea name="methodology" class="form-control form-control-sm" rows="2">{{ ssr.methodology }}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">أبرز نقاط القوة</label>
+                    <textarea name="strengths_overview" class="form-control form-control-sm" rows="2">{{ ssr.strengths_overview }}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold">التحديات ومجالات التحسين</label>
+                    <textarea name="weaknesses_and_challenges" class="form-control form-control-sm" rows="2">{{ ssr.weaknesses_and_challenges }}</textarea>
+                </div>
+
+                <!-- متطلبات دليل نظام جودة التعليم العالي 2022م (ص57–58) — المرحلة (ب) -->
+                <div class="col-12 mt-2">
+                    <div class="border rounded p-3 bg-primary-subtle bg-opacity-25">
+                        <h6 class="fw-bold text-primary small mb-2">
+                            <i class="fa-solid fa-list-check me-1"></i>
+                            ضوابط إعداد وتسليم دراسة التقييم الذاتي (دليل نظام جودة التعليم العالي 2022م — ص57–58)
+                        </h6>
+                        <input type="hidden" name="guide_2022_delivery_fields_present" value="1">
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold mb-1">اللجنة الإشرافية للدراسة الذاتية (ص57)</label>
+                                <textarea name="supervisory_committee_names" class="form-control form-control-sm" rows="2" placeholder="رئيس وأعضاء اللجنة الإشرافية العليا بالجامعة/الكلية...">{{ ssr.supervisory_committee_names }}</textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold mb-1">اللجنة التنفيذية وممثلو كل معيار (ص57)</label>
+                                <textarea name="executive_committee_names" class="form-control form-control-sm" rows="2" placeholder="أعضاء اللجنة التنفيذية ومنسّقو المعايير الفرعية...">{{ ssr.executive_committee_names }}</textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold mb-1">الجدول الزمني الدقيق لجمع الأدلة والشواهد (≤ 9 أشهر — ص57)</label>
+                                <textarea name="evidence_collection_schedule" class="form-control form-control-sm" rows="2" placeholder="الخطة الزمنية المحددة لتجميع الأدلة والشواهد ومراجعتها قبل التسليم...">{{ ssr.evidence_collection_schedule }}</textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold mb-1">توثيق مناقشة النتائج الأولية على أوسع نطاق (الإدارة، التدريس، الطلبة — ص57)</label>
+                                <textarea name="initial_results_discussion_summary" class="form-control form-control-sm" rows="2" placeholder="ملخص ورش وجلسات مناقشة النتائج الأولية مع القيادات الأكاديمية والطلبة والخريجين...">{{ ssr.initial_results_discussion_summary }}</textarea>
+                            </div>
+                            <div class="col-md-6 mt-2">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="hard_copies_5_delivered_confirmed" id="chkHardCopies5" value="1" {% if ssr.hard_copies_5_delivered_confirmed %}checked{% endif %}>
+                                    <label class="form-check-label small fw-bold" for="chkHardCopies5">
+                                        تأكيد تجهيز وتسليم <strong>(5) نسخ ورقية مطبوعة</strong> من تقرير الدراسة الذاتية للمجلس (ص58)
+                                    </label>
+                                </div>
+                                <div class="form-check mt-1">
+                                    <input class="form-check-input" type="checkbox" name="electronic_copy_delivered_confirmed" id="chkElecCopy" value="1" {% if ssr.electronic_copy_delivered_confirmed %}checked{% endif %}>
+                                    <label class="form-check-label small fw-bold" for="chkElecCopy">
+                                        تأكيد تسليم <strong>النسخة الإلكترونية الكاملة</strong> للتقرير والشواهد المرقّمة خلال المهلة (≤ 9 أشهر)
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mt-2">
+                                <label class="form-label small fw-bold mb-1">خطاب رئيس الجامعة لرئيس المجلس بصحة ودقة البيانات (ص58)</label>
+                                <input type="text" name="president_data_accuracy_letter" class="form-control form-control-sm mb-1" value="{{ ssr.president_data_accuracy_letter }}" placeholder="رقم وتاريخ أو خلاصة خطاب رئيس الجامعة الرسمي بصحة البيانات...">
+                                <input type="file" name="president_accuracy_letter_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                {% if ssr.president_accuracy_letter_file %}
+                                <small class="text-success d-block mt-1">
+                                    <i class="fa-solid fa-paperclip me-1"></i>
+                                    <a href="{{ ssr.president_accuracy_letter_file.url }}" target="_blank">عرض خطاب رئيس الجامعة المرفق</a>
+                                </small>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% else %}
+            <div class="small">
+                <p class="mb-2"><strong>الملخص التنفيذي:</strong> {{ ssr.executive_summary|default:"—" }}</p>
+                <p class="mb-2"><strong>النبذة التاريخية:</strong> {{ ssr.historical_background|default:"—" }}</p>
+                <p class="mb-2"><strong>اللجنة الداخلية:</strong> {{ ssr.internal_committee_names|default:"—" }}</p>
+                {% if ssr.supervisory_committee_names %}<p class="mb-2"><strong>اللجنة الإشرافية (ص57):</strong> {{ ssr.supervisory_committee_names }}</p>{% endif %}
+                {% if ssr.executive_committee_names %}<p class="mb-2"><strong>اللجنة التنفيذية وممثلو المعايير (ص57):</strong> {{ ssr.executive_committee_names }}</p>{% endif %}
+                {% if ssr.evidence_collection_schedule %}<p class="mb-2"><strong>الجدول الزمني لجمع الأدلة:</strong> {{ ssr.evidence_collection_schedule }}</p>{% endif %}
+                {% if ssr.initial_results_discussion_summary %}<p class="mb-2"><strong>مناقشة النتائج الأولية (الإدارة والتدريس والطلبة):</strong> {{ ssr.initial_results_discussion_summary }}</p>{% endif %}
+                <p class="mb-2">
+                    <strong>حزمة التسليم الرسمية (ص58):</strong>
+                    <span class="badge {% if ssr.hard_copies_5_delivered_confirmed %}bg-success{% else %}bg-secondary{% endif %}">5 نسخ ورقية مطبوعة</span>
+                    <span class="badge {% if ssr.electronic_copy_delivered_confirmed %}bg-success{% else %}bg-secondary{% endif %}">النسخة الإلكترونية والشواهد</span>
+                    {% if ssr.president_data_accuracy_letter %}<span class="badge bg-info text-dark">خطاب رئيس الجامعة: {{ ssr.president_data_accuracy_letter }}</span>{% endif %}
+                    {% if ssr.president_accuracy_letter_file %}<a href="{{ ssr.president_accuracy_letter_file.url }}" target="_blank" class="badge bg-primary text-decoration-none">عرض خطاب صحة البيانات</a>{% endif %}
+                </p>
+                <p class="mb-2"><strong>المنهجية:</strong> {{ ssr.methodology|default:"—" }}</p>
+                <p class="mb-1"><strong>نقاط القوة:</strong> {{ ssr.strengths_overview|default:"—" }}</p>
+                <p class="mb-0"><strong>التحديات وفرص التحسين:</strong> {{ ssr.weaknesses_and_challenges|default:"—" }}</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- 2. Official Preliminary Tables (Institutional March 2022 pp. 10-15 / Programmatic Jan 2021) -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+            <span>
+                <i class="fa-solid fa-table-list me-2 text-success"></i>
+                {% if is_institutional_track %}
+                    2) الجداول التمهيدية الرسمية للدراسة الذاتية المؤسسية (دليل مارس 2022م — ص10–15)
+                {% else %}
+                    2) الجداول التمهيدية والبيانات البرامجية وهيئة التدريس والمكاتب (دليل البرامجي 2021م)
+                {% endif %}
+            </span>
+            <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#preliminaryTablesCollapse">
+                <i class="fa-solid fa-chevron-down me-1"></i> عرض / إخفاء الجداول التمهيدية
+            </button>
+        </div>
+        <div id="preliminaryTablesCollapse" class="collapse show">
+            <div class="card-body">
+                {% if is_institutional_track %}
+                <!-- INSTITUTIONAL OFFICIAL TABLES -->
+                <h6 class="fw-bold text-primary border-bottom pb-2 mb-3">أ) بطاقة المعلومات العامة للمؤسسة (16 حقلاً رسمياً)</h6>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3"><label class="form-label small mb-1">اسم المالك / الجهة المالكة</label><input type="text" name="owner_name" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.owner_name|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-3"><label class="form-label small mb-1">جنسية المالك</label><input type="text" name="owner_nationality" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.owner_nationality|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-3"><label class="form-label small mb-1">رقم وتاريخ الترخيص المبدئي</label><input type="text" name="initial_license_ref" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.initial_license_ref|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-3"><label class="form-label small mb-1">رقم وتاريخ قرار الإنشاء</label><input type="text" name="founding_decree_ref" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.founding_decree_ref|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">سنة التأسيس</label><input type="text" name="establishment_year" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.establishment_year|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">عدد الكليات</label><input type="text" name="colleges_count" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.colleges_count|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">عدد الأقسام</label><input type="text" name="departments_count" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.departments_count|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-3"><label class="form-label small mb-1">البرامج الموصّفة / غير الموصّفة</label><div class="input-group input-group-sm"><input type="text" name="described_programs_count" class="form-control" placeholder="موصّفة" value="{{ preliminary_data.institution_info.described_programs_count|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}><input type="text" name="undescribed_programs_count" class="form-control" placeholder="غير موصّفة" value="{{ preliminary_data.institution_info.undescribed_programs_count|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div></div>
+                    <div class="col-md-3"><label class="form-label small mb-1">المراكز التابعة</label><input type="text" name="affiliated_centers" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.affiliated_centers|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-4"><label class="form-label small mb-1">أعضاء مجلس الأمناء</label><input type="text" name="board_of_trustees" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.board_of_trustees|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">الفروع</label><input type="text" name="branches" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.branches|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">العنوان</label><input type="text" name="address" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.address|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">الموقع الإلكتروني</label><input type="text" name="website" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.website|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-1"><label class="form-label small mb-1">البريد</label><input type="text" name="email" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.email|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-1"><label class="form-label small mb-1">الهاتف</label><input type="text" name="phone" class="form-control form-control-sm" value="{{ preliminary_data.institution_info.phone|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                </div>
+
+                <h6 class="fw-bold text-primary border-bottom pb-2 mb-3">ب) بطاقة المعلومات العامة عن رئيس المؤسسة (7 حقول)</h6>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3"><label class="form-label small mb-1">اسم رئيس المؤسسة</label><input type="text" name="president_full_name" class="form-control form-control-sm" value="{{ preliminary_data.president_info.full_name|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">المرتبة العلمية</label><input type="text" name="president_rank" class="form-control form-control-sm" value="{{ preliminary_data.president_info.academic_rank|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">المؤهل</label><input type="text" name="president_qualification" class="form-control form-control-sm" value="{{ preliminary_data.president_info.qualification|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">التخصص</label><input type="text" name="president_specialization" class="form-control form-control-sm" value="{{ preliminary_data.president_info.specialization|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-1"><label class="form-label small mb-1">التعيين</label><input type="text" name="president_appointment_date" class="form-control form-control-sm" value="{{ preliminary_data.president_info.appointment_date|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-1"><label class="form-label small mb-1">الجوال</label><input type="text" name="president_mobile" class="form-control form-control-sm" value="{{ preliminary_data.president_info.mobile|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-1"><label class="form-label small mb-1">البريد</label><input type="text" name="president_email" class="form-control form-control-sm" value="{{ preliminary_data.president_info.email|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                </div>
+
+                <h6 class="fw-bold text-primary border-bottom pb-2 mb-3">ج) جدول التوجهات الاستراتيجية للمؤسسة (الرؤية / الرسالة / القيم / الأهداف)</h6>
+                <div class="row g-2 mb-4">
+                    <div class="col-md-6"><label class="form-label small mb-1">نص الرؤية</label><textarea name="strategic_vision" class="form-control form-control-sm" rows="2" {% if not can_edit_ssr %}readonly{% endif %}>{{ preliminary_data.strategic_directions.vision|default:'' }}</textarea></div>
+                    <div class="col-md-6"><label class="form-label small mb-1">نص الرسالة</label><textarea name="strategic_mission" class="form-control form-control-sm" rows="2" {% if not can_edit_ssr %}readonly{% endif %}>{{ preliminary_data.strategic_directions.mission|default:'' }}</textarea></div>
+                    <div class="col-md-6"><label class="form-label small mb-1">القيم المؤسسية</label><textarea name="strategic_values" class="form-control form-control-sm" rows="2" {% if not can_edit_ssr %}readonly{% endif %}>{{ preliminary_data.strategic_directions.values|default:'' }}</textarea></div>
+                    <div class="col-md-6"><label class="form-label small mb-1">الأهداف الاستراتيجية</label><textarea name="strategic_goals" class="form-control form-control-sm" rows="2" {% if not can_edit_ssr %}readonly{% endif %}>{{ preliminary_data.strategic_directions.goals|default:'' }}</textarea></div>
+                </div>
+
+                <!-- Institutional SSR Team & 9-Standard Distribution Table (Dynamic Rows inside Master Form) -->
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
+                    <h6 class="fw-bold text-primary mb-0">د) جدول فريق التقييم الذاتي وتوزيع المعايير الرئيسة الـ 9</h6>
+                    {% if can_edit_ssr %}
+                    <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnAddSsrTeamRow">
+                        <i class="fa-solid fa-plus me-1"></i> إضافة عضو جديد
+                    </button>
+                    {% endif %}
+                </div>
+                {% if can_edit_ssr %}<input type="hidden" name="team_rows_present" value="1">{% endif %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered small mb-0" id="ssrTeamTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th>الاسم الرباعي</th>
+                                <th>المؤهل</th>
+                                <th>التخصص</th>
+                                <th>الصفة</th>
+                                <th>المعايير الموزّعة</th>
+                                <th>مسؤول المتابعة</th>
+                                <th>التواصل</th>
+                                {% if can_edit_ssr %}<th style="width:45px;"></th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in preliminary_data.ssr_team_members %}
+                            <tr>
+                                {% if can_edit_ssr %}
+                                <td><input type="text" name="team_full_name" class="form-control form-control-sm" value="{{ m.full_name }}"></td>
+                                <td><input type="text" name="team_qualification" class="form-control form-control-sm" value="{{ m.qualification }}"></td>
+                                <td><input type="text" name="team_specialization" class="form-control form-control-sm" value="{{ m.specialization }}"></td>
+                                <td><input type="text" name="team_role" class="form-control form-control-sm" value="{{ m.role }}"></td>
+                                <td><input type="text" name="team_assigned_standards" class="form-control form-control-sm" value="{{ m.assigned_standards }}"></td>
+                                <td><input type="text" name="team_follow_up" class="form-control form-control-sm" value="{{ m.follow_up_officer }}"></td>
+                                <td>
+                                    <div class="d-flex gap-1">
+                                        <input type="text" name="team_phone" class="form-control form-control-sm" value="{{ m.phone }}" placeholder="هاتف">
+                                        <input type="text" name="team_email" class="form-control form-control-sm" value="{{ m.email }}" placeholder="بريد">
+                                    </div>
+                                </td>
+                                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+                                {% else %}
+                                <td><strong>{{ m.full_name }}</strong></td>
+                                <td>{{ m.qualification }}</td>
+                                <td>{{ m.specialization }}</td>
+                                <td>{{ m.role }}</td>
+                                <td>{{ m.assigned_standards }}</td>
+                                <td>{{ m.follow_up_officer }}</td>
+                                <td>{{ m.phone }} {{ m.email }}</td>
+                                {% endif %}
+                            </tr>
+                            {% empty %}
+                            {% if can_edit_ssr %}
+                            <tr>
+                                <td><input type="text" name="team_full_name" class="form-control form-control-sm" placeholder="الاسم الرباعي"></td>
+                                <td><input type="text" name="team_qualification" class="form-control form-control-sm" placeholder="دكتوراه"></td>
+                                <td><input type="text" name="team_specialization" class="form-control form-control-sm" placeholder="التخصص"></td>
+                                <td><input type="text" name="team_role" class="form-control form-control-sm" value="رئيس الفريق"></td>
+                                <td><input type="text" name="team_assigned_standards" class="form-control form-control-sm" placeholder="المعايير 1–9"></td>
+                                <td><input type="text" name="team_follow_up" class="form-control form-control-sm" placeholder="مسؤول المتابعة"></td>
+                                <td>
+                                    <div class="d-flex gap-1">
+                                        <input type="text" name="team_phone" class="form-control form-control-sm" placeholder="هاتف">
+                                        <input type="text" name="team_email" class="form-control form-control-sm" placeholder="بريد">
+                                    </div>
+                                </td>
+                                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="7" class="text-center text-muted">لم تُضف بيانات فريق التقييم الذاتي بعد.</td></tr>
+                            {% endif %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                {% else %}
+                <!-- PROGRAMMATIC OFFICIAL TABLES -->
+                <h6 class="fw-bold text-primary border-bottom pb-2 mb-3">أ) بطاقة البرنامج والمجالس الأكاديمية وإعدادات المعيار السادس</h6>
+                <div class="row g-2 mb-4">
+                    <div class="col-md-2"><label class="form-label small mb-1">عام بدء الطرح</label><input type="text" name="prog_launch_year" class="form-control form-control-sm" value="{{ preliminary_data.program_info.launch_year|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-3"><label class="form-label small mb-1">الدرجة العلمية الممنوحة</label><input type="text" name="prog_degree_granted" class="form-control form-control-sm" value="{{ preliminary_data.program_info.degree_granted|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-2"><label class="form-label small mb-1">الساعات المعتمدة</label><input type="text" name="prog_credit_hours" class="form-control form-control-sm" value="{{ preliminary_data.program_info.total_credit_hours|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-5"><label class="form-label small mb-1">الأقسام العلمية الخادمة للبرنامج</label><input type="text" name="prog_serving_departments" class="form-control form-control-sm" value="{{ preliminary_data.program_info.serving_departments|default:'' }}" {% if not can_edit_ssr %}readonly{% endif %}></div>
+                    <div class="col-md-6"><label class="form-label small mb-1">أعضاء مجلس الكلية (الاسم، المؤهل، المرتبة — جدول 3.2)</label><textarea name="prog_college_council" class="form-control form-control-sm" rows="2" {% if not can_edit_ssr %}readonly{% endif %}>{{ preliminary_data.program_info.college_council_members|default:'' }}</textarea></div>
+                    <div class="col-md-6"><label class="form-label small mb-1">المجالس الأكاديمية الأخرى (جدول 3.2)</label><textarea name="prog_other_councils" class="form-control form-control-sm" rows="2" {% if not can_edit_ssr %}readonly{% endif %}>{{ preliminary_data.program_info.other_academic_councils|default:'' }}</textarea></div>
+                    <div class="col-md-12">
+                        <label class="form-label small fw-bold me-2">توفر مختبرات/معامل تطبيقية بالبرنامج (قاعدة إعادة توزيع المعيار 6.3):</label>
+                        <select name="has_program_labs" class="form-select form-select-sm d-inline-block w-auto" {% if not can_edit_ssr %}disabled{% endif %}>
+                            <option value="1" {% if ssr.has_program_labs %}selected{% endif %}>نعم — يتضمن البرنامج مختبرات/معامل (تطبيق 6.3 بوزن 25 درجة)</option>
+                            <option value="0" {% if not ssr.has_program_labs %}selected{% endif %}>لا — برنامج نظري بدون مختبرات (إعادة توزيع درجات 6.3 تلقائياً)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Programmatic Faculty Tables (Std 4.1) -->
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
+                    <h6 class="fw-bold text-primary mb-0">
+                        ب) جداول أعضاء هيئة التدريس والإحصائية النسبية والنصاب الأسبوعي (المعيار 4.1)
+                        <span class="badge bg-info text-dark ms-2">الإجمالي: {{ faculty_stats.total }} | دكتوراه أساسي: {{ faculty_stats.phd_full }} | ماجستير أساسي: {{ faculty_stats.msc_full }} ({{ faculty_stats.msc_to_phd_pct }}%)</span>
+                    </h6>
+                    {% if can_edit_ssr %}
+                    <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnAddFacultyRow">
+                        <i class="fa-solid fa-plus me-1"></i> إضافة عضو تدريس
+                    </button>
+                    {% endif %}
+                </div>
+                {% if can_edit_ssr %}<input type="hidden" name="fac_rows_present" value="1">{% endif %}
+                <div class="table-responsive mb-4">
+                    <table class="table table-sm table-bordered small mb-0" id="ssrFacultyTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th>الاسم</th>
+                                <th>القسم</th>
+                                <th>التخصص الدقيق</th>
+                                <th>التعيين</th>
+                                <th>المؤهل</th>
+                                <th>المرتبة</th>
+                                <th>النصاب الأسبوعي</th>
+                                {% if can_edit_ssr %}<th style="width:45px;"></th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for f in preliminary_data.faculty_members %}
+                            <tr>
+                                {% if can_edit_ssr %}
+                                <td><input type="text" name="fac_full_name" class="form-control form-control-sm" value="{{ f.full_name }}"></td>
+                                <td><input type="text" name="fac_department" class="form-control form-control-sm" value="{{ f.department }}"></td>
+                                <td><input type="text" name="fac_specialization" class="form-control form-control-sm" value="{{ f.specialization }}"></td>
+                                <td>
+                                    <select name="fac_appointment_type" class="form-select form-select-sm">
+                                        <option value="أساسي" {% if f.appointment_type == 'أساسي' %}selected{% endif %}>أساسي (متفرغ)</option>
+                                        <option value="متعاقد" {% if f.appointment_type == 'متعاقد' %}selected{% endif %}>متعاقد</option>
+                                        <option value="معار" {% if f.appointment_type == 'معار' %}selected{% endif %}>معار / زائر</option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <select name="fac_qualification" class="form-select form-select-sm">
+                                        <option value="دكتوراه" {% if f.qualification == 'دكتوراه' %}selected{% endif %}>دكتوراه</option>
+                                        <option value="ماجستير" {% if f.qualification == 'ماجستير' %}selected{% endif %}>ماجستير</option>
+                                    </select>
+                                </td>
+                                <td><input type="text" name="fac_academic_rank" class="form-control form-control-sm" value="{{ f.academic_rank }}"></td>
+                                <td><input type="text" name="fac_weekly_load" class="form-control form-control-sm" value="{{ f.weekly_teaching_load }}"></td>
+                                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+                                {% else %}
+                                <td><strong>{{ f.full_name }}</strong></td>
+                                <td>{{ f.department }}</td>
+                                <td>{{ f.specialization }}</td>
+                                <td>{{ f.appointment_type }}</td>
+                                <td>{{ f.qualification }}</td>
+                                <td>{{ f.academic_rank }}</td>
+                                <td>{{ f.weekly_teaching_load }} ساعة</td>
+                                {% endif %}
+                            </tr>
+                            {% empty %}
+                            {% if can_edit_ssr %}
+                            <tr>
+                                <td><input type="text" name="fac_full_name" class="form-control form-control-sm" placeholder="اسم عضو هيئة التدريس"></td>
+                                <td><input type="text" name="fac_department" class="form-control form-control-sm" placeholder="القسم"></td>
+                                <td><input type="text" name="fac_specialization" class="form-control form-control-sm" placeholder="التخصص الدقيق"></td>
+                                <td><select name="fac_appointment_type" class="form-select form-select-sm"><option value="أساسي">أساسي (متفرغ)</option><option value="متعاقد">متعاقد</option><option value="معار">معار / زائر</option></select></td>
+                                <td><select name="fac_qualification" class="form-select form-select-sm"><option value="دكتوراه">دكتوراه</option><option value="ماجستير">ماجستير</option></select></td>
+                                <td><input type="text" name="fac_academic_rank" class="form-control form-control-sm" placeholder="أستاذ مساعد"></td>
+                                <td><input type="text" name="fac_weekly_load" class="form-control form-control-sm" placeholder="12"></td>
+                                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="7" class="text-center text-muted">لم تُضف بيانات أعضاء هيئة التدريس بعد.</td></tr>
+                            {% endif %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Programmatic Offices & Facilities Table (Std 6.1) -->
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
+                    <h6 class="fw-bold text-primary mb-0">ج) جداول المكاتب والمساحات ودورات المياه (المعيار 6.1)</h6>
+                    {% if can_edit_ssr %}
+                    <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnAddOfficeRow">
+                        <i class="fa-solid fa-plus me-1"></i> إضافة مرفق / مكتب
+                    </button>
+                    {% endif %}
+                </div>
+                {% if can_edit_ssr %}<input type="hidden" name="office_rows_present" value="1">{% endif %}
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered small mb-0" id="ssrOfficesTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th>الفئة</th>
+                                <th>الموقع / الوصف</th>
+                                <th>المساحة (م²)</th>
+                                <th>عدد الشاغلين</th>
+                                <th>ملاحظات</th>
+                                {% if can_edit_ssr %}<th style="width:45px;"></th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for o in preliminary_data.facilities_offices %}
+                            <tr>
+                                {% if can_edit_ssr %}
+                                <td>
+                                    <select name="office_category" class="form-select form-select-sm">
+                                        <option value="مكاتب قيادة وهيئة تدريس" {% if o.category == 'مكاتب قيادة وهيئة تدريس' %}selected{% endif %}>مكاتب قيادة وهيئة تدريس</option>
+                                        <option value="مكاتب إداريين" {% if o.category == 'مكاتب إداريين' %}selected{% endif %}>مكاتب إداريين</option>
+                                        <option value="دورات مياه للقيادة وهيئة التدريس" {% if o.category == 'دورات مياه للقيادة وهيئة التدريس' %}selected{% endif %}>دورات مياه</option>
+                                    </select>
+                                </td>
+                                <td><input type="text" name="office_location" class="form-control form-control-sm" value="{{ o.location }}"></td>
+                                <td><input type="text" name="office_area_sqm" class="form-control form-control-sm" value="{{ o.area_sqm }}"></td>
+                                <td><input type="text" name="office_occupants" class="form-control form-control-sm" value="{{ o.occupants_count }}"></td>
+                                <td><input type="text" name="office_notes" class="form-control form-control-sm" value="{{ o.notes }}"></td>
+                                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+                                {% else %}
+                                <td>{{ o.category }}</td>
+                                <td>{{ o.location }}</td>
+                                <td>{{ o.area_sqm }}</td>
+                                <td>{{ o.occupants_count }}</td>
+                                <td>{{ o.notes }}</td>
+                                {% endif %}
+                            </tr>
+                            {% empty %}
+                            {% if can_edit_ssr %}
+                            <tr>
+                                <td><select name="office_category" class="form-select form-select-sm"><option value="مكاتب قيادة وهيئة تدريس">مكاتب قيادة وهيئة تدريس</option><option value="مكاتب إداريين">مكاتب إداريين</option><option value="دورات مياه للقيادة وهيئة التدريس">دورات مياه</option></select></td>
+                                <td><input type="text" name="office_location" class="form-control form-control-sm" placeholder="الموقع / رقم المكتب"></td>
+                                <td><input type="text" name="office_area_sqm" class="form-control form-control-sm" placeholder="28"></td>
+                                <td><input type="text" name="office_occupants" class="form-control form-control-sm" placeholder="2"></td>
+                                <td><input type="text" name="office_notes" class="form-control form-control-sm" placeholder="ملاحظات"></td>
+                                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="5" class="text-center text-muted">لم تُضف بيانات المكاتب والمرافق بعد.</td></tr>
+                            {% endif %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Unified Standards, Indicators, Direct Inline Evidences & Numbered Required Evidences -->
+    <div class="accordion" id="ssrStandardsAccordion">
+        {% for block in structured_categories %}
+        <div class="accordion-item border-0 shadow-sm mb-3 rounded overflow-hidden">
+            <h2 class="accordion-header">
+                <button class="accordion-button {% if not forloop.first %}collapsed{% endif %} fw-bold bg-light" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#stdCat{{ block.category.id }}">
+                    <span class="badge bg-primary me-2">{{ block.category.code }}</span>
+                    {{ block.category.title }}
+                    <span class="badge bg-secondary ms-auto me-2">{{ block.rows|length }} مؤشرات</span>
+                    {% if block.required_evidences %}
+                    <span class="badge bg-success me-2">شواهد مرجعية: {{ block.required_available_count }} / {{ block.required_evidences|length }}</span>
+                    {% endif %}
+                </button>
+            </h2>
+            <div id="stdCat{{ block.category.id }}" class="accordion-collapse collapse {% if forloop.first %}show{% endif %} ssr-std-collapse">
+                <div class="accordion-body">
+                    {% for row in block.rows %}
+                    {% if row.indicator.sub_standard_code %}
+                    {% ifchanged row.indicator.sub_standard_code %}
+                    <div class="px-3 py-2 mb-2 mt-2 rounded border-start border-4 border-warning fw-bold small d-flex flex-wrap justify-content-between align-items-center" style="background:#fff3e0;color:#7c2d12;">
+                        <span>
+                            <span class="badge bg-warning text-dark font-monospace me-1">{{ row.indicator.sub_standard_code }}</span>
+                            المعيار الفرعي: {{ row.indicator.sub_standard_title }}
+                        </span>
+                        {% if row.indicator.applicable_sector and row.indicator.applicable_sector != 'GENERAL' %}
+                        <span class="badge bg-info text-dark">مؤشر تخصصي: {{ row.indicator.get_applicable_sector_display }}</span>
+                        {% endif %}
+                    </div>
+                    {% endifchanged %}
+                    {% endif %}
+
+                    <div class="border rounded-3 p-3 mb-3 bg-white">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                            <div>
+                                <span class="badge bg-dark font-monospace">{{ row.indicator.code }}</span>
+                                <span class="badge bg-light text-dark border font-monospace">الدرجة: {{ row.indicator.max_score|floatformat:-2 }}</span>
+                                <strong class="ms-1">{{ row.indicator.title }}</strong>
+                            </div>
+                            <div>
+                                {% if row.response %}
+                                    {% if is_institutional_track and row.response.institutional_likert_rating %}
+                                        <span class="badge bg-primary">{{ row.response.get_institutional_likert_rating_display }}</span>
+                                    {% else %}
+                                        <span class="badge bg-success">{{ row.response.get_compliance_level_display }}</span>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="badge bg-warning text-dark">بانتظار التقييم الذاتي</span>
+                                {% endif %}
+                                <span class="badge bg-info text-dark">شواهد مدمجة: {{ row.evidences|length }}</span>
+                            </div>
+                        </div>
+
+                        <!-- Existing Inline Evidences Linked Directly to This Indicator -->
+                        {% if row.evidences %}
+                        <div class="bg-light rounded p-2 mb-3 small">
+                            <div class="fw-bold text-success mb-1"><i class="fa-solid fa-paperclip me-1"></i> الشواهد والأدلة المرتبطة مباشرةً بهذا المؤشر:</div>
+                            <ul class="list-unstyled mb-0">
+                                {% for ev in row.evidences %}
+                                <li class="d-flex flex-wrap justify-content-between align-items-center py-1 border-bottom">
+                                    <span>
+                                        <span class="badge bg-secondary font-monospace">{{ ev.code }}</span>
+                                        <strong>{{ ev.title }}</strong>
+                                        {% if ev.description %}<span class="text-muted">— {{ ev.description }}</span>{% endif %}
+                                    </span>
+                                    <span>
+                                        {% if ev.document_file %}
+                                        <a href="{{ ev.document_file.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2">
+                                            <i class="fa-solid fa-download"></i> عرض الملف
+                                        </a>
+                                        {% endif %}
+                                        {% if ev.external_url %}
+                                        <a href="{{ ev.external_url }}" target="_blank" class="btn btn-outline-info btn-sm py-0 px-2">رابط</a>
+                                        {% endif %}
+                                    </span>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                        {% endif %}
+
+                        <!-- Indicator Fields (Part of Unified Master Form) -->
+                        {% if can_edit_ssr %}
+                        <div class="row g-2">
+                            <div class="col-md-3">
+                                {% if is_institutional_track %}
+                                <label class="form-label small fw-bold text-primary">درجة التقييم الذاتي (المقياس الخماسي 1–5)</label>
+                                <select name="ind_likert_{{ row.indicator.id }}" class="form-select form-select-sm border-primary">
+                                    <option value="">— اختر الدرجة —</option>
+                                    {% for val, lbl in likert_choices %}
+                                    <option value="{{ val }}" {% if row.response and row.response.institutional_likert_rating == val %}selected{% endif %}>{{ lbl }}</option>
+                                    {% endfor %}
+                                </select>
+                                {% else %}
+                                <label class="form-label small fw-bold">مستوى التحقق الذاتي</label>
+                                <select name="ind_compliance_{{ row.indicator.id }}" class="form-select form-select-sm">
+                                    <option value="">— اختر المستوى —</option>
+                                    {% for val, lbl in compliance_choices %}
+                                    <option value="{{ val }}" {% if row.response and row.response.compliance_level == val %}selected{% endif %}>{{ lbl }}</option>
+                                    {% endfor %}
+                                </select>
+                                {% endif %}
+                            </div>
+                            <div class="col-md-9">
+                                <label class="form-label small fw-bold">التبرير والوصف التحليلي لواقع المؤسسة</label>
+                                <input type="text" name="ind_justification_{{ row.indicator.id }}" class="form-control form-control-sm"
+                                       value="{{ row.response.justification|default:'' }}" placeholder="اشرح واقع استيفاء المؤشر...">
+                            </div>
+                            <div class="col-md-4">
+                                <input type="text" name="ind_strengths_{{ row.indicator.id }}" class="form-control form-control-sm"
+                                       value="{{ row.response.strengths|default:'' }}" placeholder="نقاط القوة (اختياري)">
+                            </div>
+                            <div class="col-md-4">
+                                <input type="text" name="ind_gaps_{{ row.indicator.id }}" class="form-control form-control-sm"
+                                       value="{{ row.response.gaps_and_weaknesses|default:'' }}" placeholder="الفجوات وفرص التحسين (اختياري)">
+                            </div>
+                            <div class="col-md-4">
+                                <input type="text" name="ind_corrective_{{ row.indicator.id }}" class="form-control form-control-sm"
+                                       value="{{ row.response.corrective_actions|default:'' }}" placeholder="الإجراء التصحيحي / التحسيني (اختياري)">
+                            </div>
+                        </div>
+                        <div class="border-top mt-2 pt-2">
+                            <div class="small fw-bold text-primary mb-1">
+                                <i class="fa-solid fa-cloud-arrow-up me-1"></i> إرفاق وربط شاهد مباشر جديد بهذا المؤشر (يُحفظ مع زر الحفظ الموحّد):
+                            </div>
+                            <div class="row g-2 align-items-center">
+                                <div class="col-md-5">
+                                    <input type="text" name="ind_ev_title_{{ row.indicator.id }}" class="form-control form-control-sm" placeholder="عنوان الشاهد (مثال: محضر مجلس الكلية 2026)">
+                                </div>
+                                <div class="col-md-4">
+                                    <input type="file" name="ind_ev_file_{{ row.indicator.id }}" class="form-control form-control-sm">
+                                </div>
+                                <div class="col-md-3">
+                                    <input type="url" name="ind_ev_url_{{ row.indicator.id }}" class="form-control form-control-sm" placeholder="رابط خارجي (اختياري)">
+                                </div>
+                            </div>
+                        </div>
+                        {% elif row.response %}
+                        <div class="small text-muted">
+                            <strong>التبرير التحليلي:</strong> {{ row.response.justification|default:"—" }}
+                            {% if row.response.strengths %}<div class="text-success"><strong>نقاط القوة:</strong> {{ row.response.strengths }}</div>{% endif %}
+                            {% if row.response.gaps_and_weaknesses %}<div class="text-danger"><strong>الفجوات:</strong> {{ row.response.gaps_and_weaknesses }}</div>{% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+
+                    <!-- Official Numbered Required Evidences Checklist for This Category -->
+                    {% if block.required_evidences %}
+                    <div class="mt-3 border rounded-3 p-3 bg-light">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                            <h6 class="fw-bold text-dark mb-0">
+                                <i class="fa-solid fa-list-check me-1 text-success"></i>
+                                قائمة الشواهد والأدلة المرجعية الرسمية المطلوبة للمعيار
+                                <span class="badge bg-success ms-1">متوفر: {{ block.required_available_count }} / {{ block.required_evidences|length }}</span>
+                            </h6>
+                            <button class="btn btn-outline-dark btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#reqEvList{{ block.category.id }}">
+                                عرض / تعبئة القائمة ({{ block.required_evidences|length }})
+                            </button>
+                        </div>
+                        <div id="reqEvList{{ block.category.id }}" class="collapse ssr-req-collapse">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered bg-white align-middle small mb-0">
+                                    <thead class="table-secondary">
+                                        <tr>
+                                            <th style="width:95px;">الرمز / المرفق</th>
+                                            <th>الشاهد / الوثيقة المرجعية المطلوبة</th>
+                                            <th style="width:130px;">تعبئة الجامعة</th>
+                                            <th style="width:120px;">مطابقة اللجنة</th>
+                                            {% if can_edit_ssr %}<th style="width:320px;">التوفر والمرفق والملف (حفظ موحّد)</th>{% endif %}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for er in block.required_evidences %}
+                                        <tr>
+                                            <td class="font-monospace">
+                                                <span class="badge bg-dark">{{ er.required.code }}</span>
+                                                {% if er.required.attachment_number %}<div class="text-muted mt-1">مرفق ({{ er.required.attachment_number }})</div>{% endif %}
+                                                {% if er.required.sub_standard_code %}<div class="text-muted mt-1">فرعي {{ er.required.sub_standard_code }}</div>{% endif %}
+                                            </td>
+                                            <td>
+                                                {{ er.required.title }}
+                                                {% if er.item and er.item.evidence_file %}
+                                                <div class="mt-1"><a href="{{ er.item.evidence_file.url }}" target="_blank" class="badge bg-primary text-decoration-none"><i class="fa-solid fa-file me-1"></i> فتح الملف المرفق</a></div>
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                {% if er.item %}
+                                                    <span class="badge {% if er.item.availability == 'AVAILABLE' %}bg-success{% elif er.item.availability == 'NOT_APPLICABLE' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+                                                        {{ er.item.get_availability_display }}
+                                                    </span>
+                                                    {% if er.item.attachment_ref %}<div class="text-muted mt-1">{{ er.item.attachment_ref }}</div>{% endif %}
+                                                {% else %}
+                                                    <span class="badge bg-light text-dark border">غير محدد</span>
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                {% if er.item and er.item.reviewer_match == 'MATCHED' %}
+                                                    <span class="badge bg-success">مطابق ✓</span>
+                                                {% elif er.item and er.item.reviewer_match == 'NOT_MATCHED' %}
+                                                    <span class="badge bg-danger">غير مطابق ✗</span>
+                                                {% else %}
+                                                    <span class="badge bg-light text-muted border">بانتظار اللجنة</span>
+                                                {% endif %}
+                                                {% if er.item and er.item.reviewer_notes %}<div class="text-muted mt-1">{{ er.item.reviewer_notes }}</div>{% endif %}
+                                            </td>
+                                            {% if can_edit_ssr %}
+                                            <td>
+                                                <div class="d-flex flex-column gap-1">
+                                                    <div class="d-flex gap-1">
+                                                        <select name="req_avail_{{ er.required.id }}" class="form-select form-select-sm">
+                                                            <option value="">— التوفر —</option>
+                                                            {% for av_val, av_lbl in availability_choices %}
+                                                            <option value="{{ av_val }}" {% if er.item and er.item.availability == av_val %}selected{% endif %}>{{ av_lbl }}</option>
+                                                            {% endfor %}
+                                                        </select>
+                                                        <input type="text" name="req_ref_{{ er.required.id }}" class="form-control form-control-sm" value="{{ er.item.attachment_ref|default:'' }}" placeholder="رقم المرفق">
+                                                    </div>
+                                                    <div class="d-flex gap-1">
+                                                        <input type="file" name="req_file_{{ er.required.id }}" class="form-control form-control-sm">
+                                                        <input type="text" name="req_notes_{{ er.required.id }}" class="form-control form-control-sm" value="{{ er.item.university_notes|default:'' }}" placeholder="ملاحظة (اختياري)">
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            {% endif %}
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    {% if can_edit_ssr %}
+    <!-- Unified Bottom Save-All Card -->
+    <div id="unifiedSaveFooter" class="card border-2 border-success shadow mt-4 mb-4">
+        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3 bg-success-subtle rounded">
+            <div>
+                <h5 class="fw-bold text-success mb-1">
+                    <i class="fa-solid fa-floppy-disk me-2"></i>
+                    حفظ شامل موحّد لجميع بيانات استمارة التقييم الذاتي دفعة واحدة
+                </h5>
+                <div class="small text-dark">
+                    يشمل هذا الزر حفظ: <strong>الملخص التنفيذي والمنهجية + كافة الجداول التمهيدية وصفوفها + جميع المعايير والمؤشرات ({{ total_indicators }}) + الشواهد المباشرة + قائمة الشواهد المرجعية المرقّمة ({{ checklist_total }})</strong> في عملية واحدة متكاملة.
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                <button type="submit" class="btn btn-success btn-lg fw-bold px-4 shadow-sm">
+                    <i class="fa-solid fa-check-double me-2"></i> حفظ جميع المعايير والشواهد والجداول دفعة واحدة
+                </button>
+            </div>
+        </div>
+    </div>
+    </form>
+    {% endif %}
+</div>
+
+{% if can_edit_ssr %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Expand / Collapse all standards & required evidence lists
+    const toggleBtn = document.getElementById('btnToggleAllStandards');
+    let allExpanded = false;
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', function () {
+            allExpanded = !allExpanded;
+            document.querySelectorAll('.ssr-std-collapse, .ssr-req-collapse').forEach(function (el) {
+                if (allExpanded) {
+                    el.classList.add('show');
+                } else {
+                    el.classList.remove('show');
+                }
+            });
+        });
+    }
+
+    // Remove dynamic table row
+    document.addEventListener('click', function (e) {
+        if (e.target.closest('.btn-remove-row')) {
+            const tr = e.target.closest('tr');
+            if (tr && tr.parentElement && tr.parentElement.rows.length > 1) {
+                tr.remove();
+            } else if (tr) {
+                tr.querySelectorAll('input').forEach(i => i.value = '');
+            }
+        }
+    });
+
+    // Add SSR Team row (Institutional)
+    const btnTeam = document.getElementById('btnAddSsrTeamRow');
+    if (btnTeam) {
+        btnTeam.addEventListener('click', function () {
+            const tbody = document.querySelector('#ssrTeamTable tbody');
+            if (!tbody) return;
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><input type="text" name="team_full_name" class="form-control form-control-sm" placeholder="الاسم الرباعي"></td>
+                <td><input type="text" name="team_qualification" class="form-control form-control-sm" placeholder="دكتوراه"></td>
+                <td><input type="text" name="team_specialization" class="form-control form-control-sm" placeholder="التخصص"></td>
+                <td><input type="text" name="team_role" class="form-control form-control-sm" value="عضو"></td>
+                <td><input type="text" name="team_assigned_standards" class="form-control form-control-sm" placeholder="المعايير المسندة"></td>
+                <td><input type="text" name="team_follow_up" class="form-control form-control-sm" placeholder="مسؤول المتابعة"></td>
+                <td><div class="d-flex gap-1"><input type="text" name="team_phone" class="form-control form-control-sm" placeholder="هاتف"><input type="text" name="team_email" class="form-control form-control-sm" placeholder="بريد"></div></td>
+                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    // Add Faculty row (Programmatic)
+    const btnFac = document.getElementById('btnAddFacultyRow');
+    if (btnFac) {
+        btnFac.addEventListener('click', function () {
+            const tbody = document.querySelector('#ssrFacultyTable tbody');
+            if (!tbody) return;
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><input type="text" name="fac_full_name" class="form-control form-control-sm" placeholder="اسم عضو هيئة التدريس"></td>
+                <td><input type="text" name="fac_department" class="form-control form-control-sm" placeholder="القسم"></td>
+                <td><input type="text" name="fac_specialization" class="form-control form-control-sm" placeholder="التخصص الدقيق"></td>
+                <td><select name="fac_appointment_type" class="form-select form-select-sm"><option value="أساسي">أساسي (متفرغ)</option><option value="متعاقد">متعاقد</option><option value="معار">معار / زائر</option></select></td>
+                <td><select name="fac_qualification" class="form-select form-select-sm"><option value="دكتوراه">دكتوراه</option><option value="ماجستير">ماجستير</option></select></td>
+                <td><input type="text" name="fac_academic_rank" class="form-control form-control-sm" placeholder="أستاذ مساعد"></td>
+                <td><input type="text" name="fac_weekly_load" class="form-control form-control-sm" placeholder="12"></td>
+                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    // Add Office/Facility row (Programmatic)
+    const btnOff = document.getElementById('btnAddOfficeRow');
+    if (btnOff) {
+        btnOff.addEventListener('click', function () {
+            const tbody = document.querySelector('#ssrOfficesTable tbody');
+            if (!tbody) return;
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><select name="office_category" class="form-select form-select-sm"><option value="مكاتب قيادة وهيئة تدريس">مكاتب قيادة وهيئة تدريس</option><option value="مكاتب إداريين">مكاتب إداريين</option><option value="دورات مياه للقيادة وهيئة التدريس">دورات مياه</option></select></td>
+                <td><input type="text" name="office_location" class="form-control form-control-sm" placeholder="الموقع / رقم المكتب"></td>
+                <td><input type="text" name="office_area_sqm" class="form-control form-control-sm" placeholder="28"></td>
+                <td><input type="text" name="office_occupants" class="form-control form-control-sm" placeholder="2"></td>
+                <td><input type="text" name="office_notes" class="form-control form-control-sm" placeholder="ملاحظات"></td>
+                <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 btn-remove-row">×</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+});
+</script>
+{% endif %}
+{% endblock %}

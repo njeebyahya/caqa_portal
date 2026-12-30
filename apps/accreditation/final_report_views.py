@@ -40,8 +40,31 @@ LOCKED_APPLICATION_STATUSES = {
     ApplicationStatus.IN_COUNCIL_REVIEW,
     ApplicationStatus.FULL_ACCREDITATION,
     ApplicationStatus.CONDITIONAL_ACCREDITATION,
+    ApplicationStatus.CERTIFICATE_ISSUED,
     ApplicationStatus.DENIED,
 }
+
+
+def _block_if_rebuilt_legacy_final_report(request, application):
+    """
+    قفل مسار التقرير النهائي القديم ذي الـ 12 قسماً ومسار الإدراج المباشر القديم عن طلبات
+    دورة الاعتماد الرسمية المحدّثة (المراحل السبع أ–خ وفق دليل 2022م):
+    يجب تحرير التقرير ذي الفصول الأربعة ولجنة المراجعة الفنية في المرحلة (ح) والملف الجامع في المرحلة (خ).
+    """
+    from apps.accreditation.views import _is_rebuilt_6phase_application
+    if _is_rebuilt_6phase_application(application):
+        if request.method == 'POST':
+            return HttpResponseForbidden(
+                "مسار قديم مقفل: هذا الطلب يتبع دورة الاعتماد الرسمية المحدّثة (المراحل السبع أ–خ وفق دليل 2022م)؛ "
+                "يجب إصدار التقرير النهائي ذي الفصول الأربعة واستكمال لجنة المراجعة الفنية (المرحلة ح) "
+                "ثم تجميع الملف الجامع (7 مكونات) في المرحلة (خ) ومنظومة الجلسات الموحّدة."
+            )
+        messages.info(
+            request,
+            "تم توحيد إعداد التقرير النهائي (الفصول الأربعة) ولجنة المراجعة الفنية ضمن شاشة المرحلتين 4 و5 (المرحلة ح)."
+        )
+        return redirect('accreditation:caqa_phase4_5_console', pk=application.pk)
+    return None
 
 
 def _can_manage_final_report(user, application):
@@ -82,7 +105,6 @@ def final_external_report_detail(request, pk):
         User.Roles.COUNCIL_SECRETARY_GENERAL,
         User.Roles.COUNCIL_SECRETARY,
         User.Roles.DG_ACCREDITATION,
-        User.Roles.DG_EVALUATION,
         User.Roles.COUNCIL_CHAIRMAN,
         User.Roles.COUNCIL_VICE_CHAIRMAN,
         User.Roles.BOARD_MEMBER,
@@ -115,13 +137,20 @@ def final_external_report_detail(request, pk):
     docketed_item = CouncilAgendaItem.objects.filter(application=application).select_related('meeting').first()
 
     from apps.accreditation.reviewer_views import get_stakeholder_back_nav
+    from apps.accreditation.views import _is_rebuilt_6phase_application
     back_url, back_label, viewer_role_badge = get_stakeholder_back_nav(user, application)
+    tech_review_committee = getattr(application, 'technical_report_review', None)
+    site_visit = getattr(application, 'site_visit', None)
+    is_rebuilt_app = _is_rebuilt_6phase_application(application)
 
     context = {
         'application': application,
         'final_report': final_report,
         'team': team,
         'scores': scores,
+        'site_visit': site_visit,
+        'tech_review_committee': tech_review_committee,
+        'is_rebuilt_app': is_rebuilt_app,
         'upcoming_meetings': upcoming_meetings,
         'docketed_item': docketed_item,
         'can_access': can_access,
@@ -202,6 +231,8 @@ def final_external_report_edit(request, pk):
     from apps.accreditation.views import _verify_reviewer_access, _validate_uploaded_file
 
     application = get_object_or_404(AccreditationApplication, pk=pk)
+    if (blocked := _block_if_rebuilt_legacy_final_report(request, application)):
+        return blocked
     user = request.user
     is_chair = is_assigned_chairperson(user, application)
 
@@ -369,11 +400,12 @@ def final_report_dg_register(request, pk):
         return HttpResponseNotAllowed(['POST'])
 
     final_report = get_object_or_404(FinalExternalEvaluationReport, application_id=pk)
+    if (blocked := _block_if_rebuilt_legacy_final_report(request, final_report.application)):
+        return blocked
     user = request.user
 
     allowed_roles = [
         User.Roles.DG_ACCREDITATION,
-        User.Roles.DG_EVALUATION,
         User.Roles.COUNCIL_SECRETARY_GENERAL,
         User.Roles.COUNCIL_SECRETARY,
         User.Roles.ADMIN,
@@ -421,6 +453,8 @@ def final_report_docket_for_council(request, pk):
         return HttpResponseNotAllowed(['POST'])
 
     final_report = get_object_or_404(FinalExternalEvaluationReport, application_id=pk)
+    if (blocked := _block_if_rebuilt_legacy_final_report(request, final_report.application)):
+        return blocked
     user = request.user
 
     allowed_roles = [
@@ -539,6 +573,8 @@ def final_report_record_council_discussion(request, pk):
         return HttpResponseNotAllowed(['POST'])
 
     final_report = get_object_or_404(FinalExternalEvaluationReport, application_id=pk)
+    if (blocked := _block_if_rebuilt_legacy_final_report(request, final_report.application)):
+        return blocked
     user = request.user
 
     allowed_roles = [

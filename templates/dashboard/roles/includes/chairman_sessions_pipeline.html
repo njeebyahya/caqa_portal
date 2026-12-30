@@ -1,0 +1,1129 @@
+{% with sp=sessions_pipeline %}
+<!-- ====================================================================== -->
+<!-- القسم الرئيسي: إدارة الجلسات والتصويت والقرارات (6 أقسام فرعية موحّدة) -->
+<!-- ====================================================================== -->
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-header text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2 py-3"
+         style="background: linear-gradient(90deg, #1b1138 0%, #3b1d6a 60%, #7c5210 100%);">
+        <div>
+            <h5 class="fw-bold mb-0">
+                <i class="fa-solid fa-people-roof text-warning me-2"></i>
+                إدارة الجلسات والتصويت والقرارات
+            </h5>
+            <div class="small text-white-50 mt-1">
+                دورة حوكمة موحّدة: الملفات الواصلة ← الجلسات المحفوظة ← الجلسات الجاهزة والدعوات ← النصاب والانعقاد والتصويت السري ← تقارير النتائج والقرار النهائي
+            </div>
+        </div>
+        <button type="button" class="btn btn-warning text-dark fw-bold shadow-sm px-3"
+                onclick="openCreateDraftModal('MIXED');">
+            <i class="fa-solid fa-plus-circle me-1"></i> إنشاء جلسة جديدة وحفظها
+        </button>
+    </div>
+
+    <!-- شريط الأقسام الفرعية الستة (1–6) -->
+    <div class="card-header bg-light border-bottom p-2">
+        <ul class="nav nav-pills nav-fill gap-1 small">
+            {% for tab in sp.sub_tabs %}
+            <li class="nav-item">
+                <a href="{% url 'decisions:chairman_hub' %}?section=1&sub={{ tab.num }}"
+                   class="nav-link py-2 px-2 d-flex justify-content-center align-items-center gap-1 fw-bold {% if sp.active_sub == tab.num %}active shadow-sm{% else %}bg-white border text-dark{% endif %}"
+                   {% if sp.active_sub == tab.num %}style="background-color:#3b1d6a; color:#fff;"{% endif %}>
+                    <i class="fa-solid {{ tab.icon }}"></i>
+                    <span>{{ tab.title }}</span>
+                    <span class="badge rounded-pill {% if sp.active_sub == tab.num %}bg-warning text-dark{% else %}{{ tab.badge_cls }}{% endif %}">{{ tab.badge }}</span>
+                </a>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <div class="card-body small">
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 1: الملفات الواصلة التي تحتاج إلى جلسة تصويت حسب نوعها     -->
+        <!-- ================================================================== -->
+        {% if sp.active_sub == 1 %}
+        <div class="d-flex flex-wrap gap-2 mb-3 pb-2 border-bottom align-items-center">
+            <span class="fw-bold text-muted"><i class="fa-solid fa-filter me-1"></i> تصفية حسب النوع:</span>
+            <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=1&scope=all"
+               class="btn btn-xs py-1 px-2 fw-bold {% if sp.scope_filter == 'all' or not sp.scope_filter %}btn-dark{% else %}btn-outline-dark{% endif %}">
+                الكل <span class="badge bg-light text-dark ms-1">{{ sp.incoming_total }}</span>
+            </a>
+            {% for sc_code, sc_label in sp.scope_choices %}
+            {% if sc_code != 'MIXED' %}
+            <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=1&scope={{ sc_code }}"
+               class="btn btn-xs py-1 px-2 fw-bold {% if sp.scope_filter == sc_code %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                {% if sc_code == 'ACCREDITATION' %}اعتماد <span class="badge bg-light text-dark ms-1">{{ sp.incoming_counts_by_scope.ACCREDITATION }}</span>
+                {% elif sc_code == 'ESTABLISHMENT' %}استحداث 2023م <span class="badge bg-light text-dark ms-1">{{ sp.incoming_counts_by_scope.ESTABLISHMENT }}</span>
+                {% elif sc_code == 'EXTERNAL_PANEL' %}فرق تقييم م3 <span class="badge bg-light text-dark ms-1">{{ sp.incoming_counts_by_scope.EXTERNAL_PANEL }}</span>
+                {% elif sc_code == 'GRIEVANCE' %}تظلمات <span class="badge bg-light text-dark ms-1">{{ sp.incoming_counts_by_scope.GRIEVANCE }}</span>
+                {% elif sc_code == 'COMPLAINT' %}شكاوى ص65 <span class="badge bg-light text-dark ms-1">{{ sp.incoming_counts_by_scope.COMPLAINT }}</span>
+                {% elif sc_code == 'IMPROVEMENT' %}تحسين ومتابعة <span class="badge bg-light text-dark ms-1">{{ sp.incoming_counts_by_scope.IMPROVEMENT }}</span>
+                {% elif sc_code == 'POLICIES_STANDARDS' %}لوائح ومعايير <span class="badge bg-light text-dark ms-1">{{ sp.incoming_counts_by_scope.POLICIES_STANDARDS }}</span>
+                {% endif %}
+            </a>
+            {% endif %}
+            {% endfor %}
+        </div>
+
+        {% if sp.incoming_items %}
+        {% for f in sp.incoming_items %}
+        <div class="card border mb-3 shadow-sm">
+            <div class="card-header bg-light d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="badge {{ f.badge_cls }}">{{ f.type_label }}</span>
+                    <span class="font-monospace fw-bold text-dark">{{ f.code }}</span>
+                    <strong>{{ f.title }}</strong>
+                </div>
+                <div class="d-flex flex-wrap gap-1">
+                    {% for mb in f.meta_badges %}
+                    <span class="badge bg-white text-dark border">{{ mb }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="text-muted mb-2">
+                    <strong>المرسل:</strong> {{ f.sender_name }}
+                    {% if f.summary %} | <span>{{ f.summary }}</span>{% endif %}
+                </div>
+                {% if not f.can_docket %}
+                <div class="alert alert-warning py-1 px-2 mb-2">
+                    <i class="fa-solid fa-lock me-1"></i> {{ f.block_reason }}
+                </div>
+                {% endif %}
+
+                <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="{{ f.view_url }}" target="_blank" class="btn btn-sm btn-outline-primary fw-bold">
+                            <i class="fa-solid fa-eye me-1"></i> عرض الملف
+                        </a>
+                        {% if f.extra_report_url %}
+                        <a href="{{ f.extra_report_url }}" target="_blank" class="btn btn-sm btn-outline-dark fw-bold">
+                            <i class="fa-solid fa-file-pdf me-1"></i> التقرير الرسمي A4
+                        </a>
+                        {% endif %}
+                        <button type="button" class="btn btn-sm btn-outline-danger fw-bold"
+                                onclick="openReturnFileModal('{{ f.file_type }}', '{{ f.file_id }}', '{{ f.code|escapejs }} — {{ f.title|escapejs }}');">
+                            <i class="fa-solid fa-rotate-left me-1"></i> إرجاع للمرسل
+                        </button>
+                    </div>
+
+                    {% if f.can_docket %}
+                    <form method="POST" action="{% url 'decisions:pipeline_attach_file' %}" class="d-flex flex-wrap gap-2 align-items-center">
+                        {% csrf_token %}
+                        <input type="hidden" name="file_type" value="{{ f.file_type }}">
+                        <input type="hidden" name="file_id" value="{{ f.file_id }}">
+                        <input type="hidden" name="return_sub" value="3">
+                        <select name="meeting_id" class="form-select form-select-sm w-auto fw-bold" required>
+                            <option value="">— اختر جلسة محفوظة/جاهزة مطابقة للنوع —</option>
+                            {% for dm in sp.docketable_meetings %}
+                                {% if dm.session_scope == f.scope or dm.session_scope == 'MIXED' %}
+                                <option value="{{ dm.pk }}">
+                                    {{ dm.display_name }} [{{ dm.get_session_scope_display }} — {{ dm.get_status_display }}]
+                                </option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-success fw-bold">
+                            <i class="fa-solid fa-folder-plus me-1"></i> إدراج في الجلسة
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary fw-bold"
+                                title="إنشاء جلسة جديدة من نفس النوع وحفظها"
+                                onclick="openCreateDraftModal('{{ f.scope }}');">
+                            <i class="fa-solid fa-plus"></i> جلسة جديدة لهذا النوع
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="alert alert-light border text-center py-5 text-muted mb-0">
+            <i class="fa-solid fa-inbox fs-2 mb-2 d-block opacity-50"></i>
+            لا توجد ملفات واصلة بانتظار الإدراج في جلسة تصويت ضمن هذا التصنيف حالياً.
+        </div>
+        {% endif %}
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 2: الجلسات المُنشأة والمحفوظة حسب النوع (مسودات فارغة)     -->
+        <!-- ================================================================== -->
+        {% elif sp.active_sub == 2 %}
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+            <div class="d-flex flex-wrap gap-1 align-items-center">
+                <span class="fw-bold text-muted me-1"><i class="fa-solid fa-filter me-1"></i> تصفية حسب نوع الجلسة:</span>
+                <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=2&scope=all"
+                   class="btn btn-xs py-1 px-2 fw-bold {% if sp.scope_filter == 'all' or not sp.scope_filter %}btn-dark{% else %}btn-outline-dark{% endif %}">
+                    الكل ({{ sp.saved_draft_total }})
+                </a>
+                {% for sc_code, sc_label in sp.scope_choices %}
+                <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=2&scope={{ sc_code }}"
+                   class="btn btn-xs py-1 px-2 fw-bold {% if sp.scope_filter == sc_code %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                    {{ sc_label|truncatechars:26 }}
+                </a>
+                {% endfor %}
+            </div>
+            <button type="button" class="btn btn-sm btn-primary fw-bold" onclick="openCreateDraftModal('MIXED');">
+                <i class="fa-solid fa-plus me-1"></i> إنشاء جلسة محفوظة جديدة
+            </button>
+        </div>
+
+        {% if sp.saved_draft_meetings %}
+        {% for entry in sp.saved_draft_meetings %}
+        {% with m=entry.meeting %}
+        <div class="card border-primary border-opacity-50 mb-3 shadow-sm">
+            <div class="card-header bg-primary bg-opacity-10 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="badge bg-dark font-monospace">{{ m.meeting_number }}</span>
+                    <strong class="text-dark">{{ m.title|default:m.meeting_number }}</strong>
+                    <span class="badge {{ entry.scope_meta.badge_cls }}">{{ m.get_session_scope_display }}</span>
+                    <span class="badge bg-white text-dark border">{{ m.get_meeting_type_display }}</span>
+                </div>
+                <span class="badge bg-secondary">مسودة محفوظة — بانتظار إضافة ملف للانتقال للجلسات الجاهزة</span>
+            </div>
+            <div class="card-body">
+                <div class="row g-2 mb-3 text-muted">
+                    <div class="col-md-3"><i class="fa-solid fa-calendar me-1 text-primary"></i> <strong>التاريخ:</strong> {{ m.meeting_date }} {% if m.meeting_time %}({{ m.meeting_time }}){% endif %}</div>
+                    <div class="col-md-3"><i class="fa-solid fa-users me-1 text-primary"></i> <strong>النصاب:</strong> {{ entry.quorum_required }} {% if m.use_dynamic_quorum %}(ديناميكي 50%+1){% endif %}</div>
+                    <div class="col-md-4"><i class="fa-solid fa-location-dot me-1 text-primary"></i> <strong>المكان:</strong> {{ m.location }}</div>
+                    <div class="col-md-2"><i class="fa-solid fa-pen-nib me-1 text-primary"></i> <strong>أمين السر:</strong> {{ m.secretary_name|default:"—" }}</div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
+                    <!-- إضافة ملف مباشرة من القسم الأول ونقل الجلسة للفرعي 3 -->
+                    {% if entry.compatible_incoming %}
+                    <form method="POST" action="{% url 'decisions:pipeline_attach_file' %}" class="d-flex flex-wrap gap-2 align-items-center">
+                        {% csrf_token %}
+                        <input type="hidden" name="meeting_id" value="{{ m.pk }}">
+                        <input type="hidden" name="return_sub" value="3">
+                        <input type="hidden" name="file_type" id="attachType_{{ m.pk }}" value="">
+                        <input type="hidden" name="file_id" id="attachId_{{ m.pk }}" value="">
+                        <select class="form-select form-select-sm w-auto fw-bold" required
+                                onchange="var p=this.value.split(':'); document.getElementById('attachType_{{ m.pk }}').value=p[0]||''; document.getElementById('attachId_{{ m.pk }}').value=p[1]||'';">
+                            <option value="">— اختر ملفاً واصلاً من القسم الأول ({{ entry.compatible_incoming|length }} متاح) —</option>
+                            {% for cf in entry.compatible_incoming %}
+                            <option value="{{ cf.file_type }}:{{ cf.file_id }}">[{{ cf.type_label }}] {{ cf.code }} — {{ cf.title|truncatechars:55 }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-success fw-bold">
+                            <i class="fa-solid fa-file-circle-plus me-1"></i> إضافة الملف ونقل للجلسات الجاهزة
+                        </button>
+                    </form>
+                    {% else %}
+                    <span class="badge bg-light text-muted border py-2 px-3">
+                        لا توجد ملفات واصلة متوافقة مع نوع هذه الجلسة في القسم الأول حالياً
+                    </span>
+                    {% endif %}
+
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-bold"
+                                data-bs-toggle="modal" data-bs-target="#editMeetingModal_{{ m.pk }}">
+                            <i class="fa-solid fa-pen-to-square me-1"></i> تعديل البيانات
+                        </button>
+                        <form method="POST" action="{% url 'decisions:pipeline_delete_draft_meeting' m.pk %}"
+                              onsubmit="return confirm('هل أنت متأكد من حذف الجلسة المحفوظة ({{ m.meeting_number }}) نهائياً؟');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm btn-outline-danger fw-bold">
+                                <i class="fa-solid fa-trash me-1"></i> حذف
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal: تعديل بيانات الجلسة المحفوظة -->
+        <div class="modal fade" id="editMeetingModal_{{ m.pk }}" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h6 class="modal-title fw-bold"><i class="fa-solid fa-pen-to-square me-2"></i> تعديل بيانات الجلسة ({{ m.meeting_number }})</h6>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <form method="POST" action="{% url 'decisions:pipeline_update_meeting' m.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="return_sub" value="2">
+                        <div class="modal-body row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold small">اسم / عنوان الجلسة:</label>
+                                <input type="text" name="title" class="form-control form-control-sm" value="{{ m.title }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold small">رقم الجلسة:</label>
+                                <input type="text" name="meeting_number" class="form-control form-control-sm font-monospace" value="{{ m.meeting_number }}" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold small">التصنيف التخصصي للجلسة:</label>
+                                <select name="session_scope" class="form-select form-select-sm fw-bold">
+                                    {% for sc_code, sc_label in sp.scope_choices %}
+                                    <option value="{{ sc_code }}" {% if m.session_scope == sc_code %}selected{% endif %}>{{ sc_label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold small">نوع الانعقاد:</label>
+                                <select name="meeting_type" class="form-select form-select-sm">
+                                    {% for mt_code, mt_label in sp.meeting_type_choices %}
+                                    <option value="{{ mt_code }}" {% if m.meeting_type == mt_code %}selected{% endif %}>{{ mt_label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small">تاريخ الانعقاد:</label>
+                                <input type="date" name="meeting_date" class="form-control form-control-sm" value="{{ m.meeting_date|date:'Y-m-d' }}" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small">وقت البدء:</label>
+                                <input type="time" name="meeting_time" class="form-control form-control-sm" value="{% if m.meeting_time %}{{ m.meeting_time|time:'H:i' }}{% endif %}">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small">النصاب المطلوب (≥ 2):</label>
+                                <input type="number" name="quorum_required" class="form-control form-control-sm" min="2" value="{{ m.quorum_required }}" required>
+                                <div class="form-check mt-1">
+                                    <input class="form-check-input" type="checkbox" name="use_dynamic_quorum" value="1" id="dynEdit_{{ m.pk }}" {% if m.use_dynamic_quorum %}checked{% endif %}>
+                                    <label class="form-check-label small" for="dynEdit_{{ m.pk }}">نصاب ديناميكي (50%+1)</label>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold small">مكان الانعقاد:</label>
+                                <input type="text" name="location" class="form-control form-control-sm" value="{{ m.location }}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold small">أمين سر الجلسة (بدون تصويت):</label>
+                                <select name="secretary_user_id" class="form-select form-select-sm">
+                                    <option value="">— بدون تعيين —</option>
+                                    {% for su in sp.available_secretaries %}
+                                    <option value="{{ su.pk }}" {% if m.secretary_user_id == su.pk %}selected{% endif %}>{{ su.get_full_name|default:su.username }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-bold small">رابط الاجتماع المرئي (اختياري):</label>
+                                <input type="url" name="meeting_link" class="form-control form-control-sm" value="{{ m.meeting_link }}">
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">إغلاق</button>
+                            <button type="submit" class="btn btn-sm btn-primary fw-bold">حفظ التعديلات</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% else %}
+        <div class="alert alert-light border text-center py-5 text-muted mb-0">
+            <i class="fa-solid fa-folder-plus fs-2 mb-2 d-block opacity-50"></i>
+            لا توجد جلسات محفوظة (مسودات فارغة) حالياً. اضغط <strong>«إنشاء جلسة جديدة وحفظها»</strong> في الأعلى للبدء.
+        </div>
+        {% endif %}
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 3: الجلسات الجاهزة (أُدرجت فيها الملفات — للدعوة والنصاب)  -->
+        <!-- ================================================================== -->
+        {% elif sp.active_sub == 3 %}
+        {% if sp.ready_meetings %}
+        {% for entry in sp.ready_meetings %}
+        {% with m=entry.meeting %}
+        <div class="card border-info mb-3 shadow-sm">
+            <div class="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="badge bg-dark font-monospace">{{ m.meeting_number }}</span>
+                    <strong class="text-dark">{{ m.title|default:m.meeting_number }}</strong>
+                    <span class="badge {{ entry.scope_meta.badge_cls }}">{{ m.get_session_scope_display }}</span>
+                    <span class="badge bg-primary">{{ m.get_status_display }}</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-warning text-dark">
+                        النصاب: {{ entry.confirmed_count }} / {{ entry.quorum_required }} (المدعوون: {{ entry.invited_count }}{% if entry.apologized_count %} | معتذر: {{ entry.apologized_count }}{% endif %})
+                    </span>
+                </div>
+            </div>
+            <div class="card-body">
+                <!-- الملفات المدرجة داخل هذه الجلسة مع خيار السحب قبل البدء -->
+                <div class="mb-3">
+                    <div class="fw-bold text-dark mb-1">الملفات المدرجة في الجلسة ({{ entry.agenda_count }}):</div>
+                    <div class="list-group list-group-flush border rounded">
+                        {% for ag in entry.items %}
+                        <div class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <span>
+                                <span class="badge bg-dark me-1">{{ ag.item_number }}</span>
+                                {{ ag.title }}
+                            </span>
+                            <form method="POST" action="{% url 'decisions:pipeline_detach_item' m.pk ag.pk %}" class="d-inline"
+                                  onsubmit="return confirm('سحب هذا الملف وإعادته إلى قسم الملفات الواصلة؟');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-2" title="سحب الملف للفرعي 1">
+                                    <i class="fa-solid fa-xmark me-1"></i> سحب الملف
+                                </button>
+                            </form>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <!-- شريط الإجراءات: عرض الجلسة | دعوة أعضاء المجلس | إضافة ملف آخر | إلغاء -->
+                <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-sm btn-outline-primary fw-bold">
+                            <i class="fa-solid fa-door-open me-1"></i> عرض الجلسة
+                        </a>
+                        <button type="button" class="btn btn-sm btn-primary fw-bold shadow-sm"
+                                data-bs-toggle="modal" data-bs-target="#inviteBoardModal_{{ m.pk }}">
+                            <i class="fa-solid fa-user-plus me-1"></i> دعوة أعضاء فريق الجلسة (مجلس الإدارة)
+                        </button>
+                        <form method="POST" action="{% url 'decisions:phase3_cancel_meeting' m.pk %}" class="d-inline"
+                              onsubmit="return confirm('إلغاء الجلسة وإرجاع كافة ملفاتها إلى قسم الملفات الواصلة؟');">
+                            {% csrf_token %}
+                            <input type="hidden" name="from_hub" value="1">
+                            <button type="submit" class="btn btn-sm btn-outline-danger fw-bold">
+                                <i class="fa-solid fa-ban me-1"></i> إلغاء وإرجاع الملفات
+                            </button>
+                        </form>
+                    </div>
+
+                    {% if entry.compatible_incoming %}
+                    <form method="POST" action="{% url 'decisions:pipeline_attach_file' %}" class="d-flex flex-wrap gap-1 align-items-center">
+                        {% csrf_token %}
+                        <input type="hidden" name="meeting_id" value="{{ m.pk }}">
+                        <input type="hidden" name="return_sub" value="3">
+                        <input type="hidden" name="file_type" id="attachReadyType_{{ m.pk }}" value="">
+                        <input type="hidden" name="file_id" id="attachReadyId_{{ m.pk }}" value="">
+                        <select class="form-select form-select-sm w-auto" required
+                                onchange="var p=this.value.split(':'); document.getElementById('attachReadyType_{{ m.pk }}').value=p[0]||''; document.getElementById('attachReadyId_{{ m.pk }}').value=p[1]||'';">
+                            <option value="">+ إضافة ملف إضافي من القسم 1...</option>
+                            {% for cf in entry.compatible_incoming %}
+                            <option value="{{ cf.file_type }}:{{ cf.file_id }}">{{ cf.code }} — {{ cf.title|truncatechars:45 }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-outline-success fw-bold">إضافة</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal: لوحة اختيار أعضاء مجلس الإدارة لدعوتهم (مع كاشف COI المسبق) -->
+        <div class="modal fade" id="inviteBoardModal_{{ m.pk }}" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header bg-dark text-white">
+                        <h6 class="modal-title fw-bold">
+                            <i class="fa-solid fa-users text-warning me-2"></i>
+                            دعوة أعضاء مجلس الإدارة للجلسة ({{ m.display_name }})
+                        </h6>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <form method="POST" action="{% url 'decisions:phase3_invite_members' m.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="from_hub" value="1">
+                        <div class="modal-body">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="text-muted small">اختر أعضاء مجلس الإدارة المراد إرسال دعوة الحضور إليهم (النصاب المطلوب: <strong>{{ entry.quorum_required }}</strong>):</span>
+                                <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 fw-bold"
+                                        onclick="document.querySelectorAll('#inviteBoardModal_{{ m.pk }} input.inv-bm-cb:not(:disabled)').forEach(function(cb){cb.checked=true;});">
+                                    تحديد جميع غير المدعوين
+                                </button>
+                            </div>
+                            <div class="list-group">
+                                {% for bm_row in entry.board_members_coi %}
+                                <label class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2 {% if bm_row.has_coi_hint %}bg-warning bg-opacity-10{% endif %}" style="cursor:pointer;">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <input class="form-check-input inv-bm-cb m-0" type="checkbox" name="member_ids" value="{{ bm_row.user.pk }}"
+                                               {% if bm_row.is_invited %}disabled{% else %}checked{% endif %}>
+                                        <div>
+                                            <strong>{{ bm_row.user.get_full_name|default:bm_row.user.username }}</strong>
+                                            <span class="badge bg-light text-dark border ms-1">{{ bm_row.user.get_role_display }}</span>
+                                            {% if bm_row.has_coi_hint %}
+                                            <span class="badge bg-danger ms-1" title="سيتم حجبه تلقائياً عن التصويت على ملف هذه الجامعة">
+                                                <i class="fa-solid fa-shield-halved me-1"></i> تنبيه COI: ينتمي لـ {{ bm_row.coi_institution_name }}
+                                            </span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        {% if bm_row.is_invited %}
+                                        <span class="badge {% if bm_row.rsvp_code == 'CONFIRMED' or bm_row.rsvp_code == 'ATTENDED' %}bg-success{% elif bm_row.rsvp_code == 'APOLOGIZED' %}bg-danger{% else %}bg-info text-dark{% endif %}">
+                                            مدعو مسبقاً — {{ bm_row.rsvp_status }}
+                                        </span>
+                                        {% else %}
+                                        <span class="badge bg-light text-primary border">متاح للدعوة</span>
+                                        {% endif %}
+                                    </div>
+                                </label>
+                                {% empty %}
+                                <div class="text-muted text-center py-3">لا يوجد أعضاء مجلس إدارة معتمدون في النظام.</div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">إغلاق</button>
+                            <button type="submit" class="btn btn-sm btn-primary fw-bold">
+                                <i class="fa-solid fa-paper-plane me-1"></i> إرسال الدعوات للأعضاء المحددين
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% else %}
+        <div class="alert alert-light border text-center py-5 text-muted mb-0">
+            <i class="fa-solid fa-paper-plane fs-2 mb-2 d-block opacity-50"></i>
+            لا توجد جلسات جاهزة بانتظار الدعوة أو اكتمال النصاب حالياً.
+        </div>
+        {% endif %}
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 4: الجلسات مكتملة النصاب (للبدء) والمنعقدة حالياً          -->
+        <!-- ================================================================== -->
+        {% elif sp.active_sub == 4 %}
+        <!-- 4-أ: الجلسات التي استوفت النصاب وجاهزة لبدء الجلسة والتصويت -->
+        <h6 class="fw-bold text-success mb-2">
+            <i class="fa-solid fa-circle-check me-1"></i>
+            أ) الجلسات مكتملة النصاب والجاهزة للبدء وفتح التصويت السري ({{ sp.quorum_met_meetings|length }})
+        </h6>
+        {% if sp.quorum_met_meetings %}
+        {% for entry in sp.quorum_met_meetings %}
+        {% with m=entry.meeting %}
+        <div class="card border-success mb-3 shadow-sm">
+            <div class="card-header bg-success bg-opacity-10 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div>
+                    <span class="badge bg-dark font-monospace">{{ m.meeting_number }}</span>
+                    <strong class="ms-2">{{ m.title|default:m.meeting_number }}</strong>
+                    <span class="badge {{ entry.scope_meta.badge_cls }} ms-1">{{ m.get_session_scope_display }}</span>
+                    <span class="badge bg-white text-dark border ms-1">{{ entry.agenda_count }} بند</span>
+                </div>
+                <span class="badge bg-success fs-6">النصاب مكتمل ✓ ({{ entry.confirmed_count }} / {{ entry.quorum_required }})</span>
+            </div>
+            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="text-muted">
+                    <strong>التاريخ:</strong> {{ m.meeting_date }} | <strong>المكان:</strong> {{ m.location }}
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                    <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-sm btn-outline-primary fw-bold">
+                        <i class="fa-solid fa-eye me-1"></i> عرض الجلسة
+                    </a>
+                    <form method="POST" action="{% url 'decisions:phase3_start_session' m.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="from_hub" value="1">
+                        <button type="submit" class="btn btn-sm btn-success fw-bold shadow-sm px-3">
+                            <i class="fa-solid fa-play me-1"></i> بدء الجلسة وفتح التصويت السري الآن
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% else %}
+        <div class="alert alert-light border text-muted mb-4">لا توجد جلسات مكتملة النصاب بانتظار البدء حالياً.</div>
+        {% endif %}
+
+        <!-- 4-ب: الجلسات المنعقدة حالياً وقيد التصويت -->
+        <h6 class="fw-bold text-primary border-top pt-3 mb-2">
+            <i class="fa-solid fa-tower-broadcast me-1 text-danger"></i>
+            ب) الجلسات المنعقدة حالياً وقيد التصويت السري ({{ sp.in_session_meetings|length }})
+        </h6>
+        {% if sp.in_session_meetings %}
+        {% for entry in sp.in_session_meetings %}
+        {% with m=entry.meeting %}
+        <div class="card border-primary border-2 mb-3 shadow-sm">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div>
+                    <span class="badge bg-warning text-dark font-monospace">{{ m.meeting_number }}</span>
+                    <strong class="ms-2">{{ m.title|default:m.meeting_number }}</strong>
+                    <span class="badge bg-white text-dark ms-1">{{ m.get_session_scope_display }}</span>
+                </div>
+                <span class="badge bg-success border border-white">منعقدة حالياً — النصاب: {{ entry.confirmed_count }} / {{ entry.quorum_required }}</span>
+            </div>
+            <div class="card-body">
+                {% if entry.live_vote_progress %}
+                <div class="mb-3">
+                    <div class="fw-bold text-dark mb-1"><i class="fa-solid fa-chart-simple text-primary me-1"></i> مؤشر تقدم التصويت السري الحي (بدون كشف الأسماء):</div>
+                    {% for vp in entry.live_vote_progress %}
+                    <div class="mb-2">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span>{{ vp.title|truncatechars:70 }}</span>
+                            <strong class="text-primary">صوّت {{ vp.voted }} من {{ vp.eligible }} أعضاء مؤهلين ({{ vp.pct }}%)</strong>
+                        </div>
+                        <div class="progress" style="height: 8px;">
+                            <div class="progress-bar bg-success" style="width: {{ vp.pct }}%;"></div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="d-flex gap-2 flex-wrap">
+                    <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-sm btn-primary fw-bold">
+                        <i class="fa-solid fa-door-open me-1"></i> فتح قاعة الجلسة والتصويت
+                    </a>
+                    <a href="{% url 'decisions:phase3_analytical_comparison' m.pk %}" target="_blank" class="btn btn-sm btn-outline-info text-dark fw-bold">
+                        <i class="fa-solid fa-code-compare me-1"></i> المقارنة التحليلية
+                    </a>
+                    <form method="POST" action="{% url 'decisions:phase3_end_session' m.pk %}"
+                          onsubmit="return confirm('إنهاء الجلسة وفرز نتائج التصويت السري ونقل التقارير إلى القسم الفرعي الخامس لاتخاذ القرار النهائي؟');">
+                        {% csrf_token %}
+                        <input type="hidden" name="from_hub" value="1">
+                        <button type="submit" class="btn btn-sm btn-danger fw-bold shadow-sm">
+                            <i class="fa-solid fa-stop me-1"></i> إنهاء الجلسة وفرز الأصوات وعرض التقرير
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+        {% endfor %}
+        {% else %}
+        <div class="alert alert-light border text-muted mb-0">لا توجد جلسات منعقدة حالياً.</div>
+        {% endif %}
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 5: ملفات وتقارير نتائج الجلسات واتخاذ القرار النهائي        -->
+        <!-- ================================================================== -->
+        {% elif sp.active_sub == 5 %}
+        <div class="d-flex flex-wrap gap-2 mb-3 pb-2 border-bottom align-items-center">
+            <span class="fw-bold text-muted"><i class="fa-solid fa-filter me-1"></i> تصفية نتائج التصويت حسب النوع:</span>
+            <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=5&scope=all"
+               class="btn btn-xs py-1 px-2 fw-bold {% if sp.scope_filter == 'all' or not sp.scope_filter %}btn-dark{% else %}btn-outline-dark{% endif %}">
+                الكل <span class="badge bg-light text-dark ms-1">{{ sp.result_pending_total }}</span>
+            </a>
+            {% for sc_code, sc_label in sp.scope_choices %}
+            {% if sc_code != 'MIXED' %}
+            <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=5&scope={{ sc_code }}"
+               class="btn btn-xs py-1 px-2 fw-bold {% if sp.scope_filter == sc_code %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                {% if sc_code == 'ACCREDITATION' %}اعتماد <span class="badge bg-light text-dark ms-1">{{ sp.result_counts_by_scope.ACCREDITATION }}</span>
+                {% elif sc_code == 'ESTABLISHMENT' %}استحداث <span class="badge bg-light text-dark ms-1">{{ sp.result_counts_by_scope.ESTABLISHMENT }}</span>
+                {% elif sc_code == 'EXTERNAL_PANEL' %}فرق تقييم م3 <span class="badge bg-light text-dark ms-1">{{ sp.result_counts_by_scope.EXTERNAL_PANEL }}</span>
+                {% elif sc_code == 'GRIEVANCE' %}تظلمات <span class="badge bg-light text-dark ms-1">{{ sp.result_counts_by_scope.GRIEVANCE }}</span>
+                {% elif sc_code == 'COMPLAINT' %}شكاوى ص65 <span class="badge bg-light text-dark ms-1">{{ sp.result_counts_by_scope.COMPLAINT }}</span>
+                {% elif sc_code == 'IMPROVEMENT' %}تحسين ومتابعة <span class="badge bg-light text-dark ms-1">{{ sp.result_counts_by_scope.IMPROVEMENT }}</span>
+                {% elif sc_code == 'POLICIES_STANDARDS' %}لوائح ومعايير <span class="badge bg-light text-dark ms-1">{{ sp.result_counts_by_scope.POLICIES_STANDARDS }}</span>
+                {% endif %}
+            </a>
+            {% endif %}
+            {% endfor %}
+        </div>
+
+        {% if sp.result_rows %}
+        {% for row in sp.result_rows %}
+        <div class="card border-warning mb-3 shadow-sm">
+            <div class="card-header bg-warning bg-opacity-10 d-flex justify-content-between align-items-center flex-wrap gap-2 py-2">
+                <div class="d-flex align-items-center flex-wrap gap-2">
+                    <span class="badge {{ row.scope_meta.badge_cls }}">{{ row.scope_meta.short }}</span>
+                    <span class="badge bg-dark font-monospace">{{ row.meeting.meeting_number }}</span>
+                    <strong class="text-dark">{{ row.item.title }}</strong>
+                </div>
+                <div class="d-flex gap-1 flex-wrap">
+                    <a href="{{ row.results_report_url }}" target="_blank" class="btn btn-xs btn-primary py-1 px-2 fw-bold">
+                        <i class="fa-solid fa-square-poll-vertical me-1"></i> عرض تقرير النتائج
+                    </a>
+                    <a href="{{ row.minutes_print_url }}" target="_blank" class="btn btn-xs btn-outline-dark py-1 px-2 fw-bold">
+                        <i class="fa-solid fa-print me-1"></i> المحضر
+                    </a>
+                </div>
+            </div>
+            <div class="card-body">
+                <!-- خلاصة نتائج التصويت -->
+                {% if row.ballot %}
+                <div class="p-2 rounded bg-light border mb-3">
+                    <div class="fw-bold text-primary mb-1">
+                        نتيجة التصويت السري: <span class="badge bg-dark">{{ row.analytics.final_result_ar }}</span>
+                    </div>
+                    {% if row.analytics and row.analytics.is_tiered %}
+                    <div class="progress mb-1" style="height: 14px;">
+                        {% for t in row.analytics.tiers %}
+                            {% if t.percentage > 0 %}
+                            <div class="progress-bar fw-bold" style="width: {{ t.percentage_str }}%; background-color: {{ t.meta.progress_bg }}; font-size:0.7rem;">
+                                {{ t.short_label }} {{ t.percentage_str }}%
+                            </div>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="d-flex flex-wrap gap-2">
+                        <span class="badge bg-success">موافقة كاملة: {{ row.ballot.votes_full_count }}</span>
+                        <span class="badge bg-warning text-dark">مشروط / تعديل: {{ row.ballot.votes_conditional_count }}</span>
+                        <span class="badge bg-danger">رفض / حفظ: {{ row.ballot.votes_denied_count }}</span>
+                        <span class="badge bg-secondary">امتناع: {{ row.ballot.votes_abstain_count }}</span>
+                    </div>
+                    {% endif %}
+
+                    {% if row.can_resolve_tie %}
+                    <div class="alert alert-danger py-2 px-3 mt-2 mb-0">
+                        <div class="fw-bold mb-1"><i class="fa-solid fa-scale-unbalanced me-1"></i> تعادل أصوات! استخدم الصوت المرجّح لرئيس المجلس (المادة 6):</div>
+                        <form method="POST" action="{% url 'decisions:phase3_resolve_tie' row.ballot.pk %}" class="d-flex flex-wrap gap-2 align-items-center">
+                            {% csrf_token %}
+                            <input type="hidden" name="from_hub" value="1">
+                            <select name="chairperson_tie_break" class="form-select form-select-sm w-auto fw-bold" required>
+                                {% if row.analytics and row.analytics.is_tiered %}
+                                <option value="DIAMOND">ترجيح: ماسي (7 سنوات)</option>
+                                <option value="GOLD" selected>ترجيح: ذهبي (7 سنوات)</option>
+                                <option value="SILVER">ترجيح: فضي مشروط (4 سنوات)</option>
+                                <option value="BRONZE">ترجيح: برونزي مشروط (سنتان)</option>
+                                <option value="DENIED">ترجيح: رفض</option>
+                                {% else %}
+                                <option value="APPROVE">ترجيح الموافقة</option>
+                                <option value="REJECT">ترجيح الرفض</option>
+                                {% endif %}
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-danger fw-bold">اعتماد الصوت المرجّح</button>
+                        </form>
+                    </div>
+                    {% endif %}
+                </div>
+                {% elif row.panel_analytics %}
+                {% with pa=row.panel_analytics %}
+                <div class="p-2 rounded bg-light border mb-3">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <div class="fw-bold text-primary">
+                            نتيجة التصويت الفردي على فريق التقييم الخارجي:
+                            <span class="badge {% if pa.headline_ok %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ pa.headline_result_ar }}</span>
+                        </div>
+                        <span class="badge bg-dark">المصوّتون: {{ pa.unique_voters_count }} / {{ pa.eligible_voters_count }} ({{ pa.turnout_pct_str }}%)</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered bg-white align-middle text-center mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-start">المرشح</th>
+                                    <th>الصفة</th>
+                                    <th>موافق</th>
+                                    <th>معترض</th>
+                                    <th>النتيجة</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for pm in pa.members %}
+                                <tr>
+                                    <td class="text-start fw-bold">{{ pm.name }}</td>
+                                    <td><span class="badge {% if pm.member.is_chair %}bg-dark{% else %}bg-secondary{% endif %}">{{ pm.role_label }}</span></td>
+                                    <td class="text-success fw-bold">{{ pm.approves }} ({{ pm.approve_pct_str }}%)</td>
+                                    <td class="text-danger fw-bold">{{ pm.objects }} ({{ pm.object_pct_str }}%)</td>
+                                    <td><span class="badge {% if pm.verdict_code == 'APPROVED' %}bg-success{% elif pm.verdict_code == 'REJECTED' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ pm.verdict_label }}</span></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {% endwith %}
+                {% endif %}
+
+                <!-- نموذج اتخاذ القرار النهائي المخصص حسب نوع البند -->
+                {% if not row.can_resolve_tie %}
+                    {% if row.file_type == 'dossier' and row.item.application %}
+                    <form method="POST" action="{% url 'decisions:phase3_issue_decision' row.item.application.pk %}" class="p-3 rounded border bg-white">
+                        {% csrf_token %}
+                        <div class="fw-bold text-dark mb-2"><i class="fa-solid fa-stamp text-primary me-1"></i> إصدار قرار الاعتماد النهائي (دليل أبريل 2022م):</div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold small mb-1">القرار:</label>
+                                <select name="decision_type" class="form-select form-select-sm" required>
+                                    <option value="FULL_ACCREDITATION" {% if row.analytics and row.analytics.suggested_decision_type == 'FULL_ACCREDITATION' %}selected{% endif %}>اعتماد كامل</option>
+                                    <option value="CONDITIONAL_ACCREDITATION" {% if row.analytics and row.analytics.suggested_decision_type == 'CONDITIONAL_ACCREDITATION' %}selected{% endif %}>اعتماد مشروط</option>
+                                    <option value="POSTPONED">تأجيل البت</option>
+                                    <option value="DENIED" {% if row.analytics and row.analytics.suggested_decision_type == 'DENIED' %}selected{% endif %}>رفض (+ حظر سنة)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold small mb-1">درجة الشهادة:</label>
+                                <select name="accreditation_tier" class="form-select form-select-sm fw-bold">
+                                    <option value="">— تلقائي حسب التصويت —</option>
+                                    {% for code, label in sp.accreditation_tiers %}
+                                    <option value="{{ code }}" {% if row.ballot and row.ballot.winning_tier == code %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold small mb-1">رقم القرار:</label>
+                                <input type="text" name="decree_number" class="form-control form-control-sm" placeholder="قرار-مجلس-2026-...">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold small mb-1">مدة السريان (سنوات):</label>
+                                <input type="number" name="validity_years" class="form-control form-control-sm" value="{{ row.analytics.suggested_validity_years|default:7 }}" min="0" max="10">
+                            </div>
+                            <div class="col-12">
+                                <input type="text" name="legal_justifications" class="form-control form-control-sm" placeholder="حيثيات ومسوغات القرار النهائي...">
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-dark fw-bold px-4">
+                            <i class="fa-solid fa-stamp me-1"></i> اعتماد وإصدار قرار الاعتماد النهائي
+                        </button>
+                    </form>
+
+                    {% elif row.file_type == 'opening' and row.opening_request %}
+                    <form method="POST" action="{% url 'institutions:opening_board_decision' row.opening_request.pk %}" class="p-3 rounded border border-success bg-white">
+                        {% csrf_token %}
+                        <div class="fw-bold text-success mb-2"><i class="fa-solid fa-door-open me-1"></i> إصدار التوصية الفنية لطلب استحداث البرنامج ({{ row.opening_request.request_number }}):</div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-4">
+                                <select name="board_recommendation" class="form-select form-select-sm fw-bold" required>
+                                    {% for code, label in sp.opening_board_rec_choices %}
+                                    <option value="{{ code }}">{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <input type="text" name="board_decree_ref" class="form-control form-control-sm" placeholder="رقم التوصية الفنية">
+                            </div>
+                            <div class="col-md-5">
+                                <input type="text" name="board_conditions_notes" class="form-control form-control-sm" required placeholder="حيثيات وشروط التوصية الفنية...">
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-success fw-bold">
+                            <i class="fa-solid fa-stamp me-1"></i> اعتماد قرار الاستحداث والرفع للوزير
+                        </button>
+                    </form>
+
+                    {% elif row.file_type == 'panel_proposal' and row.panel_proposal %}
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-2 rounded border border-info bg-white">
+                        <span>حالة مقترح فريق التقييم ({{ row.panel_proposal.proposal_number }}): <strong>{{ row.panel_proposal.get_status_display }}</strong></span>
+                        <div class="d-flex gap-2 flex-wrap">
+                            {% if row.panel_analytics and row.panel_analytics.can_finalize_now %}
+                            <form method="POST" action="{% url 'accreditation:phase3_chairman_finalize_voting' row.panel_proposal.pk %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="from_hub" value="1">
+                                <button type="submit" class="btn btn-sm btn-success fw-bold shadow-sm">
+                                    <i class="fa-solid fa-stamp me-1"></i> اعتماد النتيجة النهائية للفريق وإرسالها لمدير عام الاعتماد
+                                </button>
+                            </form>
+                            {% endif %}
+                            <a href="{% url 'accreditation:caqa_phase3_console' row.panel_proposal.application.pk %}" class="btn btn-sm btn-info text-dark fw-bold">
+                                <i class="fa-solid fa-users-gear me-1"></i> فتح شاشة المرحلة 3
+                            </a>
+                        </div>
+                    </div>
+
+                    {% elif row.file_type == 'grievance' and row.registry_grievance %}
+                    <form method="POST" action="{% url 'grievances:issue_ruling' row.registry_grievance.pk %}" class="p-3 rounded border border-danger bg-white">
+                        {% csrf_token %}
+                        <div class="fw-bold text-danger mb-2"><i class="fa-solid fa-scale-balanced me-1"></i> إصدار قرار التظلم ({{ row.registry_grievance.grievance_number }}) وإرساله لتوقيع القانونية:</div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-4">
+                                <select name="ruling_type" class="form-select form-select-sm fw-bold" required>
+                                    <option value="ACCEPTED_MODIFY_DECISION">قبول التظلم وتعديل قرار الاعتماد (إرجاع الرسوم)</option>
+                                    <option value="ACCEPTED_RE_EVALUATE">قبول التظلم وإعادة التقييم بفريق جديد (إرجاع الرسوم)</option>
+                                    <option value="REJECTED_UPHOLD_DECISION">رفض التظلم وتأييد القرار السابق</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <input type="text" name="final_decree_number" class="form-control form-control-sm" placeholder="رقم قرار التظلم" required>
+                            </div>
+                            <div class="col-md-5">
+                                <input type="text" name="final_resolution_notes" class="form-control form-control-sm" placeholder="حيثيات قرار مجلس الإدارة في التظلم..." required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-danger fw-bold">
+                            <i class="fa-solid fa-gavel me-1"></i> اعتماد قرار التظلم
+                        </button>
+                    </form>
+
+                    {% elif row.file_type == 'complaint' and row.complaint %}
+                    <div class="p-3 rounded border border-dark bg-white">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <span class="fw-bold text-danger"><i class="fa-solid fa-envelope-open-text me-1"></i> قرار الشكوى الرسمية ({{ row.complaint.complaint_number }}) — مهلة 60 يوماً</span>
+                            <a href="{% url 'grievances:complaint_detail' row.complaint.pk %}" class="btn btn-sm btn-danger fw-bold">
+                                <i class="fa-solid fa-gavel me-1"></i> إصدار قرار الشكوى النهائي (ص65)
+                            </a>
+                        </div>
+                    </div>
+
+                    {% elif row.file_type == 'surveillance_cycle' or row.file_type == 'improvement_plan' %}
+                    <div class="p-3 rounded border border-warning bg-white">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <strong class="text-dark"><i class="fa-solid fa-arrows-spin text-warning me-1"></i> قرار التحسين والمتابعة وتحديث شهادة الاعتماد:</strong>
+                            {% if row.surveillance_cycle %}
+                            <a href="{% url 'surveillance:cycle_detail' row.surveillance_cycle.decision.pk %}" class="btn btn-sm btn-warning text-dark fw-bold">
+                                <i class="fa-solid fa-gavel me-1"></i> اعتماد قرار دورة التحسين السداسية
+                            </a>
+                            {% elif row.improvement_plan %}
+                            <form method="POST" action="{% url 'decisions:chairman_decide_improvement_plan' row.improvement_plan.pk %}" class="d-flex gap-2 align-items-center flex-wrap">
+                                {% csrf_token %}
+                                <select name="plan_decision" class="form-select form-select-sm w-auto fw-bold">
+                                    <option value="APPROVED_BY_COUNCIL">اعتماد خطة التحسين رسمياً</option>
+                                    <option value="FOLLOWUP_REQUIRED">اعتماد مع متابعة ميدانية</option>
+                                    <option value="NEEDS_REVISION">إعادة للتعديل</option>
+                                    <option value="COMPLETED">إغلاق خطة التحسين</option>
+                                </select>
+                                <input type="text" name="approval_notes" class="form-control form-control-sm w-auto" placeholder="ملاحظات المجلس...">
+                                <button type="submit" class="btn btn-sm btn-success fw-bold">اعتماد الخطة</button>
+                            </form>
+                            {% endif %}
+                        </div>
+
+                        {% with target_dec=row.surveillance_cycle.decision|default:row.improvement_plan.decision %}
+                        {% if target_dec %}
+                        <form method="POST" action="{% url 'decisions:pipeline_certificate_tier_decision' target_dec.pk %}" class="border-top pt-2 mt-2 row g-2 align-items-end">
+                            {% csrf_token %}
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold mb-1">قرار شهادة الاعتماد:</label>
+                                <select name="certificate_action" class="form-select form-select-sm fw-bold" required>
+                                    <option value="MAINTAIN">استمرار سريان الشهادة الحالية</option>
+                                    <option value="CHANGE_TIER">تغيير درجة شهادة الاعتماد</option>
+                                    <option value="SUSPEND">تعليق الشهادة مؤقتاً</option>
+                                    <option value="REVOKE">سحب وإلغاء الشهادة</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold mb-1">الدرجة الجديدة (عند التغيير):</label>
+                                <select name="new_accreditation_tier" class="form-select form-select-sm">
+                                    <option value="">— اختر الدرجة —</option>
+                                    <option value="DIAMOND">ماسي (7 سنوات)</option>
+                                    <option value="GOLD">ذهبي (7 سنوات)</option>
+                                    <option value="SILVER">فضي مشروط (4 سنوات)</option>
+                                    <option value="BRONZE">برونزي مشروط (سنتان)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold mb-1">رقم القرار / المبرر:</label>
+                                <input type="text" name="decision_notes" class="form-control form-control-sm" placeholder="حيثيات قرار الشهادة...">
+                            </div>
+                            <div class="col-md-3">
+                                <button type="submit" class="btn btn-sm btn-dark w-100 fw-bold">
+                                    <i class="fa-solid fa-certificate me-1"></i> تنفيذ قرار الشهادة
+                                </button>
+                            </div>
+                        </form>
+                        {% endif %}
+                        {% endwith %}
+                    </div>
+
+                    {% elif row.file_type == 'policy' and row.policy %}
+                    <form method="POST" action="{% url 'decisions:chairman_approve_policy' row.policy.pk %}" class="p-3 rounded border border-primary bg-white d-flex flex-wrap gap-2 align-items-center justify-content-between">
+                        {% csrf_token %}
+                        <strong><i class="fa-solid fa-book-bookmark text-primary me-1"></i> المصادقة النهائية على اللائحة: {{ row.policy.title }} (v{{ row.policy.version_number }})</strong>
+                        <div class="d-flex gap-2">
+                            <button type="submit" name="policy_action" value="APPROVE" class="btn btn-sm btn-primary fw-bold">
+                                <i class="fa-solid fa-stamp me-1"></i> اعتماد وإقرار اللائحة رسمياً
+                            </button>
+                            <button type="submit" name="policy_action" value="RETURN" class="btn btn-sm btn-outline-danger fw-bold">
+                                إعادة بملاحظات
+                            </button>
+                        </div>
+                    </form>
+
+                    {% elif row.file_type == 'standard_version' and row.standard_version %}
+                    <form method="POST" action="{% url 'decisions:pipeline_decide_standard_version' row.standard_version.pk %}" class="p-3 rounded border border-secondary bg-white row g-2 align-items-end">
+                        {% csrf_token %}
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold mb-1">قرار دليل المعايير ({{ row.standard_version.title }}):</label>
+                            <select name="standard_action" class="form-select form-select-sm fw-bold">
+                                <option value="ACTIVATE">اعتماد وتفعيل الدليل رسمياً</option>
+                                <option value="APPROVE">اعتماد من المجلس (بانتظار المصادقة الوزارية)</option>
+                                <option value="RETURN">إعادة للمراجعة</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">رقم القرار:</label>
+                            <input type="text" name="adoption_decree" class="form-control form-control-sm" placeholder="قرار-معايير-2026-...">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">ملاحظات:</label>
+                            <input type="text" name="decision_notes" class="form-control form-control-sm" placeholder="ملاحظات الاعتماد...">
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-sm btn-dark w-100 fw-bold">اعتماد القرار</button>
+                        </div>
+                    </form>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="alert alert-light border text-center py-5 text-muted mb-0">
+            <i class="fa-solid fa-stamp fs-2 mb-2 d-block opacity-50"></i>
+            لا توجد تقارير نتائج جلسات معلّقة بانتظار القرار النهائي ضمن هذا التصنيف حالياً.
+        </div>
+        {% endif %}
+
+        <!-- ================================================================== -->
+        <!-- الفرعي 6: الأرشيف (الجلسات المختتمة بالكامل والملغاة ومحاضرها)    -->
+        <!-- ================================================================== -->
+        {% elif sp.active_sub == 6 %}
+        {% if sp.archived_meetings %}
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>رقم واسم الجلسة</th>
+                        <th>التصنيف التخصصي</th>
+                        <th>التاريخ</th>
+                        <th>البنود</th>
+                        <th>الحالة</th>
+                        <th class="text-center">التقارير والمحاضر</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in sp.archived_meetings %}
+                    {% with m=entry.meeting %}
+                    <tr>
+                        <td>
+                            <span class="font-monospace fw-bold text-dark">{{ m.meeting_number }}</span>
+                            {% if m.title %}<div class="text-muted small">{{ m.title }}</div>{% endif %}
+                        </td>
+                        <td><span class="badge {{ entry.scope_meta.badge_cls }}">{{ m.get_session_scope_display }}</span></td>
+                        <td class="font-monospace">{{ m.meeting_date }}</td>
+                        <td class="text-center"><span class="badge bg-light text-dark border">{{ entry.agenda_count }}</span></td>
+                        <td>
+                            <span class="badge {% if m.status == 'CANCELLED' %}bg-danger{% else %}bg-dark{% endif %}">{{ m.get_status_display }}</span>
+                        </td>
+                        <td class="text-center">
+                            <div class="btn-group btn-group-sm">
+                                <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-outline-primary">القاعة</a>
+                                {% if m.status != 'CANCELLED' %}
+                                <a href="{% url 'decisions:phase3_session_results_report' m.pk %}" target="_blank" class="btn btn-outline-success">تقرير النتائج</a>
+                                <a href="{% url 'decisions:meeting_minutes_print' m.pk %}" target="_blank" class="btn btn-outline-dark">طباعة المحضر</a>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endwith %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="alert alert-light border text-center py-5 text-muted mb-0">لا توجد جلسات مؤرشفة أو ملغاة بعد.</div>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+
+<!-- ====================================================================== -->
+<!-- Modal 1: إنشاء جلسة جديدة وحفظها في القسم الفرعي الثاني (مسودة)       -->
+<!-- ====================================================================== -->
+<div class="modal fade" id="createDraftMeetingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header text-white" style="background: linear-gradient(90deg, #1b1138, #3b1d6a);">
+                <h5 class="modal-title fw-bold">
+                    <i class="fa-solid fa-calendar-plus text-warning me-2"></i>
+                    إنشاء جلسة جديدة وحفظها (القسم الفرعي الثاني)
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{% url 'decisions:pipeline_create_draft_meeting' %}">
+                {% csrf_token %}
+                <div class="modal-body row g-3 small">
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">اسم / عنوان الجلسة: <span class="text-danger">*</span></label>
+                        <input type="text" name="title" class="form-control" placeholder="مثال: جلسة اعتماد البرامج الهندسية 2026" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">رقم الجلسة: <span class="text-danger">*</span></label>
+                        <input type="text" name="meeting_number" class="form-control font-monospace fw-bold" value="{{ sp.suggested_meeting_number }}" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">التصنيف التخصصي للجلسة (نوع الملفات المقبولة): <span class="text-danger">*</span></label>
+                        <select name="session_scope" id="createDraftScopeSelect" class="form-select fw-bold" required>
+                            {% for sc_code, sc_label in sp.scope_choices %}
+                            <option value="{{ sc_code }}">{{ sc_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">نوع الانعقاد:</label>
+                        <select name="meeting_type" class="form-select">
+                            {% for mt_code, mt_label in sp.meeting_type_choices %}
+                            <option value="{{ mt_code }}">{{ mt_label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">تاريخ البدء المقترح: <span class="text-danger">*</span></label>
+                        <input type="date" name="meeting_date" class="form-control" value="{{ sp.today_date|date:'Y-m-d' }}" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">وقت البدء:</label>
+                        <input type="time" name="meeting_time" class="form-control" value="10:00">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">عدد النصاب المطلوب (≥ 2): <span class="text-danger">*</span></label>
+                        <input type="number" name="quorum_required" class="form-control fw-bold" min="2" value="3" required>
+                        <div class="form-check mt-1">
+                            <input class="form-check-input" type="checkbox" name="use_dynamic_quorum" value="1" id="createDynQuorum">
+                            <label class="form-check-label small text-primary" for="createDynQuorum">نصاب ديناميكي (50% + 1)</label>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">مكان الانعقاد:</label>
+                        <input type="text" name="location" class="form-control" value="مقر مجلس الاعتماد الأكاديمي - قاعة الاجتماعات الرئيسية">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-bold">أمين سر / مقرر الجلسة (بدون تصويت):</label>
+                        <select name="secretary_user_id" class="form-select">
+                            <option value="">— بدون تعيين مقرر —</option>
+                            {% for su in sp.available_secretaries %}
+                            <option value="{{ su.pk }}">{{ su.get_full_name|default:su.username }} ({{ su.get_role_display }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-bold">رابط الاجتماع المرئي الآمن (اختياري):</label>
+                        <input type="url" name="meeting_link" class="form-control" placeholder="https://meet.caqa.ye/...">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-bold">ملاحظات / جدول أعمال تمهيدي (اختياري):</label>
+                        <textarea name="meeting_agenda" class="form-control" rows="2" placeholder="تُضاف البنود تلقائياً عند إدراج الملفات من القسم الفرعي الأول..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">إلغاء</button>
+                    <button type="submit" class="btn btn-warning text-dark fw-bold px-4">
+                        <i class="fa-solid fa-floppy-disk me-1"></i> حفظ الجلسة في القسم الفرعي الثاني
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ====================================================================== -->
+<!-- Modal 2: إرجاع ملف واصل إلى الجهة المرسلة بسبب مكتوب                  -->
+<!-- ====================================================================== -->
+<div class="modal fade" id="returnIncomingFileModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header bg-danger text-white">
+                <h6 class="modal-title fw-bold"><i class="fa-solid fa-rotate-left me-2"></i> إرجاع ملف إلى الجهة المرسلة للاستكمال</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{% url 'decisions:pipeline_return_file' %}">
+                {% csrf_token %}
+                <input type="hidden" name="file_type" id="retFileTypeInput" value="">
+                <input type="hidden" name="file_id" id="retFileIdInput" value="">
+                <div class="modal-body small">
+                    <div class="alert alert-light border fw-bold mb-2" id="retFileTitleLabel">—</div>
+                    <label class="form-label fw-bold">سبب الإرجاع والملاحظات المطلوب استكمالها (إلزامي): <span class="text-danger">*</span></label>
+                    <textarea name="return_reason" class="form-control" rows="3" required placeholder="اكتب بوضوح النواقص أو التعديلات المطلوبة من الجهة المرسلة قبل إعادة الرفع لجلسة المجلس..."></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">إلغاء</button>
+                    <button type="submit" class="btn btn-sm btn-danger fw-bold">تأكيد إرجاع الملف وإشعار المرسل</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openCreateDraftModal(scopeCode) {
+    var sel = document.getElementById('createDraftScopeSelect');
+    if (sel && scopeCode) { sel.value = scopeCode; }
+    var el = document.getElementById('createDraftMeetingModal');
+    if (el && window.bootstrap) { bootstrap.Modal.getOrCreateInstance(el).show(); }
+}
+function openReturnFileModal(fileType, fileId, label) {
+    document.getElementById('retFileTypeInput').value = fileType;
+    document.getElementById('retFileIdInput').value = fileId;
+    document.getElementById('retFileTitleLabel').textContent = label;
+    var el = document.getElementById('returnIncomingFileModal');
+    if (el && window.bootstrap) { bootstrap.Modal.getOrCreateInstance(el).show(); }
+}
+</script>
+{% endwith %}

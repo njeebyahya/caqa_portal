@@ -31,10 +31,10 @@ from .secretariat_hub_views import _sync_legacy_applications_into_hub, _log_sec_
 
 
 def _is_dg_evaluation_operator(user):
-    """Strictly ONLY DG_EVALUATION (or system superuser)."""
+    """تم دمج مهام التقييم والمراجعة الخارجية ضمن مدير عام الاعتماد والترخيص (DG_ACCREDITATION)."""
     return bool(
         user and user.is_authenticated and (
-            user.role == User.Roles.DG_EVALUATION or user.is_superuser
+            user.role == User.Roles.DG_ACCREDITATION or user.is_superuser
         )
     )
 
@@ -42,13 +42,19 @@ def _is_dg_evaluation_operator(user):
 @login_required
 def dg_evaluation_hub_dashboard(request):
     """
-    غرفة عمليات وبوابة مدير عام التقييم والمراجعة الخارجية (5 أقسام).
-    محصورة حصراً بدور DG_EVALUATION (أو مدير النظام).
+    تم إلغاء دور وبوابة مدير عام التقييم والمراجعة الخارجية ودمج كامل اختصاصاته
+    ضمن بوابة مدير عام الاعتماد والترخيص (DG_ACCREDITATION).
+    يُحوَّل مدير عام الاعتماد تلقائياً إلى بوابته الموحدة، ويُمنع غير المصرح لهم.
     """
     if not _is_dg_evaluation_operator(request.user):
         return HttpResponseForbidden(
-            "غير مصرح لك: بوابة مدير عام التقييم والمراجعة الخارجية (5 أقسام) مخصصة حصراً لمدير عام التقييم والمراجعة الخارجية."
+            "غير مصرح لك: تم دمج مهام المراجعة الخارجية ضمن بوابة مدير عام الاعتماد والترخيص."
         )
+    messages.info(
+        request,
+        "تم دمج مهام المراجعة الخارجية وتشكيل الفرق وخطط الزيارات ضمن بوابة مدير عام الاعتماد والترخيص."
+    )
+    return redirect('accreditation:dg_accreditation_hub')
 
     _sync_legacy_applications_into_hub()
 
@@ -140,8 +146,8 @@ def dg_evaluation_hub_dashboard(request):
         'application__institution', 'application__review_team__chairperson'
     ).order_by('-start_date')[:30]
     my_action_logs = SecretariatActionLog.objects.filter(
-        Q(target_role=User.Roles.DG_EVALUATION) |
-        Q(actor__role=User.Roles.DG_EVALUATION) |
+        Q(target_role=User.Roles.DG_ACCREDITATION) |
+        Q(actor__role=User.Roles.DG_ACCREDITATION) |
         Q(action_code__startswith='DG_EVAL_')
     ).select_related('actor', 'application__institution').order_by('-created_at')[:35]
 
@@ -151,7 +157,12 @@ def dg_evaluation_hub_dashboard(request):
 
     sec1_opening_visits = OpeningRequest.objects.filter(
         stage__in=[
+            OpeningRequest.Stage.STAGE_3_DESK_REVIEW,
+            OpeningRequest.Stage.STAGE_4_COMMITTEE_ASSIGNMENT,
+            OpeningRequest.Stage.STAGE_4_COI_PENDING,
+            OpeningRequest.Stage.STAGE_4_VISIT_PLAN,
             OpeningRequest.Stage.STAGE_4_SITE_VISIT,
+            OpeningRequest.Stage.STAGE_4_DG_TECHNICAL_REVIEW,
             OpeningRequest.Stage.STAGE_5_CONDITIONAL_VERIFICATION,
         ]
     ).select_related('institution', 'target_college').prefetch_related('technical_committee').order_by('-updated_at')
@@ -247,6 +258,12 @@ def dg_eval_endorse_final_report(request, pk):
         )
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    from .views import _is_rebuilt_6phase_application
+    if _is_rebuilt_6phase_application(application):
+        return HttpResponseForbidden(
+            "مسار قديم مقفل: تم دمج مهام المراجعة الخارجية وتحديث دورة الاعتماد (المراحل السبع أ–خ)؛ "
+            "يُرفع التقرير النهائي عبر شاشة المرحلتين 4 و5 ثم لجنة المراجعة الفنية في المرحلة (ح) والملف الجامع (خ)."
+        )
     if application.status in [
         ApplicationStatus.FULL_ACCREDITATION,
         ApplicationStatus.CONDITIONAL_ACCREDITATION,

@@ -8,11 +8,15 @@
         <h3 class="fw-bold text-dark mb-1"><i class="fa-solid fa-scale-balanced text-warning me-2"></i> سجل جلسات مجلس الإدارة وقرارات الاعتماد الأكاديمي</h3>
         <p class="text-muted mb-0">المرحلة 6: القرارات الوزارية والمؤسسية الصادرة بمنح الاعتماد الكامل والمشروط</p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         {% if can_create_meeting %}
-        <button type="button" class="btn btn-warning fw-bold text-dark shadow-sm" data-bs-toggle="modal" data-bs-target="#newMeetingModal">
-            <i class="fa-solid fa-calendar-plus me-1"></i> إنشاء جلسة مجلس إدارة جديدة
-        </button>
+        <a href="{% url 'decisions:chairman_hub' %}?section=1&sub=2" class="btn btn-warning fw-bold text-dark shadow-sm">
+            <i class="fa-solid fa-people-roof me-1"></i> إدارة الجلسات والتصويت والقرارات (المنظومة الموحّدة)
+        </a>
+        {% elif is_board_or_chair %}
+        <a href="{% url 'decisions:board_member_hub' %}?section=1&sub=1" class="btn btn-primary fw-bold shadow-sm">
+            <i class="fa-solid fa-people-roof me-1"></i> بوابة جلسات عضو المجلس
+        </a>
         {% endif %}
         <a href="{% url 'decisions:sovereign_transactions_list' %}" class="btn btn-outline-primary fw-bold shadow-sm">
             <i class="fa-solid fa-folder-tree me-1"></i> السجل العام للمعاملات والمذكرات السيادية
@@ -41,9 +45,15 @@
                 {% for m in meetings %}
                 <tr>
                     <td>
-                        <a href="{% url 'decisions:meeting_detail' m.pk %}" class="fw-bold text-primary text-decoration-none">
+                        {% if is_board_or_chair %}
+                        <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="fw-bold text-primary text-decoration-none">
                             {{ m.meeting_number }}
                         </a>
+                        {% else %}
+                        <a href="{% url 'decisions:meeting_minutes_print' m.pk %}" class="fw-bold text-primary text-decoration-none">
+                            {{ m.meeting_number }}
+                        </a>
+                        {% endif %}
                         <div>
                             <span class="badge {% if m.meeting_type == 'ORDINARY' %}bg-primary{% else %}bg-danger{% endif %} text-white" style="font-size: 0.75rem;">
                                 {{ m.get_meeting_type_display }}
@@ -64,9 +74,15 @@
                     </td>
                     <td><span class="badge bg-secondary">{{ m.decisions.count }} قرار</span></td>
                     <td>
-                        <a href="{% url 'decisions:meeting_detail' m.pk %}" class="btn btn-sm btn-outline-primary">
-                            <i class="fa-solid fa-eye me-1"></i> التفاصيل والاقتراع
+                        {% if is_board_or_chair %}
+                        <a href="{% url 'decisions:phase3_meeting_room' m.pk %}" class="btn btn-sm btn-outline-primary fw-bold">
+                            <i class="fa-solid fa-door-open me-1"></i> قاعة الجلسة الموحّدة
                         </a>
+                        {% else %}
+                        <a href="{% url 'decisions:meeting_minutes_print' m.pk %}" class="btn btn-sm btn-outline-secondary">
+                            <i class="fa-solid fa-file-lines me-1"></i> المحضر والتقرير (أرشفة)
+                        </a>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}

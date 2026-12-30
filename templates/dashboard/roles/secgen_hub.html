@@ -16,7 +16,7 @@
                     بوابة أمين عام الأمانة العامة (4 أقسام)
                 </h4>
                 <p class="mb-0 small text-white-75">
-                    تجميع ملفات التقييم الجامعة الواردة من القسم التاسع بالسكرتارية ورفعها لرئيس المجلس، الرقابة التنفيذية على الإدارات، ومتابعة تنفيذ قرارات المجلس.
+                    الإشراف الإداري والتنفيذي والتنسيقي على الإدارات العامة، مراجعة جداول أعمال ومحاضر جلسات المجلس، ومتابعة تنفيذ قرارات المجلس والاتفاقيات والزيارات (دون تدخل في التقييم الفني التخصصي).
                 </p>
             </div>
             <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -30,6 +30,8 @@
             </div>
         </div>
     </div>
+
+    {% include 'accreditation/includes/caqa_6phase_hub_panel.html' %}
 
     <div class="row g-3">
         <!-- Sidebar: 4 Departments -->
@@ -62,13 +64,119 @@
         <div class="col-lg-9">
 
             <!-- ============================================================== -->
-            <!-- القسم 1: الملفات الجاهزة وتجميع ملف التقييم الجامع              -->
+            <!-- القسم 1: الإشراف التنفيذي لدورة التقييم + الافتتاح + التحسين   -->
             <!-- ============================================================== -->
             {% if active_section == 1 %}
+            <!-- لوحة المتابعة الإشرافية التنسيقية للمراحل الست (قراءة ومتابعة بدون تقييم فني) -->
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fa-solid fa-eye me-2 text-warning"></i> المتابعة الإشرافية والتنسيقية لدورة الاعتماد المحدّثة (الاتفاقيات، الدعم الفني، الفرق، والزيارات)</span>
+                    <span class="badge bg-warning text-dark">إشراف تنفيذي — بدون فحص فني أو تصويت</span>
+                </div>
+                <div class="card-body small">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="border rounded p-2 h-100 bg-light">
+                                <div class="fw-bold text-primary mb-2"><i class="fa-solid fa-handshake me-1"></i> اتفاقيات التقييم والاعتماد ({{ sg_agreements|length }})</div>
+                                {% for agr in sg_agreements|slice:":6" %}
+                                <div class="d-flex justify-content-between align-items-center bg-white border rounded px-2 py-1 mb-1">
+                                    <span><strong class="font-monospace">{{ agr.agreement_number }}</strong> — {{ agr.application.institution.name }}</span>
+                                    <a href="{% url 'accreditation:caqa_phase1_console' agr.application.pk %}" class="badge bg-primary text-decoration-none">{{ agr.get_status_display }}</a>
+                                </div>
+                                {% empty %}<div class="text-muted">لا توجد اتفاقيات مسجلة بعد.</div>{% endfor %}
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded p-2 h-100 bg-light">
+                                <div class="fw-bold text-warning-emphasis mb-2"><i class="fa-solid fa-hands-helping me-1"></i> اتفاقيات وفرق الدعم الفني ({{ sg_tech_supports|length }})</div>
+                                {% for ts in sg_tech_supports|slice:":6" %}
+                                <div class="d-flex justify-content-between align-items-center bg-white border rounded px-2 py-1 mb-1">
+                                    <span><strong class="font-monospace">{{ ts.engagement_number }}</strong> — {{ ts.application.institution.name }}</span>
+                                    <a href="{% url 'accreditation:technical_support_console' ts.application.pk %}" class="badge bg-warning text-dark text-decoration-none">{{ ts.get_status_display }}</a>
+                                </div>
+                                {% empty %}<div class="text-muted">لا توجد ملفات دعم فني حالياً.</div>{% endfor %}
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded p-2 h-100 bg-light">
+                                <div class="fw-bold text-info-emphasis mb-2"><i class="fa-solid fa-users-gear me-1"></i> مقترحات وجلسات اعتماد الفرق ({{ sg_panel_proposals|length }})</div>
+                                {% for prop in sg_panel_proposals|slice:":6" %}
+                                <div class="d-flex justify-content-between align-items-center bg-white border rounded px-2 py-1 mb-1">
+                                    <span><strong class="font-monospace">{{ prop.proposal_number }}</strong> — {{ prop.application.institution.name }}</span>
+                                    <a href="{% url 'accreditation:caqa_phase3_console' prop.application.pk %}" class="badge bg-info text-dark text-decoration-none">{{ prop.get_status_display }}</a>
+                                </div>
+                                {% empty %}<div class="text-muted">لا توجد مقترحات فرق مسجلة بعد.</div>{% endfor %}
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded p-2 h-100 bg-light">
+                                <div class="fw-bold text-success mb-2"><i class="fa-solid fa-calendar-check me-1"></i> تأمين ومتابعة الزيارات الميدانية ({{ sg_site_visits|length }})</div>
+                                {% for v in sg_site_visits|slice:":6" %}
+                                <div class="d-flex justify-content-between align-items-center bg-white border rounded px-2 py-1 mb-1">
+                                    <span><strong>{{ v.application.institution.name }}</strong> ({{ v.start_date }})</span>
+                                    <a href="{% url 'accreditation:caqa_phase4_5_console' v.application.pk %}" class="badge bg-success text-decoration-none">{{ v.get_status_display }}</a>
+                                </div>
+                                {% empty %}<div class="text-muted">لا توجد زيارات ميدانية مجدولة بعد.</div>{% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- مهامي كـ«منسّق المجلس مع المؤسسة» في المرحلة (ت — دليل 2022م ص58) -->
+            {% if sg_coordinator_teams %}
+            <div class="card border-info shadow-sm mb-3">
+                <div class="card-header bg-info text-dark fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fa-solid fa-handshake me-1"></i> مهامي كمنسّق المجلس مع المؤسسات (المرحلة ت — دليل 2022م ص58)</span>
+                    <span class="badge bg-dark">{{ sg_coordinator_teams|length }} ملف</span>
+                </div>
+                <div class="card-body small p-2">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>رقم الطلب</th><th>المؤسسة</th><th>رئيس فريق المراجعة الأولية</th><th>مهلة التقرير الأولي</th><th>حالة قناة الشواهد الإضافية</th><th>الإجراء</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for item in sg_coordinator_teams %}
+                                {% with pt=item.team %}
+                                <tr>
+                                    <td class="font-monospace fw-bold">{{ pt.application.application_number }}</td>
+                                    <td>{{ pt.application.institution.name }}</td>
+                                    <td>{{ pt.chair_user.get_full_name|default:pt.chair_user.username }}</td>
+                                    <td class="font-monospace">{{ pt.preliminary_due_date|date:"Y-m-d"|default:"—" }}</td>
+                                    <td>
+                                        {% if item.to_forward %}
+                                        <span class="badge bg-danger">{{ item.to_forward }} بانتظار الإحالة للجامعة</span>
+                                        {% endif %}
+                                        {% if item.uni_replied %}
+                                        <span class="badge bg-warning text-dark">{{ item.uni_replied }} رد جامعة بانتظار التسليم للفريق</span>
+                                        {% endif %}
+                                        {% if item.awaiting_uni %}
+                                        <span class="badge bg-primary">{{ item.awaiting_uni }} محال للجامعة (قيد المتابعة)</span>
+                                        {% endif %}
+                                        {% if not item.to_forward and not item.uni_replied and not item.awaiting_uni %}
+                                        <span class="badge bg-secondary">لا توجد طلبات معلقة حالياً</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <a href="{% url 'accreditation:caqa_phase4_5_console' pt.application.pk %}#coordinatorBox" class="btn btn-sm btn-info text-dark fw-bold py-0">
+                                            إدارة قناة التنسيق
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% endwith %}
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
-                    <span><i class="fa-solid fa-folder-plus me-2"></i> القسم الأول: الملفات والتقارير الجاهزة وتجميع ملف التقييم الجامع</span>
-                    <span class="badge bg-white text-primary">وارد من القسم 9 بالسكرتارية</span>
+                    <span><i class="fa-solid fa-folder-plus me-2"></i> القسم الأول: الملفات الجامعة، طلبات الافتتاح، ودورات التحسين</span>
+                    <span class="badge bg-white text-primary">مكتب أمين عام المجلس</span>
                 </div>
                 <div class="card-body">
                     <div class="alert alert-info py-2 small mb-3">
@@ -94,7 +202,7 @@
                             <div class="d-flex gap-2 flex-wrap mb-3">
                                 <a href="{% url 'accreditation:application_report' app.pk %}" class="badge {% if d.dg_acc_sent %}bg-success{% else %}bg-secondary{% endif %} text-decoration-none p-2">1. تقرير الطلب الموقع والتكلفة {% if d.dg_acc_sent %}✓{% endif %}</a>
                                 <a href="{% url 'accreditation:self_study_report_view' app.pk %}" class="badge {% if d.dg_acc_sent %}bg-success{% else %}bg-secondary{% endif %} text-decoration-none p-2">2. التقييم الذاتي والشواهد ({{ app.evidences.count }}) {% if d.dg_acc_sent %}✓{% endif %}</a>
-                                <a href="{% url 'accreditation:final_external_report_detail' app.pk %}" class="badge {% if d.dg_eval_sent %}bg-success{% else %}bg-secondary{% endif %} text-decoration-none p-2">3. التقرير الخارجي النهائي {% if d.dg_eval_sent %}✓{% endif %}</a>
+                                <a href="{% url 'accreditation:caqa_phase4_5_console' app.pk %}" class="badge {% if app.external_report or app.final_evaluation_report %}bg-success{% else %}bg-secondary{% endif %} text-decoration-none p-2">3. التقرير الخارجي النهائي {% if app.external_report or app.final_evaluation_report %}✓{% endif %}</a>
                                 <span class="badge {% if d.is_financially_cleared %}bg-success{% else %}bg-warning text-dark{% endif %} p-2">4. الإخلاء المالي {% if d.is_financially_cleared %}معتمد ✓{% else %}قيد التأكيد{% endif %}</span>
                             </div>
 
@@ -269,6 +377,37 @@
                     <div class="alert alert-light border text-muted mb-4">لا توجد تظلمات جاهزة للرفع للمجلس حالياً.</div>
                     {% endif %}
 
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-top pt-3 mb-2">
+                        <h6 class="fw-bold text-danger mb-0">
+                            1أ. متابعة الشكاوى الرسمية ضد المؤسسات المعتمدة — دليل أبريل 2022 ص64–65 ({{ sg_complaints|length }})
+                            {% if sg_open_complaints_count %}<span class="badge bg-danger ms-1">{{ sg_open_complaints_count }} مفتوحة</span>{% endif %}
+                        </h6>
+                        <a href="{% url 'grievances:complaints_list' %}" class="btn btn-sm btn-outline-danger py-0 fw-bold">سجل الشكاوى الكامل</a>
+                    </div>
+                    {% if sg_complaints %}
+                    <div class="table-responsive mb-4">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>رقم الشكوى</th><th>المؤسسة</th><th>الموضوع</th><th>المهل (14 / 10 / 60 يوم)</th><th>الحالة</th><th>عرض</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for c in sg_complaints %}
+                                <tr>
+                                    <td class="font-monospace fw-bold"><a href="{% url 'grievances:complaint_detail' c.pk %}">{{ c.complaint_number }}</a></td>
+                                    <td>{{ c.institution.name }}</td>
+                                    <td>{{ c.subject|truncatechars:50 }}</td>
+                                    <td class="font-monospace" style="font-size:0.75rem;">بت المجلس: {{ c.council_decision_deadline|date:"Y-m-d"|default:"—" }}</td>
+                                    <td><span class="badge {% if 'RESOLVED' in c.status %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ c.get_status_display }}</span></td>
+                                    <td><a href="{% url 'grievances:complaint_detail' c.pk %}" class="btn btn-xs btn-outline-danger py-0 px-2">متابعة</a></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-light border text-muted mb-4">لا توجد شكاوى رسمية مسجلة حالياً.</div>
+                    {% endif %}
+
                     <h6 class="fw-bold text-primary mb-2">2. اللوائح والسياسات العامة ({{ sec2_policies|length }})</h6>
                     {% if sec2_policies %}
                     <div class="table-responsive mb-4">
@@ -393,7 +532,7 @@
                                     <tbody>
                                         {% for sv in sec3_pending_standards %}
                                         <tr>
-                                            <td class="fw-bold">{{ sv.title }} <span class="badge bg-light text-dark border">{{ sv.version_code }}</span></td>
+                                            <td class="fw-bold">{{ sv.title }} <span class="badge bg-light text-dark border">{{ sv.version_number }}</span></td>
                                             <td>{{ sv.get_track_display }}</td>
                                             <td><span class="badge bg-warning text-dark">{{ sv.get_status_display }}</span></td>
                                         </tr>
@@ -408,6 +547,103 @@
                     </div>
                 </div>
             </div>
+
+            <!-- متابعة تنفيذية للاتفاقيات (A4/Word)، لجان المراجعة الفنية (ص61–62)، والزيارات الـ 7 الرسمية (ص66–68) -->
+            <div class="row g-3 mb-3">
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center py-2">
+                            <span><i class="fa-solid fa-file-contract me-1"></i> متابعة اتفاقيات التقييم والاعتماد ({{ sg_agreements|length }})</span>
+                            <span class="badge bg-light text-dark">الطباعة A4 / Word</span>
+                        </div>
+                        <div class="card-body p-0 small">
+                            {% if sg_agreements %}
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr><th>الاتفاقية</th><th>الجامعة</th><th>الحالة</th><th>الوثيقة</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for ag in sg_agreements %}
+                                        <tr>
+                                            <td class="font-monospace fw-bold">{{ ag.agreement_number }}</td>
+                                            <td>{{ ag.application.institution.name }}</td>
+                                            <td><span class="badge bg-info text-dark">{{ ag.get_status_display|truncatechars:24 }}</span></td>
+                                            <td>
+                                                <a href="{% url 'accreditation:phase1_agreement_document' ag.application.pk %}" target="_blank" class="btn btn-xs btn-outline-dark py-0 px-1">A4</a>
+                                                <a href="{% url 'accreditation:phase1_agreement_document' ag.application.pk %}?download=doc" class="btn btn-xs btn-outline-primary py-0 px-1">Word</a>
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {% else %}
+                            <div class="p-3 text-muted">لا توجد اتفاقيات مسجلة بعد.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header bg-info text-dark fw-bold d-flex justify-content-between align-items-center py-2">
+                            <span><i class="fa-solid fa-route me-1"></i> سجل الزيارات الـ 7 الرسمية والمفاجئة ({{ sg_official_visits|length }})</span>
+                            <a href="{% url 'site_visits:official_visits_registry' %}" class="btn btn-xs btn-dark py-0 px-2">السجل الكامل</a>
+                        </div>
+                        <div class="card-body p-0 small">
+                            {% if sg_official_visits %}
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr><th>الرمز</th><th>النوع</th><th>المؤسسة</th><th>الحالة</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for v in sg_official_visits %}
+                                        <tr>
+                                            <td class="font-monospace fw-bold">{{ v.visit_code }}</td>
+                                            <td>{{ v.get_visit_type_display|truncatechars:26 }} {% if v.is_unannounced %}<span class="badge bg-danger">مفاجئة</span>{% endif %}</td>
+                                            <td>{{ v.institution.name }}</td>
+                                            <td><span class="badge bg-secondary">{{ v.get_status_display }}</span></td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {% else %}
+                            <div class="p-3 text-muted">لا توجد زيارات مسجلة في سجل الزيارات الـ 7 بعد.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {% if sg_tech_review_committees %}
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-secondary text-white fw-bold py-2">
+                    <i class="fa-solid fa-clipboard-check me-1 text-warning"></i> متابعة لجان المراجعة الفنية للتقارير النهائية والمحضر المشترك (ص61–62) ({{ sg_tech_review_committees|length }})
+                </div>
+                <div class="card-body p-0 small">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>الطلب</th><th>المؤسسة</th><th>رئيس لجنة المراجعة</th><th>الحالة</th><th>عرض</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for tc in sg_tech_review_committees %}
+                                <tr>
+                                    <td class="font-monospace fw-bold">{{ tc.application.application_number }}</td>
+                                    <td>{{ tc.application.institution.name }}</td>
+                                    <td>{% if tc.chair_member %}{{ tc.chair_member.get_full_name|default:tc.chair_member.username }}{% else %}—{% endif %}</td>
+                                    <td><span class="badge {% if tc.status == 'JOINT_MINUTES_READY' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ tc.get_status_display }}</span></td>
+                                    <td><a href="{% url 'accreditation:caqa_phase4_5_console' tc.application.pk %}" class="btn btn-xs btn-outline-primary py-0 px-2">عرض</a></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
 
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-header bg-dark text-white fw-bold">

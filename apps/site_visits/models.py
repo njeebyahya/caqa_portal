@@ -24,6 +24,57 @@ class SiteVisitSchedule(models.Model):
     visit_location = models.CharField(max_length=255, verbose_name='المقر الرئيسي والمنشآت المشمولة بالزيارة')
     agenda_details = models.TextField(verbose_name='البرنامج الزمني والجدول اليومي للزيارة الميدانية')
     logistics_coordinator = models.CharField(max_length=150, blank=True, verbose_name='منسق الزيارة والمسؤول اللوجستي من المؤسسة')
+    # ضوابط دليل 2022 ص61: تكليف منسق المؤسسة + المدة الرسمية (3 أيام برامجي / 1-2 أسبوع مؤسسي) + التمديد + المصادر التعليمية
+    university_appointed_coordinator = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uni_coordinated_site_visits',
+        verbose_name='حساب منسق الزيارة المكلّف من المؤسسة (ص61)'
+    )
+    university_coordinator_phone = models.CharField(
+        max_length=50,
+        blank=True,
+        verbose_name='هاتف منسق الزيارة من المؤسسة'
+    )
+    planned_duration_days = models.PositiveSmallIntegerField(
+        default=3,
+        verbose_name='مدة الزيارة المخططة بالأيام (3 أيام برامجي / 7–14 يوماً مؤسسي — ص61)'
+    )
+    extension_requested_days = models.PositiveSmallIntegerField(
+        default=0,
+        verbose_name='أيام التمديد المطلوبة من فريق التقييم (ص61)'
+    )
+    extension_request_reason = models.TextField(
+        blank=True,
+        verbose_name='مبررات طلب تمديد مدة الزيارة الميدانية'
+    )
+    extension_approved = models.BooleanField(
+        default=False,
+        verbose_name='تمت الموافقة على تمديد مدة الزيارة الميدانية'
+    )
+    extension_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='approved_site_visit_extensions',
+        verbose_name='معتمد تمديد الزيارة الميدانية'
+    )
+    extension_approved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ اعتماد التمديد'
+    )
+    educational_resources_evaluation = models.TextField(
+        blank=True,
+        verbose_name='تقييم المصادر التعليمية (الكتب والمراجع والدوريات، وسائل الاختبارات، ومشروعات التخرج — ص61)'
+    )
+    scheduling_within_3_months = models.BooleanField(
+        default=True,
+        verbose_name='التزام الجدولة خلال مدة لا تتعدى 3 أشهر من استلام الدراسة الذاتية (ص61)'
+    )
     status = models.CharField(
         max_length=20,
         choices=VisitStatus.choices,
@@ -100,6 +151,7 @@ class StakeholderInterview(models.Model):
         ADMIN_STAFF = 'ADMIN_STAFF', 'الكادر الإداري والفني والتقني'
         ALUMNI = 'ALUMNI', 'الخريجون من الدفعات السابقة'
         EMPLOYERS = 'EMPLOYERS', 'أرباب العمل وممثلو سوق العمل والجهات التدريبية'
+        SSR_PREPARATION_TEAM = 'SSR_PREPARATION_TEAM', 'معدّو دراسة التقييم الذاتي (اللجنتان الإشرافية والتنفيذية — ص61)'
 
     visit = models.ForeignKey(
         SiteVisitSchedule,
@@ -181,3 +233,116 @@ class AcademicAuditRecord(models.Model):
 
     def __str__(self):
         return f"تدقيق {self.get_audit_type_display()} - {self.course_or_subject}"
+
+
+class AccreditationVisitRecord(models.Model):
+    """
+    السجل المتعدد للزيارات الميدانية السبع الرسمية المعتمدة في دليل أبريل 2022 (ص66–68):
+    1) زيارة الدعم الفني
+    2) زيارة فريق التحقق (الفحص الأولي للجاهزية)
+    3) الزيارة التتابعية (المتابعة واستيفاء النواقص)
+    4) زيارة فريق المراجعين الخارجيين (3 أيام برامجي / 1-2 أسبوع مؤسسي + تمديد)
+    5) الزيارة المفاجئة غير المجدولة (قبل قرار الاعتماد أو بعده دون إشعار مسبق)
+    6) زيارة رفع الاعتماد المشروط
+    7) زيارة المتابعة السنوية الدورية
+    """
+    class OfficialVisitType(models.TextChoices):
+        TECHNICAL_SUPPORT = 'TECHNICAL_SUPPORT', '1. زيارة الدعم الفني والتأهيل'
+        VERIFICATION_TEAM = 'VERIFICATION_TEAM', '2. زيارة فريق التحقق (الفحص الأولي للجاهزية)'
+        SEQUENTIAL_FOLLOWUP = 'SEQUENTIAL_FOLLOWUP', '3. الزيارة التتابعية (المتابعة واستيفاء النواقص)'
+        EXTERNAL_REVIEWERS = 'EXTERNAL_REVIEWERS', '4. زيارة فريق المراجعين الخارجيين (3 أيام برامجي / 1-2 أسبوع مؤسسي)'
+        SURPRISE_UNSCHEDULED = 'SURPRISE_UNSCHEDULED', '5. الزيارة المفاجئة غير المجدولة (دون إشعار مسبق — ص68)'
+        CONDITIONAL_LIFT = 'CONDITIONAL_LIFT', '6. زيارة رفع الاعتماد المشروط'
+        ANNUAL_FOLLOWUP = 'ANNUAL_FOLLOWUP', '7. زيارة المتابعة السنوية الدورية'
+
+    class TimingContext(models.TextChoices):
+        PRE_DECISION = 'PRE_DECISION', 'قبل صدور قرار الاعتماد'
+        POST_DECISION = 'POST_DECISION', 'بعد صدور قرار الاعتماد (رقابة ومتابعة)'
+
+    class RecordStatus(models.TextChoices):
+        SCHEDULED = 'SCHEDULED', 'مجدولة / مكلفة'
+        IN_PROGRESS = 'IN_PROGRESS', 'قيد التنفيذ الميداني'
+        COMPLETED = 'COMPLETED', 'مكتملة ومرفوع تقريرها'
+        CANCELLED = 'CANCELLED', 'ملغاة'
+
+    visit_code = models.CharField(max_length=50, unique=True, verbose_name='الرقم المرجعي للزيارة')
+    institution = models.ForeignKey(
+        'institutions.Institution',
+        on_delete=models.CASCADE,
+        related_name='official_visits',
+        verbose_name='المؤسسة التعليمية'
+    )
+    application = models.ForeignKey(
+        'accreditation.AccreditationApplication',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='official_visit_records',
+        verbose_name='طلب الاعتماد المرتبط (اختياري للزيارات المفاجئة العامة)'
+    )
+    visit_type = models.CharField(
+        max_length=30,
+        choices=OfficialVisitType.choices,
+        db_index=True,
+        verbose_name='نوع الزيارة الرسمي (الأنواع السبعة — ص66–68)'
+    )
+    timing_context = models.CharField(
+        max_length=20,
+        choices=TimingContext.choices,
+        default=TimingContext.PRE_DECISION,
+        verbose_name='توقيت الزيارة (قبل القرار / بعد القرار)'
+    )
+    is_unannounced = models.BooleanField(
+        default=False,
+        verbose_name='زيارة مفاجئة بدون إشعار مسبق للمؤسسة'
+    )
+    planned_duration_days = models.PositiveSmallIntegerField(
+        default=3,
+        verbose_name='المدة المقررة للزيارة (أيام)'
+    )
+    extension_days = models.PositiveSmallIntegerField(
+        default=0,
+        verbose_name='أيام التمديد المضافة للزيارة (ص67)'
+    )
+    extension_reason = models.TextField(blank=True, verbose_name='مبرر تمديد مدة الزيارة')
+    start_date = models.DateField(verbose_name='تاريخ بدء الزيارة')
+    end_date = models.DateField(verbose_name='تاريخ انتهاء الزيارة')
+    visit_location = models.CharField(max_length=255, blank=True, verbose_name='المقر والمنشآت المشمولة بالزيارة')
+    objectives_and_scope = models.TextField(verbose_name='أهداف ونطاق الزيارة الميدانية')
+    findings_report = models.TextField(blank=True, verbose_name='تقرير ونتائج الزيارة الميدانية')
+    recommendations = models.TextField(blank=True, verbose_name='التوصيات المرفوعة للمجلس')
+    status = models.CharField(
+        max_length=20,
+        choices=RecordStatus.choices,
+        default=RecordStatus.SCHEDULED,
+        db_index=True,
+        verbose_name='حالة الزيارة'
+    )
+    ordered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='ordered_official_visits',
+        verbose_name='المصدر لأمر الزيارة'
+    )
+    assigned_visitors = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        related_name='assigned_official_visits',
+        verbose_name='أعضاء فريق الزيارة المكلفون'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اكتمال الزيارة')
+
+    class Meta:
+        verbose_name = 'سجل زيارة رسمية (الأنواع السبعة)'
+        verbose_name_plural = 'سجلات الزيارات السبع الرسمية والمفاجئة'
+        ordering = ['-start_date', '-created_at']
+
+    def __str__(self):
+        return f"[{self.visit_code}] {self.get_visit_type_display()} — {self.institution.name}"
+
+    @property
+    def total_duration_days(self):
+        return (self.planned_duration_days or 0) + (self.extension_days or 0)

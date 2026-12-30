@@ -1,0 +1,189 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}سجل الزيارات السبع الرسمية والزيارات المفاجئة — دليل أبريل 2022{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h4 class="fw-bold mb-1 text-primary">
+                <i class="fa-solid fa-route me-2"></i>
+                سجل الزيارات الميدانية السبع الرسمية والزيارات المفاجئة (دليل أبريل 2022 — ص66–68)
+            </h4>
+            <div class="text-muted small">
+                يدعم الأنواع السبعة الرسمية: الدعم الفني، فريق التحقق، الزيارة التتابعية، المراجعون الخارجيون (مع خيار التمديد)، الزيارة المفاجئة غير المجدولة (سرّية دون إشعار مسبق)، رفع الاعتماد المشروط، والمتابعة السنوية.
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-1">
+            <a href="{% url 'site_visits:official_visits_registry' %}" class="btn btn-sm {% if not selected_visit_type %}btn-primary{% else %}btn-outline-primary{% endif %}">الكل</a>
+            {% for val, label in visit_types %}
+            <a href="?visit_type={{ val }}" class="btn btn-sm {% if selected_visit_type == val %}btn-primary{% else %}btn-outline-secondary{% endif %}">{{ label|truncatechars:26 }}</a>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if can_manage_official_visits %}
+    <div class="card border-primary shadow-sm mb-4">
+        <div class="card-header bg-primary text-white fw-bold">
+            <i class="fa-solid fa-calendar-plus me-1"></i> إصدار أمر / جدولة زيارة ميدانية رسمية جديدة (من الأنواع السبعة)
+        </div>
+        <div class="card-body small">
+            <form method="post" action="{% url 'site_visits:official_visit_create' %}">
+                {% csrf_token %}
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold mb-1">نوع الزيارة الرسمي (ص66–68) *</label>
+                        <select name="visit_type" class="form-select form-select-sm" required>
+                            {% for val, label in visit_types %}
+                            <option value="{{ val }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold mb-1">المؤسسة التعليمية *</label>
+                        <select name="institution_id" class="form-select form-select-sm" required>
+                            <option value="">— اختر المؤسسة —</option>
+                            {% for inst in institutions %}
+                            <option value="{{ inst.pk }}">{{ inst.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold mb-1">طلب الاعتماد المرتبط (اختياري)</label>
+                        <select name="application_id" class="form-select form-select-sm">
+                            <option value="">— بدون ربط مباشر بطلب (زيارة عامة/مفاجئة) —</option>
+                            {% for a in applications %}
+                            <option value="{{ a.pk }}">{{ a.application_number }} — {{ a.institution.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">توقيت الزيارة</label>
+                        <select name="timing_context" class="form-select form-select-sm">
+                            {% for val, label in timing_choices %}
+                            <option value="{{ val }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold mb-1">المدة (أيام)</label>
+                        <input type="number" name="planned_duration_days" class="form-control form-control-sm" value="3" min="1" max="21">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold mb-1">تاريخ البدء *</label>
+                        <input type="date" name="start_date" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label fw-bold mb-1">تاريخ الانتهاء *</label>
+                        <input type="date" name="end_date" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold mb-1">أعضاء الفريق المكلفون</label>
+                        <select name="visitor_ids" class="form-select form-select-sm" multiple size="2">
+                            {% for v in visitors_pool %}
+                            <option value="{{ v.pk }}">{{ v.get_full_name|default:v.username }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label fw-bold mb-1">أهداف ونطاق الزيارة الميدانية *</label>
+                    <textarea name="objectives_and_scope" class="form-control form-control-sm" rows="2" required placeholder="حدد أهداف الزيارة والمرافق أو الشواهد محل التحقق..."></textarea>
+                </div>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="is_unannounced" id="chkSurpriseUnannounced" value="1">
+                        <label class="form-check-label fw-bold text-danger" for="chkSurpriseUnannounced">
+                            زيارة مفاجئة بدون إشعار مسبق للجامعة (تُفعّل تلقائياً لنوع الزيارة المفاجئة — ص68)
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm fw-bold">
+                        <i class="fa-solid fa-paper-plane me-1"></i> تسجيل وإصدار أمر الزيارة
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+            <span><i class="fa-solid fa-list-check me-1"></i> سجل الزيارات الرسمية ({{ visits|length }})</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle small mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>الرمز</th>
+                            <th>نوع الزيارة الرسمي</th>
+                            <th>المؤسسة / الطلب</th>
+                            <th>الفترة والمدة</th>
+                            <th>الحالة</th>
+                            <th>النتائج والإجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for v in visits %}
+                        <tr>
+                            <td class="font-monospace fw-bold">
+                                {{ v.visit_code }}
+                                {% if v.is_unannounced %}
+                                <div><span class="badge bg-danger">مفاجئة سرّية</span></div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="fw-bold">{{ v.get_visit_type_display }}</div>
+                                <div class="text-muted">{{ v.get_timing_context_display }}</div>
+                            </td>
+                            <td>
+                                <div class="fw-bold">{{ v.institution.name }}</div>
+                                {% if v.application %}<div class="font-monospace text-muted">{{ v.application.application_number }}</div>{% endif %}
+                            </td>
+                            <td>
+                                <div class="font-monospace">{{ v.start_date }} ← {{ v.end_date }}</div>
+                                <div class="text-muted">{{ v.total_duration_days }} أيام{% if v.extension_days %} (شامل تمديد +{{ v.extension_days }} يوم){% endif %}</div>
+                            </td>
+                            <td>
+                                <span class="badge {% if v.status == 'COMPLETED' %}bg-success{% elif v.status == 'CANCELLED' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+                                    {{ v.get_status_display }}
+                                </span>
+                            </td>
+                            <td style="min-width: 280px;">
+                                {% if v.findings_report %}
+                                    <div class="text-success"><strong>النتائج:</strong> {{ v.findings_report|truncatechars:140 }}</div>
+                                {% else %}
+                                    <div class="text-muted mb-1">{{ v.objectives_and_scope|truncatechars:100 }}</div>
+                                    {% if can_manage_official_visits %}
+                                    <div class="d-flex gap-1 flex-wrap">
+                                        <form method="post" action="{% url 'site_visits:official_visit_extend' v.pk %}" class="d-flex gap-1">
+                                            {% csrf_token %}
+                                            <input type="number" name="extension_days" class="form-control form-control-sm" style="width:60px;" value="2" min="1" max="14">
+                                            <input type="text" name="extension_reason" class="form-control form-control-sm" placeholder="مبرر التمديد" required>
+                                            <button type="submit" class="btn btn-outline-warning btn-sm">تمديد</button>
+                                        </form>
+                                        <form method="post" action="{% url 'site_visits:official_visit_complete' v.pk %}" class="d-flex gap-1 mt-1 w-100">
+                                            {% csrf_token %}
+                                            <input type="text" name="findings_report" class="form-control form-control-sm" placeholder="ملخص نتائج وتقرير الزيارة..." required>
+                                            <button type="submit" class="btn btn-success btn-sm">إغلاق وتوثيق</button>
+                                        </form>
+                                    </div>
+                                    {% endif %}
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="6" class="text-center text-muted py-4">لا توجد زيارات رسمية مسجلة حالياً ضمن هذا التصنيف.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

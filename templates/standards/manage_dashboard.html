@@ -412,28 +412,29 @@
     </div>
 
     <!-- ====================================================================== -->
-    <!-- SECTION 2: OPENING & LICENSING READINESS STANDARDS MANAGEMENT -->
+    <!-- SECTION 2: PROGRAM ESTABLISHMENT GUIDE 2023 STANDARDS MANAGEMENT -->
     <!-- ====================================================================== -->
     {% else %}
+    <div class="alert alert-success border-0 shadow-sm rounded-4 mb-3 small d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <i class="fa-solid fa-graduation-cap me-1"></i>
+            <strong>دليل استحداث برنامج أكاديمي (نسخة مايو 2023م):</strong>
+            8 معايير موزونة (<strong class="font-monospace">{{ opening_total_weight }}%</strong>) |
+            <strong>{{ opening_total_indicators }}</strong> مؤشراً موزوناً |
+            <strong>{{ opening_total_evidences }}</strong> دليلاً مطلوباً |
+            عتبة التوصية: <strong>≥ 80%</strong> + <strong>فيتو حرج لمعيار أعضاء هيئة التدريس (المعيار 4)</strong>.
+        </div>
+    </div>
     <div class="card border-0 shadow-sm rounded-4 mb-4">
         <div class="card-body p-3">
             <form method="get" action="" class="row g-2 align-items-end">
                 <input type="hidden" name="section" value="opening">
-                <div class="col-md-4">
-                    <label class="form-label small fw-bold text-muted mb-1">تصفية حسب القطاع التخصصي للافتتاح</label>
+                <div class="col-md-8">
+                    <label class="form-label small fw-bold text-muted mb-1">تصفية حسب القطاع التخصصي (دليل استحداث البرامج 2023م)</label>
                     <select name="opening_sector" class="form-select form-select-sm">
-                        <option value="">كل القطاعات (الأساسي + الطبي + الهندسي + الإنساني)</option>
+                        <option value="">جميع القطاعات (المعايير الأساسية + الطبي 6-10 + الهندسي 6-4 + الزراعي 6-9)</option>
                         {% for s_code, s_lbl in sector_choices %}
                         <option value="{{ s_code }}" {% if opening_sector_filter == s_code %}selected{% endif %}>{{ s_lbl }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label small fw-bold text-muted mb-1">تصفية حسب نطاق الكيان المفتتح</label>
-                    <select name="opening_scope" class="form-select form-select-sm">
-                        <option value="">جميع مستويات الكيانات (كلية/قسم/بكالوريوس/دراسات عليا)</option>
-                        {% for sc_code, sc_lbl in opening_scope_choices %}
-                        <option value="{{ sc_code }}" {% if opening_scope_filter == sc_code %}selected{% endif %}>{{ sc_lbl }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -452,7 +453,9 @@
             <div>
                 <span class="badge bg-success font-monospace me-1">{{ ostd.code }}</span>
                 <strong class="text-dark">{{ ostd.title }}</strong>
-                <span class="badge bg-info text-dark ms-2">{{ block.indicators|length }} مؤشر</span>
+                <span class="badge bg-primary ms-2 font-monospace">الوزن النسبي: {{ ostd.weight_percent }}%</span>
+                <span class="badge bg-info text-dark ms-1">{{ block.indicators|length }} مؤشر</span>
+                <span class="badge bg-light text-dark border ms-1"><i class="fa-solid fa-paperclip me-1"></i> {{ block.evidences_count }} دليل مطلوب</span>
                 {% if not ostd.is_active %}<span class="badge bg-danger ms-1">معطّل</span>{% endif %}
                 {% if ostd.governing_policy %}
                 <div class="small text-primary mt-1">
@@ -466,7 +469,7 @@
                     <i class="fa-solid fa-plus me-1"></i> مؤشر جديد
                 </a>
                 <a href="{% url 'standards:opening_standard_edit' ostd.pk %}" class="btn btn-sm btn-outline-secondary fw-bold">
-                    <i class="fa-solid fa-pen me-1"></i> تعديل وربط باللائحة
+                    <i class="fa-solid fa-pen me-1"></i> تعديل الوزن واللائحة
                 </a>
             </div>
             {% endif %}
@@ -476,35 +479,50 @@
                 <table class="table table-sm table-bordered align-middle mb-0 small">
                     <thead class="table-light">
                         <tr>
-                            <th style="width: 110px;">الرمز</th>
-                            <th>نص مؤشر الجاهزية والشواهد المطلوبة</th>
-                            <th style="width: 180px;">نطاق الكيان</th>
-                            <th style="width: 170px;">القطاع التخصصي</th>
-                            <th style="width: 90px;">الحالة</th>
+                            <th style="width: 115px;">الرمز</th>
+                            <th>نص مؤشر استحداث البرنامج (دليل 2023م) والأدلة المطلوبة</th>
+                            <th style="width: 95px;" class="text-center">الدرجة القصوى</th>
+                            <th style="width: 165px;">القطاع / المرافق</th>
+                            <th style="width: 105px;" class="text-center">الحالة / الفيتو</th>
                             {% if can_author %}<th style="width: 75px;">تعديل</th>{% endif %}
                         </tr>
                     </thead>
                     <tbody>
                         {% for ind in block.indicators %}
+                        {% if ind.sub_standard_code %}
+                        {% ifchanged ind.sub_standard_code %}
+                        <tr style="background: #eef6ff;">
+                            <td colspan="{% if can_author %}6{% else %}5{% endif %}" class="fw-bold py-2 text-primary">
+                                <span class="badge bg-primary font-monospace me-1">{{ ind.sub_standard_code }}</span>
+                                {{ ind.sub_standard_title }}
+                                {% if ind.facility_group and ind.facility_group != 'NONE' and ind.facility_group != 'OTHER_FACILITY' %}
+                                <span class="badge bg-warning text-dark ms-2">{{ ind.get_facility_group_display }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endifchanged %}
+                        {% endif %}
                         <tr>
                             <td class="font-monospace fw-bold text-success">{{ ind.code }}</td>
                             <td>
                                 <div class="fw-semibold">{{ ind.title }}</div>
                                 {% if ind.suggested_evidences %}
-                                <div class="text-muted" style="font-size: 11px;"><i class="fa-solid fa-paperclip me-1"></i> {{ ind.suggested_evidences }}</div>
+                                <div class="text-muted mt-1" style="font-size: 11px;"><i class="fa-solid fa-paperclip me-1"></i> {{ ind.suggested_evidences }}</div>
                                 {% endif %}
                             </td>
-                            <td><span class="badge bg-light text-dark border">{{ ind.get_entity_scope_display }}</span></td>
+                            <td class="text-center font-monospace fw-bold text-dark">{{ ind.max_score }}</td>
                             <td>
-                                <span class="badge {% if ind.academic_sector == 'MEDICAL_HEALTH' %}bg-danger{% elif ind.academic_sector == 'ENGINEERING_TECH' %}bg-primary{% elif ind.academic_sector == 'HUMANITIES_ADMIN' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                                <span class="badge {% if ind.academic_sector == 'MEDICAL_HEALTH' %}bg-danger{% elif ind.academic_sector == 'ENGINEERING_TECH' %}bg-primary{% elif ind.academic_sector == 'BASIC_SCIENCES' %}bg-success{% elif ind.academic_sector == 'HUMANITIES_ADMIN' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
                                     {{ ind.get_academic_sector_display }}
                                 </span>
                             </td>
-                            <td>
+                            <td class="text-center">
                                 {% if not ind.is_active %}
                                 <span class="badge bg-secondary">معطّل</span>
+                                {% elif ind.is_critical_veto %}
+                                <span class="badge bg-danger"><i class="fa-solid fa-ban me-1"></i> حرج (فيتو)</span>
                                 {% elif ind.is_mandatory %}
-                                <span class="badge bg-danger bg-opacity-75">إلزامي</span>
+                                <span class="badge bg-success bg-opacity-75">إلزامي</span>
                                 {% else %}
                                 <span class="badge bg-light text-dark border">اختياري</span>
                                 {% endif %}

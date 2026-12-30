@@ -15,7 +15,9 @@
             <div class="small text-muted">
                 التاريخ: <strong class="font-monospace">{{ meeting.meeting_date }}</strong>
                 • المكان: <strong>{{ meeting.location }}</strong>
-                • الحالة: <span class="badge {% if meeting.status == 'IN_SESSION' %}bg-success{% elif meeting.status == 'COMPLETED' %}bg-dark{% else %}bg-warning text-dark{% endif %}">{{ meeting.get_status_display }}</span>
+                {% if meeting.secretary_name %}• أمين السر: <strong>{{ meeting.secretary_name }}</strong>{% endif %}
+                {% if meeting.meeting_link %}• <a href="{{ meeting.meeting_link }}" target="_blank" class="fw-bold"><i class="fa-solid fa-video me-1"></i>رابط الاجتماع المرئي</a>{% endif %}
+                • الحالة: <span class="badge {% if meeting.status == 'IN_SESSION' %}bg-success{% elif meeting.status == 'COMPLETED' %}bg-dark{% elif meeting.status == 'CANCELLED' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ meeting.get_status_display }}</span>
             </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -28,11 +30,24 @@
                 <i class="fa-solid fa-code-compare me-1"></i> مقارنة تحليلية
             </a>
             {% endif %}
-            <a href="{% url 'portal:council_dashboard' %}" class="btn btn-outline-secondary">
-                <i class="fa-solid fa-arrow-right me-1"></i> غرفة مجلس الإدارة
+            {% if user_is_chairman %}
+            <a href="{% url 'decisions:chairman_hub' %}?section=2" class="btn btn-outline-secondary fw-bold">
+                <i class="fa-solid fa-arrow-right me-1"></i> بوابة رئيس المجلس
             </a>
+            {% else %}
+            <a href="{% url 'decisions:board_member_hub' %}?section=1" class="btn btn-outline-secondary fw-bold">
+                <i class="fa-solid fa-arrow-right me-1"></i> بوابة عضو المجلس
+            </a>
+            {% endif %}
         </div>
     </div>
+
+    {% if meeting.status == 'CANCELLED' %}
+    <div class="alert alert-danger border-danger shadow-sm mb-4">
+        <i class="fa-solid fa-ban me-2"></i>
+        <strong>هذه الجلسة ملغاة رسمياً:</strong> {{ meeting.cancellation_reason|default:"تم إلغاء الجلسة وإعادة جميع الملفات المدرجة لقوائم الانتظار." }}
+    </div>
+    {% endif %}
 
     <!-- Quorum & Session Control Banner -->
     <div class="card card-custom border-0 shadow-sm p-3 mb-4 bg-light">
@@ -51,7 +66,7 @@
                 </div>
             </div>
             <div class="col-md-7 text-md-end d-flex justify-content-md-end flex-wrap gap-2">
-                <!-- Board Member Accept Invitation -->
+                <!-- Board Member Accept / Apologize Invitation -->
                 {% if can_accept_invite %}
                 <form method="POST" action="{% url 'decisions:phase3_accept_invite' meeting.pk %}">
                     {% csrf_token %}
@@ -61,9 +76,21 @@
                 </form>
                 {% elif my_attendance and my_attendance.status in 'CONFIRMED,ATTENDED' %}
                 <span class="badge bg-success py-2 px-3 fs-6"><i class="fa-solid fa-check me-1"></i> تم تأكيد حضورك في الجلسة</span>
+                {% elif my_attendance and my_attendance.status == 'APOLOGIZED' %}
+                <span class="badge bg-secondary py-2 px-3 fs-6"><i class="fa-solid fa-user-slash me-1"></i> مسجّل اعتذارك عن الحضور</span>
                 {% endif %}
 
-                <!-- Chairman Start Session (ONLY when quorum is met) -->
+                {% if can_apologize_invite %}
+                <form method="POST" action="{% url 'decisions:phase3_apologize_invite' meeting.pk %}" class="d-flex gap-1 align-items-center">
+                    {% csrf_token %}
+                    <input type="text" name="apology_reason" class="form-control form-control-sm" style="max-width:210px;" placeholder="سبب الاعتذار (اختياري)...">
+                    <button type="submit" class="btn btn-outline-danger btn-sm fw-bold">
+                        <i class="fa-solid fa-user-xmark me-1"></i> اعتذار عن الحضور
+                    </button>
+                </form>
+                {% endif %}
+
+                <!-- Chairman Start Session (ONLY when quorum is met & agenda non-empty) -->
                 {% if user_is_chairman and meeting.status == 'INVITATIONS_SENT' %}
                     {% if can_start_session %}
                     <form method="POST" action="{% url 'decisions:phase3_start_session' meeting.pk %}">
@@ -73,10 +100,21 @@
                         </button>
                     </form>
                     {% else %}
-                    <button type="button" class="btn btn-secondary fw-bold" disabled title="لا يمكن بدء الجلسة قبل اكتمال النصاب">
-                        <i class="fa-solid fa-lock me-1"></i> بدء الجلسة (بانتظار اكتمال النصاب {{ confirmed_count }}/{{ required_quorum }})
+                    <button type="button" class="btn btn-secondary fw-bold" disabled title="لا يمكن بدء الجلسة قبل اكتمال النصاب ووجود بنود مدرجة">
+                        <i class="fa-solid fa-lock me-1"></i> بدء الجلسة (النصاب {{ confirmed_count }}/{{ required_quorum }} | البنود: {{ enriched_items|length }})
                     </button>
                     {% endif %}
+                {% endif %}
+
+                <!-- Chairman Cancel Meeting (ONLY before start — safely un-dockets all items) -->
+                {% if can_cancel_meeting %}
+                <form method="POST" action="{% url 'decisions:phase3_cancel_meeting' meeting.pk %}" class="d-flex gap-1 align-items-center" onsubmit="return confirm('هل أنت متأكد من إلغاء هذه الجلسة وإعادة جميع الملفات المدرجة إلى قوائم الانتظار؟');">
+                    {% csrf_token %}
+                    <input type="text" name="cancellation_reason" class="form-control form-control-sm" style="max-width:200px;" placeholder="سبب الإلغاء/التأجيل...">
+                    <button type="submit" class="btn btn-outline-danger btn-sm fw-bold">
+                        <i class="fa-solid fa-ban me-1"></i> إلغاء الجلسة
+                    </button>
+                </form>
                 {% endif %}
 
                 <!-- Chairman End Session & Tally Votes -->
@@ -172,53 +210,136 @@
             <span class="badge bg-light text-dark">{{ row.item.get_status_display }}</span>
         </div>
         <div class="card-body">
-            <!-- Embedded Comprehensive Evaluation Dossier Details -->
+            <!-- Embedded Comprehensive Evaluation Dossier Details (All 6 Components + Tech Review Committee + Internal QA) -->
             {% if row.dossier %}
             <div class="p-3 rounded bg-light border mb-3 small">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                     <div class="fw-bold text-primary">
                         <i class="fa-solid fa-folder-open me-1"></i>
-                        ملف التقييم الجامع المرفوع من أمين عام المجلس ({{ row.dossier.dossier_number }})
+                        ملف التقييم الجامع ذو الـ 6 مكونات ({{ row.dossier.dossier_number }})
+                        {% if row.item.application.is_renewal %}<span class="badge bg-info text-dark ms-1">تجديد اعتماد</span>{% endif %}
                     </div>
-                    <a href="{% url 'decisions:phase3_dossier_detail' row.item.application.pk %}" class="btn btn-sm btn-primary fw-bold">
-                        <i class="fa-solid fa-eye me-1"></i> استعراض الملف الجامع الكامل (كافة التقارير الأربعة)
-                    </a>
+                    <div class="d-flex gap-1 flex-wrap">
+                        <a href="{% url 'accreditation:caqa_phase6_console' row.item.application.pk %}" class="btn btn-sm btn-primary fw-bold">
+                            <i class="fa-solid fa-layer-group me-1"></i> شاشة المرحلة 6 (6 مكونات)
+                        </a>
+                        <a href="{% url 'decisions:phase3_dossier_detail' row.item.application.pk %}" class="btn btn-sm btn-outline-primary fw-bold">
+                            <i class="fa-solid fa-eye me-1"></i> الملف الجامع التفصيلي
+                        </a>
+                    </div>
                 </div>
                 <div class="row g-2">
-                    <div class="col-md-3"><a href="{% url 'accreditation:application_report' row.item.application.pk %}" class="btn btn-sm btn-outline-secondary w-100">1. تقرير الطلب والتكلفة</a></div>
-                    <div class="col-md-3"><a href="{% url 'accreditation:self_study_report_view' row.item.application.pk %}" class="btn btn-sm btn-outline-info text-dark w-100">2. التقييم الذاتي والشواهد</a></div>
-                    <div class="col-md-3"><a href="{% url 'accreditation:final_external_report_detail' row.item.application.pk %}" class="btn btn-sm btn-outline-success w-100">3. التقرير الخارجي النهائي</a></div>
-                    <div class="col-md-3"><span class="badge bg-success w-100 py-2">4. الإخلاء المالي موثق</span></div>
+                    <div class="col-md-4"><a href="{% url 'accreditation:application_report' row.item.application.pk %}" target="_blank" class="btn btn-sm btn-outline-secondary w-100">1. تقرير الطلب والتراخيص والرسوم</a></div>
+                    <div class="col-md-4">
+                        {% if row.agreement %}
+                        <a href="{% url 'accreditation:phase1_agreement_document' row.item.application.pk %}" target="_blank" class="btn btn-sm btn-outline-dark w-100">2. اتفاقية التقييم والاعتماد (A4)</a>
+                        {% else %}
+                        <span class="badge bg-light text-dark border w-100 py-2">2. الاتفاقية (ملف تراثي)</span>
+                        {% endif %}
+                    </div>
+                    <div class="col-md-4"><a href="{% url 'accreditation:self_study_report_view' row.item.application.pk %}" target="_blank" class="btn btn-sm btn-outline-info text-dark w-100">3. التقييم الذاتي والشواهد المدمجة</a></div>
+                    <div class="col-md-4"><a href="{% url 'accreditation:caqa_phase3_console' row.item.application.pk %}" target="_blank" class="btn btn-sm btn-outline-warning text-dark w-100">4. تقرير فحص الجاهزية (2024م)</a></div>
+                    <div class="col-md-4"><a href="{% url 'accreditation:caqa_phase4_5_console' row.item.application.pk %}" target="_blank" class="btn btn-sm btn-outline-primary w-100">5. المراجعة المكتبية + المراجعة الفنية (ص61)</a></div>
+                    <div class="col-md-4"><a href="{% url 'accreditation:final_external_report_detail' row.item.application.pk %}" target="_blank" class="btn btn-sm btn-outline-success w-100">6. التقرير النهائي للزيارة الميدانية</a></div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-2 pt-2 border-top align-items-center">
+                    {% if row.tech_review_committee %}
+                    <span class="badge {% if row.tech_review_committee.status == 'JOINT_MINUTES_READY' %}bg-success{% else %}bg-warning text-dark{% endif %}">
+                        <i class="fa-solid fa-clipboard-check me-1"></i>
+                        لجنة المراجعة الفنية والمحضر المشترك (ص61–62): {{ row.tech_review_committee.get_status_display }}
+                    </span>
+                    {% endif %}
+                    <a href="{% url 'institutions:internal_qa_hub' row.item.application.institution.pk %}" target="_blank" class="btn btn-xs btn-outline-success py-0 px-2 fw-bold">
+                        <i class="fa-solid fa-building-shield me-1"></i> مخرجات الجودة الداخلية (قرار 16/2020)
+                    </a>
                 </div>
                 {% if row.dossier.secgen_executive_memo %}
                 <div class="mt-2 pt-2 border-top text-dark"><strong>مذكرة الأمين العام:</strong> {{ row.dossier.secgen_executive_memo }}</div>
                 {% endif %}
             </div>
+            {% elif row.panel_proposal %}
+            {% with prop=row.panel_proposal %}
+            <div class="p-3 rounded bg-info bg-opacity-10 border border-info mb-3 small">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="fw-bold text-dark">
+                        <i class="fa-solid fa-users-gear me-1 text-info"></i>
+                        مقترح تشكيل فريق التقييم الخارجي ({{ prop.proposal_number }}) — {{ prop.application.institution.name }}
+                        <span class="badge bg-dark ms-1">{{ prop.get_status_display }}</span>
+                    </div>
+                    <a href="{% url 'accreditation:caqa_phase3_console' prop.application.pk %}" class="btn btn-sm btn-info text-dark fw-bold">
+                        <i class="fa-solid fa-check-to-slot me-1"></i> فتح بطاقة التصويت الفردي على أعضاء الفريق (م3)
+                    </a>
+                </div>
+                <div class="alert alert-light border py-1 px-2 mb-2 text-muted">
+                    <i class="fa-solid fa-circle-info text-info me-1"></i>
+                    التصويت على مقترح فريق التقييم الخارجي يتم <strong>بصورة فردية لكل مرشح (رئيساً / عضواً)</strong> داخل بطاقة المرحلة 3 أعلاه (وليس عبر صندوق اقتراع عام) منعاً لتضارب نتائج الأصوات.
+                </div>
+                <div class="d-flex flex-wrap gap-1">
+                    {% if row.panel_analytics %}
+                        {% for pm in row.panel_analytics.members %}
+                        <span class="badge bg-white text-dark border">
+                            {{ pm.name }} ({{ pm.role_label }}) —
+                            <span class="text-success">موافق: {{ pm.approves }}</span> /
+                            <span class="text-danger">معترض: {{ pm.objects }}</span>
+                            — {{ pm.status_display }}
+                        </span>
+                        {% endfor %}
+                    {% else %}
+                        {% for pm in prop.proposed_members.all %}
+                        <span class="badge bg-white text-dark border">{{ pm.user.get_full_name|default:pm.user.username }} ({% if pm.is_chair %}رئيس الفريق{% else %}عضو{% endif %}) — {{ pm.get_status_display }}</span>
+                        {% endfor %}
+                    {% endif %}
+                </div>
+            </div>
+            {% endwith %}
             {% elif row.opening_request %}
-            {% with op=row.opening_request %}
+            {% with op=row.opening_request ev23=row.opening_eval_2023 %}
             <div class="p-3 rounded bg-success bg-opacity-10 border border-success mb-3 small">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                     <div class="fw-bold text-success">
                         <i class="fa-solid fa-door-open me-1"></i>
-                        ملف جاهزية افتتاح مرفوع من أمين عام المجلس ({{ op.request_number }}) — {{ op.institution.name }}
+                        ملف استحداث برنامج مرفوع من مدير عام الاعتماد والترخيص ({{ op.request_number }}) — {{ op.institution.name }}
                     </div>
-                    <a href="{% url 'institutions:opening_detail' op.pk %}" target="_blank" class="btn btn-sm btn-success fw-bold">
-                        <i class="fa-solid fa-eye me-1"></i> فتح ملف طلب الافتتاح الكامل (المؤشرات والشواهد والتقارير)
-                    </a>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <a href="{% url 'institutions:opening_report_2023' op.pk %}" target="_blank" class="btn btn-sm btn-outline-dark fw-bold">
+                            <i class="fa-solid fa-file-pdf me-1"></i> التقرير الرسمي A4 (دليل 2023م)
+                        </a>
+                        <a href="{% url 'institutions:opening_detail' op.pk %}" target="_blank" class="btn btn-sm btn-success fw-bold">
+                            <i class="fa-solid fa-eye me-1"></i> فتح ملف طلب الاستحداث الكامل
+                        </a>
+                    </div>
                 </div>
                 <div class="row g-2 mb-2">
-                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>الكيان المقترح:</strong> {{ op.get_entity_type_display }} — {{ op.proposed_name }}</div></div>
-                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>السعة المقترحة ميدانياً:</strong> <span class="badge bg-primary">{{ op.field_recommended_capacity|default:op.proposed_capacity }} مقعداً</span></div></div>
-                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>الترخيص الأولي:</strong> <span class="font-monospace">{{ op.initial_license_number|default:"—" }}</span></div></div>
+                    <div class="col-md-3"><div class="p-2 bg-white rounded border"><strong>البرنامج المقترح:</strong> {{ op.get_entity_type_display }} — {{ op.proposed_name }}</div></div>
+                    <div class="col-md-3">
+                        <div class="p-2 bg-white rounded border">
+                            <strong>النتيجة الموزونة (2023م):</strong>
+                            {% if ev23 %}
+                            <span class="badge {% if ev23.passed_80_threshold and not ev23.critical_faculty_veto_triggered %}bg-success{% else %}bg-danger{% endif %}">{{ ev23.weighted_total_score }}%</span>
+                            <span class="text-muted">({% if ev23.passed_80_threshold %}≥ 80% ✓{% else %}&lt; 80% ✗{% endif %})</span>
+                            {% else %}—{% endif %}
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="p-2 bg-white rounded border">
+                            <strong>فيتو الكادر التدريسي (م4):</strong>
+                            {% if ev23 and ev23.critical_faculty_veto_triggered %}
+                            <span class="badge bg-danger">مفعّل — مانع!</span>
+                            {% else %}
+                            <span class="badge bg-success">مستوفٍ ✓</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="col-md-3"><div class="p-2 bg-white rounded border"><strong>السعة المقترحة ميدانياً:</strong> <span class="badge bg-primary">{{ op.field_recommended_capacity|default:op.proposed_capacity }} مقعداً</span></div></div>
                 </div>
                 {% if op.field_readiness_report %}
                 <div class="p-2 bg-white rounded border mb-2"><strong>خلاصة التقرير الميداني للجنة الفنية:</strong> {{ op.field_readiness_report|truncatechars:260 }}</div>
                 {% endif %}
-                {% if op.secretariat_final_memo %}
-                <div class="p-2 bg-white rounded border mb-2"><strong>مذكرة التقييم الفني النهائي (سكرتارية الأمانة):</strong> {{ op.secretariat_final_memo }}</div>
+                {% if op.dg_technical_review_notes %}
+                <div class="p-2 bg-white rounded border mb-2"><strong>مراجعة وتوصية مدير عام الاعتماد والترخيص:</strong> {{ op.dg_technical_review_notes }}</div>
                 {% endif %}
-                {% if op.secgen_endorsement_notes %}
-                <div class="p-2 bg-white rounded border"><strong>توصية أمين عام المجلس:</strong> {{ op.secgen_endorsement_notes }}</div>
+                {% if op.secretariat_final_memo %}
+                <div class="p-2 bg-white rounded border mb-2"><strong>ملاحظات إضافية مرفقة بالملف:</strong> {{ op.secretariat_final_memo }}</div>
                 {% endif %}
             </div>
             {% endwith %}
@@ -277,6 +398,106 @@
                 {% endif %}
             </div>
             {% endwith %}
+            {% elif row.complaint %}
+            {% with comp=row.complaint %}
+            <div class="p-3 rounded bg-danger bg-opacity-10 border border-danger mb-3 small">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="fw-bold text-danger">
+                        <i class="fa-solid fa-envelope-open-text me-1"></i>
+                        شكوى رسمية ضد مؤسسة معتمدة ({{ comp.complaint_number }}) — {{ comp.institution.name }}
+                        {% if comp.keep_complainant_confidential %}<span class="badge bg-dark ms-1"><i class="fa-solid fa-user-secret me-1"></i>سرية الشاكي</span>{% endif %}
+                    </div>
+                    <a href="{% url 'grievances:complaint_detail' comp.pk %}" target="_blank" class="btn btn-sm btn-danger fw-bold">
+                        <i class="fa-solid fa-eye me-1"></i> فتح ملف الشكوى وتقرير لجنة التحقيق (ص64–65)
+                    </a>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>موضوع الشكوى:</strong> {{ comp.subject }}</div></div>
+                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>توصية لجنة التحقيق:</strong> <span class="badge bg-info text-dark">{{ comp.get_committee_recommendation_display|default:"—" }}</span></div></div>
+                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>مهلة البت (60 يوماً):</strong> <span class="badge bg-danger">{{ comp.council_decision_deadline|date:"Y-m-d"|default:"—" }}</span></div></div>
+                </div>
+                {% if comp.committee_findings_report %}
+                <div class="p-2 bg-white rounded border"><strong>خلاصة نتائج لجنة التحقيق:</strong> {{ comp.committee_findings_report|truncatechars:360 }}</div>
+                {% endif %}
+            </div>
+            {% endwith %}
+            {% elif row.policy %}
+            {% with pol=row.policy %}
+            <div class="p-3 rounded bg-primary bg-opacity-10 border border-primary mb-3 small">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="fw-bold text-primary">
+                        <i class="fa-solid fa-book-bookmark me-1"></i>
+                        لائحة / سياسة معروضة للمصادقة: {{ pol.title }}
+                        <span class="badge bg-primary ms-1">الإصدار v{{ pol.version_number }}</span>
+                        <span class="badge bg-secondary ms-1">{{ pol.get_status_display }}</span>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                        {% if pol.document_file %}
+                        <a href="{{ pol.document_file.url }}" target="_blank" class="btn btn-sm btn-outline-primary fw-bold">
+                            <i class="fa-solid fa-file-pdf me-1"></i> معاينة نص اللائحة
+                        </a>
+                        {% endif %}
+                        <a href="{% url 'decisions:policies_registry' %}" target="_blank" class="btn btn-sm btn-primary fw-bold">
+                            <i class="fa-solid fa-folder-open me-1"></i> سجل اللوائح والسياسات
+                        </a>
+                    </div>
+                </div>
+                <div class="p-2 bg-white rounded border"><strong>الملخص والهدف:</strong> {{ pol.summary|default:row.item.description }}</div>
+            </div>
+            {% endwith %}
+            {% elif row.surveillance_cycle %}
+            {% with cyc=row.surveillance_cycle %}
+            <div class="p-3 rounded bg-warning bg-opacity-10 border border-warning mb-3 small">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="fw-bold text-dark">
+                        <i class="fa-solid fa-arrows-spin me-1 text-warning"></i>
+                        دورة التحسين المستمر والمتابعة ({{ cyc.cycle_number }}) — {{ cyc.decision.application.institution.name }}
+                        {% if cyc.decision.application.program %}({{ cyc.decision.application.program.name }}){% endif %}
+                    </div>
+                    <a href="{% url 'surveillance:cycle_detail' cyc.decision.pk %}" target="_blank" class="btn btn-sm btn-warning text-dark fw-bold">
+                        <i class="fa-solid fa-chart-line me-1"></i> فتح ملف دورة التحسين السداسية
+                    </a>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>المرحلة الحالية:</strong> <span class="badge bg-dark">{{ cyc.get_current_stage_display }}</span></div></div>
+                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>نسبة إغلاق الفجوات:</strong> <span class="badge {% if cyc.completion_percentage >= 80 %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ cyc.completion_percentage }}%</span></div></div>
+                    <div class="col-md-4"><div class="p-2 bg-white rounded border"><strong>قرار الاعتماد المرتبط:</strong> <span class="font-monospace">{{ cyc.decision.decree_number|default:"—" }}</span></div></div>
+                </div>
+                {% if cyc.closure_summary %}
+                <div class="p-2 bg-white rounded border"><strong>خلاصة تقرير الإغلاق:</strong> {{ cyc.closure_summary|truncatechars:320 }}</div>
+                {% endif %}
+            </div>
+            {% endwith %}
+            {% elif row.improvement_plan %}
+            {% with pl=row.improvement_plan %}
+            <div class="p-3 rounded bg-warning bg-opacity-10 border border-warning mb-3 small">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="fw-bold text-dark">
+                        <i class="fa-solid fa-list-check me-1 text-warning"></i>
+                        خطة التحسين المستمر: {{ pl.plan_title }} — {{ pl.decision.application.institution.name }}
+                    </div>
+                    <a href="{% url 'surveillance:manage' pl.decision.pk %}" target="_blank" class="btn btn-sm btn-warning text-dark fw-bold">
+                        <i class="fa-solid fa-eye me-1"></i> فتح ملف خطة التحسين
+                    </a>
+                </div>
+                <div class="p-2 bg-white rounded border"><strong>مصفوفة المعالجة:</strong> {{ pl.corrective_actions_matrix|truncatechars:320 }}</div>
+            </div>
+            {% endwith %}
+            {% elif row.standard_version %}
+            {% with sv=row.standard_version %}
+            <div class="p-3 rounded bg-secondary bg-opacity-10 border border-secondary mb-3 small">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="fw-bold text-dark">
+                        <i class="fa-solid fa-book me-1"></i>
+                        دليل المعايير الوطنية: {{ sv.title }} <span class="badge bg-dark ms-1">الإصدار {{ sv.version_number }}</span>
+                    </div>
+                    <a href="{% url 'standards:manage_dashboard' %}" target="_blank" class="btn btn-sm btn-outline-dark fw-bold">
+                        <i class="fa-solid fa-folder-open me-1"></i> استعراض دليل المعايير
+                    </a>
+                </div>
+                <div class="p-2 bg-white rounded border"><strong>المسار والمرجعية:</strong> {{ sv.get_track_display }} — {{ sv.changelog|default:sv.governing_regulation_ref|default:sv.title|truncatechars:300 }}</div>
+            </div>
+            {% endwith %}
             {% else %}
             <div class="p-3 rounded bg-light border mb-3 small">
                 {{ row.item.description }}
@@ -286,51 +507,56 @@
             </div>
             {% endif %}
 
-            <!-- Live Voting Ballot Form (Invited Members ONLY while IN_SESSION) -->
+            <!-- Live Voting Ballot Form (Invited Members ONLY while IN_SESSION — with COI Guard & April 2022 DIAMOND Tier) -->
             {% if row.ballot and row.ballot.is_open and can_vote_in_session %}
-            <div class="p-3 rounded border border-success bg-success bg-opacity-10 mb-3">
-                {% if row.has_voted %}
+            <div class="p-3 rounded border {% if row.is_conflicted %}border-danger bg-danger bg-opacity-10{% else %}border-success bg-success bg-opacity-10{% endif %} mb-3">
+                {% if row.is_conflicted %}
+                <div class="fw-bold text-danger">
+                    <i class="fa-solid fa-shield-halved me-1"></i>
+                    حظر تضارب المصالح (COI): أنت محجوب نظامياً عن التصويت على هذا البند لوجود تعارض مصالح أو انتماء مؤسسي مرتبط.
+                </div>
+                {% elif row.has_voted %}
                 <div class="fw-bold text-success"><i class="fa-solid fa-check-circle me-1"></i> تم تسجيل صوتك السري المشفر وملاحظاتك بنجاح في هذا البند.</div>
                 {% else %}
-                <h6 class="fw-bold text-success mb-2"><i class="fa-solid fa-check-to-slot me-1"></i> الإدلاء بالصوت السري (أثناء انعقاد الجلسة):</h6>
+                <h6 class="fw-bold text-success mb-2"><i class="fa-solid fa-check-to-slot me-1"></i> الإدلاء بالصوت السري (وفق سلم دليل أبريل 2022 المعتمد):</h6>
                 {% if row.ballot.is_tiered or row.is_tiered_eval_item %}
-                <!-- 5-Tier Evaluation Voting Form (Gold / Silver / Bronze / Good / Denied + Notes & Recommendations) -->
+                <!-- April 2022 Official Tiered Voting Form (Diamond / Gold / Silver / Bronze / Denied) -->
                 <form method="POST" action="{% url 'decisions:phase3_cast_vote' row.ballot.pk %}">
                     {% csrf_token %}
                     <div class="row g-2 mb-3">
                         <div class="col-md col-6">
+                            <label class="d-block p-2 rounded border bg-white text-center shadow-sm h-100" style="cursor:pointer; border-color:#0284c7 !important;">
+                                <input type="radio" name="vote_choice" value="DIAMOND" class="form-check-input mb-1" required>
+                                <div class="fw-bold text-info-emphasis"><i class="fa-solid fa-gem me-1 text-info"></i>تصويت ماسي</div>
+                                <div class="small text-muted" style="font-size:0.74rem;">≥85% (اعتماد كامل — 7 سنوات)</div>
+                            </label>
+                        </div>
+                        <div class="col-md col-6">
                             <label class="d-block p-2 rounded border bg-white text-center shadow-sm h-100" style="cursor:pointer; border-color:#d4af37 !important;">
                                 <input type="radio" name="vote_choice" value="GOLD" class="form-check-input mb-1" required>
                                 <div class="fw-bold" style="color:#9a6b00;"><i class="fa-solid fa-crown me-1"></i>تصويت ذهبي</div>
-                                <div class="small text-muted" style="font-size:0.75rem;">الدرجة الذهبية (امتياز)</div>
+                                <div class="small text-muted" style="font-size:0.74rem;">70–84% (اعتماد كامل — 7 سنوات)</div>
                             </label>
                         </div>
                         <div class="col-md col-6">
                             <label class="d-block p-2 rounded border bg-white text-center shadow-sm h-100" style="cursor:pointer; border-color:#94a3b8 !important;">
                                 <input type="radio" name="vote_choice" value="SILVER" class="form-check-input mb-1" required>
                                 <div class="fw-bold text-secondary"><i class="fa-solid fa-medal me-1"></i>تصويت فضي</div>
-                                <div class="small text-muted" style="font-size:0.75rem;">الدرجة الفضية (تميز)</div>
+                                <div class="small text-muted" style="font-size:0.74rem;">55–69% (مشروط — 4 سنوات)</div>
                             </label>
                         </div>
                         <div class="col-md col-6">
                             <label class="d-block p-2 rounded border bg-white text-center shadow-sm h-100" style="cursor:pointer; border-color:#cd7f32 !important;">
                                 <input type="radio" name="vote_choice" value="BRONZE" class="form-check-input mb-1" required>
                                 <div class="fw-bold" style="color:#8c4a14;"><i class="fa-solid fa-award me-1"></i>تصويت برونزي</div>
-                                <div class="small text-muted" style="font-size:0.75rem;">الدرجة البرونزية</div>
-                            </label>
-                        </div>
-                        <div class="col-md col-6">
-                            <label class="d-block p-2 rounded border bg-white text-center shadow-sm h-100" style="cursor:pointer; border-color:#10b981 !important;">
-                                <input type="radio" name="vote_choice" value="GOOD" class="form-check-input mb-1" required>
-                                <div class="fw-bold text-success"><i class="fa-solid fa-circle-check me-1"></i>جيد</div>
-                                <div class="small text-muted" style="font-size:0.75rem;">اعتماد بدرجة جيد</div>
+                                <div class="small text-muted" style="font-size:0.74rem;">40–54% (مشروط — سنتان)</div>
                             </label>
                         </div>
                         <div class="col-md col-12">
                             <label class="d-block p-2 rounded border bg-white text-center shadow-sm h-100" style="cursor:pointer; border-color:#dc2626 !important;">
                                 <input type="radio" name="vote_choice" value="DENIED" class="form-check-input mb-1" required>
-                                <div class="fw-bold text-danger"><i class="fa-solid fa-circle-xmark me-1"></i>لا يوافق</div>
-                                <div class="small text-muted" style="font-size:0.75rem;">رفض منح الاعتماد</div>
+                                <div class="fw-bold text-danger"><i class="fa-solid fa-circle-xmark me-1"></i>لا يوافق / رفض</div>
+                                <div class="small text-muted" style="font-size:0.74rem;">&lt;40% (حجب + حظر سنة)</div>
                             </label>
                         </div>
                     </div>
@@ -364,10 +590,25 @@
                         <option value="CONDITIONAL">جاهزية مشروطة — بشرط استيفاء متطلبات</option>
                         <option value="DENIED">عدم جاهزية — عدم التوصية بالافتتاح</option>
                         <option value="ABSTAIN">امتناع مسبب</option>
+                        {% elif row.complaint %}
+                        <option value="FULL">ثبوت المخالفة — اعتماد توصية لجنة التحقيق (تعليق / سحب / إجراء)</option>
+                        <option value="CONDITIONAL">إنذار خطي وإمهال المؤسسة لتصحيح المخالفة</option>
+                        <option value="DENIED">حفظ الشكوى لعدم ثبوت المخالفة</option>
+                        <option value="ABSTAIN">امتناع مسبب</option>
+                        {% elif row.policy %}
+                        <option value="FULL">المصادقة واعتماد اللائحة/السياسة نهائياً</option>
+                        <option value="CONDITIONAL">الموافقة مع تعديلات شكلية قبل النشر</option>
+                        <option value="DENIED">رفض أو إعادة المسودة للمراجعة</option>
+                        <option value="ABSTAIN">امتناع مسبب</option>
+                        {% elif row.surveillance_cycle %}
+                        <option value="FULL">إغلاق دورة التحسين واستمرار سريان الاعتماد</option>
+                        <option value="CONDITIONAL">تمديد فترة التحسين باشتراطات متابعة إضافية</option>
+                        <option value="DENIED">توجيه إنذار نهائي أو تعليق/سحب الاعتماد</option>
+                        <option value="ABSTAIN">امتناع مسبب</option>
                         {% else %}
-                        <option value="FULL">منح الاعتماد الكامل</option>
-                        <option value="CONDITIONAL">منح الاعتماد المشروط</option>
-                        <option value="DENIED">رفض منح الاعتماد</option>
+                        <option value="FULL">موافقة كاملة على البند</option>
+                        <option value="CONDITIONAL">موافقة مشروطة بملاحظات</option>
+                        <option value="DENIED">عدم الموافقة / رفض البند</option>
                         <option value="ABSTAIN">امتناع مسبب</option>
                         {% endif %}
                     </select>
@@ -448,11 +689,39 @@
                 {% endif %}
                 {% else %}
                 <div class="d-flex flex-wrap gap-3">
-                    <span class="badge bg-success fs-6">{% if row.registry_grievance %}قبول التظلم ومنح/تعديل{% elif row.opening_request %}جاهزية كاملة{% else %}اعتماد كامل{% endif %}: {{ row.ballot.votes_full_count }}</span>
-                    <span class="badge bg-warning text-dark fs-6">{% if row.registry_grievance %}قبول وإعادة تقييم{% elif row.opening_request %}جاهزية مشروطة{% else %}اعتماد مشروط{% endif %}: {{ row.ballot.votes_conditional_count }}</span>
-                    <span class="badge bg-danger fs-6">{% if row.registry_grievance %}رفض وتأييد السابق{% else %}رفض{% endif %}: {{ row.ballot.votes_denied_count }}</span>
+                    <span class="badge bg-success fs-6">{% if row.registry_grievance %}قبول التظلم ومنح/تعديل{% elif row.opening_request %}جاهزية كاملة{% elif row.complaint %}ثبوت المخالفة/إجراء{% elif row.policy %}المصادقة والاعتماد{% elif row.surveillance_cycle %}إغلاق الدورة واستمرار الاعتماد{% else %}موافقة كاملة{% endif %}: {{ row.ballot.votes_full_count }}</span>
+                    <span class="badge bg-warning text-dark fs-6">{% if row.registry_grievance %}قبول وإعادة تقييم{% elif row.opening_request %}جاهزية مشروطة{% elif row.complaint %}إنذار خطي وإمهال{% elif row.policy %}موافقة بتعديلات{% elif row.surveillance_cycle %}تمديد بشروط{% else %}موافقة مشروطة{% endif %}: {{ row.ballot.votes_conditional_count }}</span>
+                    <span class="badge bg-danger fs-6">{% if row.registry_grievance %}رفض وتأييد السابق{% elif row.complaint %}حفظ الشكوى{% elif row.surveillance_cycle %}إنذار نهائي/تعليق{% else %}رفض{% endif %}: {{ row.ballot.votes_denied_count }}</span>
                     <span class="badge bg-secondary fs-6">امتناع: {{ row.ballot.votes_abstain_count }}</span>
                     <span class="badge bg-dark fs-6">النتيجة: {{ row.ballot.final_result }}</span>
+                </div>
+                {% endif %}
+
+                <!-- حل تعادل الأصوات (الصوت المرجّح لرئيس المجلس — المادة 6) -->
+                {% if row.can_resolve_tie %}
+                <div class="alert alert-warning border-warning mt-3 mb-0">
+                    <div class="fw-bold text-dark mb-2">
+                        <i class="fa-solid fa-scale-unbalanced me-1 text-danger"></i>
+                        تساوت الأصوات! يرجى استخدام الصوت المرجّح لرئيس مجلس الاعتماد (المادة 6) لفك التعادل وإتاحة إصدار القرار النهائي:
+                    </div>
+                    <form method="POST" action="{% url 'decisions:phase3_resolve_tie' row.ballot.pk %}" class="d-flex flex-wrap gap-2 align-items-center">
+                        {% csrf_token %}
+                        <select name="chairperson_tie_break" class="form-select form-select-sm w-auto fw-bold" required>
+                            {% if row.analytics and row.analytics.is_tiered %}
+                            <option value="DIAMOND">ترجيح الموافقة — الدرجة الماسية (7 سنوات)</option>
+                            <option value="GOLD" selected>ترجيح الموافقة — الدرجة الذهبية (7 سنوات)</option>
+                            <option value="SILVER">ترجيح الموافقة — الدرجة الفضية (4 سنوات)</option>
+                            <option value="BRONZE">ترجيح الموافقة — الدرجة البرونزية (سنتان)</option>
+                            <option value="DENIED">ترجيح الرفض — عدم منح الاعتماد</option>
+                            {% else %}
+                            <option value="APPROVE">ترجيح الموافقة (الجانب المؤيد)</option>
+                            <option value="REJECT">ترجيح الرفض (الجانب المعارض)</option>
+                            {% endif %}
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-warning text-dark fw-bold px-3">
+                            <i class="fa-solid fa-gavel me-1"></i> اعتماد ترجيح رئيس المجلس (المادة 6)
+                        </button>
+                    </form>
                 </div>
                 {% endif %}
             </div>
@@ -574,7 +843,37 @@
                     </div>
                 </form>
             </div>
-            {% elif can_issue_decisions and row.item.application %}
+            {% elif can_issue_decisions and row.complaint %}
+            <div class="p-3 rounded border border-danger bg-light small d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <strong class="text-danger"><i class="fa-solid fa-gavel me-1"></i> قرار مجلس الإدارة النهائي في الشكوى ({{ row.complaint.complaint_number }}):</strong>
+                    <span class="badge bg-secondary ms-1">{{ row.complaint.get_status_display }}</span>
+                </div>
+                <a href="{% url 'grievances:complaint_detail' row.complaint.pk %}" class="btn btn-sm btn-danger fw-bold">
+                    <i class="fa-solid fa-stamp me-1"></i> اعتماد وإصدار قرار الشكوى النهائي (ص65)
+                </a>
+            </div>
+            {% elif can_issue_decisions and row.policy %}
+            <div class="p-3 rounded border border-primary bg-light small d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <strong class="text-primary"><i class="fa-solid fa-book-bookmark me-1"></i> المصادقة النهائية على اللائحة / السياسة ({{ row.policy.title }}):</strong>
+                    <span class="badge bg-secondary ms-1">{{ row.policy.get_status_display }}</span>
+                </div>
+                <a href="{% url 'decisions:chairman_hub' %}?section=4" class="btn btn-sm btn-primary fw-bold">
+                    <i class="fa-solid fa-stamp me-1"></i> اعتماد ونشر اللائحة من لوحة رئيس المجلس
+                </a>
+            </div>
+            {% elif can_issue_decisions and row.surveillance_cycle %}
+            <div class="p-3 rounded border border-warning bg-light small d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <strong class="text-dark"><i class="fa-solid fa-arrows-spin me-1 text-warning"></i> إصدار قرار دورة التحسين والمتابعة ({{ row.surveillance_cycle.cycle_number }}):</strong>
+                    <span class="badge bg-dark ms-1">{{ row.surveillance_cycle.get_current_stage_display }}</span>
+                </div>
+                <a href="{% url 'surveillance:cycle_detail' row.surveillance_cycle.decision.pk %}" class="btn btn-sm btn-warning text-dark fw-bold">
+                    <i class="fa-solid fa-stamp me-1"></i> اعتماد قرار دورة التحسين
+                </a>
+            </div>
+            {% elif can_issue_decisions and row.item.application and not row.panel_proposal %}
             <div class="p-3 rounded border border-dark bg-light">
                 <h6 class="fw-bold text-dark mb-2">
                     <i class="fa-solid fa-stamp text-primary me-1"></i>
@@ -606,8 +905,8 @@
                             <input type="text" name="decree_number" class="form-control form-control-sm" placeholder="قرار-مجلس-2026-01">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label fw-bold small">مدة السريان (سنوات):</label>
-                            <input type="number" name="validity_years" class="form-control form-control-sm" value="5" min="0" max="10">
+                            <label class="form-label fw-bold small">مدة السريان (سنوات — دليل 2022):</label>
+                            <input type="number" name="validity_years" class="form-control form-control-sm" value="{{ row.analytics.suggested_validity_years|default:7 }}" min="0" max="10">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold small">حيثيات ومسوغات القرار النهائي:</label>

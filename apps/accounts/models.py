@@ -22,9 +22,8 @@ class User(AbstractUser):
 
         # 2. الأمانة العامة والإدارات التخصصية
         COUNCIL_SECRETARY_GENERAL = 'COUNCIL_SECRETARY_GENERAL', 'أمين عام المجلس'
-        COUNCIL_SECRETARY = 'COUNCIL_SECRETARY', 'أمانة المجلس (تنفيذي عام)'
-        DG_ACCREDITATION = 'DG_ACCREDITATION', 'مدير عام الاعتماد والتراخيص'
-        DG_EVALUATION = 'DG_EVALUATION', 'مدير عام التقييم والمراجعة الخارجية'
+        COUNCIL_SECRETARY = 'COUNCIL_SECRETARY', 'سكرتارية الأمانة العامة للمجلس'
+        DG_ACCREDITATION = 'DG_ACCREDITATION', 'مدير عام الاعتماد والترخيص'
         DG_QUALITY = 'DG_QUALITY', 'مدير عام ضمان الجودة والتأهيل'
         DG_FINANCE_ADMIN = 'DG_FINANCE_ADMIN', 'مدير عام الشؤون المالية والإدارية'
         LEGAL_DIRECTOR = 'LEGAL_DIRECTOR', 'مدير الشؤون القانونية والطعون'
@@ -46,6 +45,19 @@ class User(AbstractUser):
         APPROVED = 'APPROVED', 'معتمد ومفعّل'
         PENDING_APPROVAL = 'PENDING_APPROVAL', 'بانتظار موافقة مدير النظام'
         REJECTED = 'REJECTED', 'طلب مرفوض'
+
+    class AcademicQualification(models.TextChoices):
+        BACHELOR = 'BACHELOR', 'بكالوريوس'
+        HIGHER_DIPLOMA = 'HIGHER_DIPLOMA', 'دبلوم عالي'
+        MASTER = 'MASTER', 'ماجستير'
+        PHD = 'PHD', 'دكتوراه'
+        ASSOCIATE_PROF = 'ASSOCIATE_PROF', 'أستاذ مشارك'
+        FULL_PROF = 'FULL_PROF', 'أستاذ دكتور (أ.د.)'
+        OTHER = 'OTHER', 'مؤهل آخر'
+
+    class ProfileVisibility(models.TextChoices):
+        PRIVATE = 'PRIVATE', 'خاص بي فقط (سري)'
+        AUTHORIZED_LEADERS = 'AUTHORIZED_LEADERS', 'متاح للقيادات والجهات المخوّلة بالمجلس والجامعة'
 
     role = models.CharField(
         max_length=40,
@@ -167,9 +179,149 @@ class User(AbstractUser):
         verbose_name='تاريخ اعتماد/تحديث التوقيع والختم'
     )
 
+    # Personal Profile, Avatar & Official CV (Phase 1 Enhanced User Profile)
+    profile_photo = models.FileField(
+        upload_to='accounts/avatars/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='الصورة الشخصية'
+    )
+    job_title = models.CharField(
+        max_length=120,
+        blank=True,
+        verbose_name='المسمى الوظيفي الحالي'
+    )
+    highest_degree = models.CharField(
+        max_length=30,
+        choices=AcademicQualification.choices,
+        blank=True,
+        verbose_name='أعلى مؤهل علمي'
+    )
+    years_of_experience = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='سنوات الخبرة'
+    )
+    city = models.CharField(
+        max_length=80,
+        blank=True,
+        verbose_name='المدينة / المحافظة'
+    )
+    bio = models.TextField(
+        blank=True,
+        verbose_name='النبذة التعريفية والموجز المهني'
+    )
+    academic_profile_url = models.URLField(
+        max_length=300,
+        blank=True,
+        verbose_name='رابط أكاديمي (Google Scholar / ORCID / LinkedIn)'
+    )
+    cv_file = models.FileField(
+        upload_to='accounts/cvs/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='ملف السيرة الذاتية الرسمية (CV)'
+    )
+    cv_original_filename = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name='الاسم الأصلي لملف السيرة الذاتية'
+    )
+    cv_size_bytes = models.BigIntegerField(
+        default=0,
+        verbose_name='حجم ملف السيرة الذاتية بالبايت'
+    )
+    cv_visibility = models.CharField(
+        max_length=25,
+        choices=ProfileVisibility.choices,
+        default=ProfileVisibility.AUTHORIZED_LEADERS,
+        verbose_name='خصوصية السيرة الذاتية'
+    )
+    cv_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ تحديث السيرة الذاتية'
+    )
+    profile_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ آخر تحديث للملف الشخصي'
+    )
+
     class Meta:
         verbose_name = 'المستخدم'
         verbose_name_plural = 'المستخدمين'
+
+    @property
+    def has_profile_photo(self):
+        return bool(self.profile_photo and getattr(self.profile_photo, 'name', ''))
+
+    @property
+    def profile_photo_url(self):
+        try:
+            return self.profile_photo.url if self.has_profile_photo else ''
+        except Exception:
+            return ''
+
+    @property
+    def has_cv(self):
+        return bool(self.cv_file and getattr(self.cv_file, 'name', ''))
+
+    @property
+    def cv_url(self):
+        try:
+            return self.cv_file.url if self.has_cv else ''
+        except Exception:
+            return ''
+
+    @property
+    def cv_formatted_size(self):
+        b = self.cv_size_bytes or 0
+        if not b and self.has_cv:
+            try:
+                b = self.cv_file.size
+            except Exception:
+                b = 0
+        if b < 1024:
+            return f"{b} B"
+        if b < 1024 * 1024:
+            return f"{b / 1024:.1f} KB"
+        return f"{b / (1024 * 1024):.2f} MB"
+
+    @property
+    def profile_initials(self):
+        full = (self.get_full_name() or '').strip()
+        if full:
+            parts = [p for p in full.split() if p]
+            if len(parts) >= 2:
+                return f"{parts[0][0]}{parts[-1][0]}".upper()
+            return parts[0][0].upper()
+        return (self.username[:2] if self.username else 'U').upper()
+
+    @property
+    def profile_completion(self):
+        """
+        Calculates profile completeness (0..100) across 6 core pillars:
+        basic contact, academic/job info, bio, personal photo, CV/documents, and signature/stamp.
+        """
+        checks = [
+            ('البيانات الأساسية (الاسم والبريد والهاتف)', bool(self.get_full_name().strip() and self.email and self.phone)),
+            ('المؤهل والتخصص والمسمى الوظيفي', bool(self.highest_degree or self.specialization or self.job_title)),
+            ('النبذة التعريفية', bool((self.bio or '').strip())),
+            ('الصورة الشخصية', self.has_profile_photo),
+            ('السيرة الذاتية (CV) أو الوثائق الشخصية', self.has_cv or self.profile_documents.exists()),
+            ('التوقيع الإلكتروني أو الختم الرسمي', self.has_signature or self.has_stamp),
+        ]
+        completed = [label for label, ok in checks if ok]
+        missing = [label for label, ok in checks if not ok]
+        percent = int(round((len(completed) / len(checks)) * 100))
+        return {
+            'percent': percent,
+            'completed_count': len(completed),
+            'total_count': len(checks),
+            'completed_items': completed,
+            'missing_items': missing,
+        }
 
     @property
     def has_signature(self):
@@ -211,7 +363,6 @@ class User(AbstractUser):
             self.Roles.COUNCIL_SECRETARY_GENERAL,
             self.Roles.COUNCIL_SECRETARY,
             self.Roles.DG_ACCREDITATION,
-            self.Roles.DG_EVALUATION,
             self.Roles.DG_QUALITY,
             self.Roles.DG_FINANCE_ADMIN,
             self.Roles.LEGAL_DIRECTOR,
@@ -249,12 +400,11 @@ class User(AbstractUser):
 
     @property
     def is_general_secretariat(self):
-        """Core 7 General Secretariat operational roles."""
+        """Core General Secretariat operational roles (DG_EVALUATION consolidated into DG_ACCREDITATION)."""
         return self.role in [
             self.Roles.COUNCIL_SECRETARY_GENERAL,
             self.Roles.COUNCIL_SECRETARY,
             self.Roles.DG_ACCREDITATION,
-            self.Roles.DG_EVALUATION,
             self.Roles.DG_QUALITY,
             self.Roles.DG_FINANCE_ADMIN,
             self.Roles.LEGAL_DIRECTOR,
@@ -316,7 +466,7 @@ class User(AbstractUser):
 
     @property
     def is_surveillance_auditor(self):
-        return self.role in [self.Roles.SURVEILLANCE_AUDITOR, self.Roles.DG_EVALUATION, self.Roles.ADMIN]
+        return self.role in [self.Roles.SURVEILLANCE_AUDITOR, self.Roles.DG_ACCREDITATION, self.Roles.ADMIN]
 
     @property
     def is_public_verifier(self):
@@ -373,6 +523,9 @@ class Notification(models.Model):
         verbose_name = 'إشعار'
         verbose_name_plural = 'الإشعارات'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['recipient', 'is_read', '-created_at'], name='idx_notif_recip_read_dt'),
+        ]
 
     def __str__(self):
         return f"{self.recipient.username} - {self.title}"
@@ -736,6 +889,11 @@ class AuditLog(models.Model):
         verbose_name = 'سجل التدقيق الأمني والعمليات'
         verbose_name_plural = 'سجلات التدقيق الأمني'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['action', '-created_at'], name='idx_audit_act_dt'),
+            models.Index(fields=['target_model', 'target_id'], name='idx_audit_target'),
+            models.Index(fields=['user', '-created_at'], name='idx_audit_user_dt'),
+        ]
 
     def __str__(self):
         user_str = self.user.username if self.user else 'النظام'
@@ -1145,15 +1303,25 @@ class SystemConfiguration(models.Model):
     Stores non-secret portal, email, file-upload, and security configurations.
     """
     # General Settings
+    ministry_name_ar = models.CharField(
+        max_length=255,
+        default='وزارة التربية والتعليم والبحث العلمي',
+        verbose_name='اسم الوزارة الرسمي في الترويسة (بالعربية — قابل للتعديل)'
+    )
+    ministry_name_en = models.CharField(
+        max_length=255,
+        default='Ministry of Education & Scientific Research',
+        verbose_name='اسم الوزارة الرسمي في الترويسة (بالإنجليزية)'
+    )
     portal_name_ar = models.CharField(
         max_length=255,
-        default='مجلس الاعتماد الأكاديمي وضمان جودة التعليم العالي - الجمهورية اليمنية',
-        verbose_name='اسم البوابة (بالعربية)'
+        default='مجلس الاعتماد الأكاديمي وضمان جودة التعليم — الجمهورية اليمنية',
+        verbose_name='اسم البوابة والمجلس (بالعربية)'
     )
     portal_name_en = models.CharField(
         max_length=255,
-        default='Council for Academic Accreditation & Quality Assurance (CAQA Yemen)',
-        verbose_name='اسم البوابة (بالإنجليزية)'
+        default='Council for Academic Accreditation & Quality Assurance of Education (CAQA Yemen)',
+        verbose_name='اسم البوابة والمجلس (بالإنجليزية)'
     )
     contact_email = models.EmailField(
         default='info@caqa-yemen.gov.ye',
@@ -1245,6 +1413,19 @@ class SystemConfiguration(models.Model):
     require_strong_password = models.BooleanField(
         default=True,
         verbose_name='إلزام سياسة كلمة المرور القوية (8+ خانات متنوعة)'
+    )
+    maintenance_mode = models.BooleanField(
+        default=False,
+        verbose_name='تفعيل وضع الصيانة المؤقت للنظام'
+    )
+    maintenance_message = models.CharField(
+        max_length=400,
+        default='تخضع البوابة الوطنية حالياً لأعمال صيانة وتحديثات تقنية مجدولة. نعتذر عن الإزعاج وسنعود للعمل قريباً.',
+        verbose_name='رسالة وضع الصيانة للزوار والمستخدمين'
+    )
+    enable_smart_autofill = models.BooleanField(
+        default=True,
+        verbose_name='تفعيل زر التعبئة الذكية الاختيارية في استمارات وجداول الدورات'
     )
 
     # Sovereign Official Logos / Emblems (CAQA Council & Ministry of Higher Education)
@@ -1388,6 +1569,106 @@ class SystemBackupRecord(models.Model):
         elif b < 1024 * 1024:
             return f"{b / 1024:.1f} KB"
         return f"{b / (1024 * 1024):.2f} MB"
+
+
+class UserProfileDocument(models.Model):
+    """
+    Personal Profile Document & Credentials Vault (محفظة الوثائق والسيرة الذاتية الشخصية).
+    Allows every system user to store their CV, academic degrees, evaluator certificates,
+    training certificates, experience letters, and private ID documents with granular visibility.
+    """
+    class DocumentCategory(models.TextChoices):
+        CV = 'CV', 'السيرة الذاتية (CV)'
+        ACADEMIC_DEGREE = 'ACADEMIC_DEGREE', 'مؤهل / شهادة علمية'
+        EVALUATOR_CERT = 'EVALUATOR_CERT', 'شهادة محكّم وطني / ضمان جودة'
+        TRAINING_CERT = 'TRAINING_CERT', 'شهادة تدريب وتأهيل'
+        EXPERIENCE_LETTER = 'EXPERIENCE_LETTER', 'شهادة خبرة / قرار تعيين'
+        IDENTITY_DOC = 'IDENTITY_DOC', 'إثبات هوية / جواز سفر'
+        PUBLICATION = 'PUBLICATION', 'بحث علمي / منشور أكاديمي'
+        OTHER = 'OTHER', 'وثيقة شخصية أخرى'
+
+    user = models.ForeignKey(
+        'User',
+        on_delete=models.CASCADE,
+        related_name='profile_documents',
+        verbose_name='صاحب الوثيقة'
+    )
+    category = models.CharField(
+        max_length=30,
+        choices=DocumentCategory.choices,
+        default=DocumentCategory.CV,
+        verbose_name='تصنيف الوثيقة'
+    )
+    title = models.CharField(max_length=200, verbose_name='عنوان الوثيقة')
+    issuing_authority = models.CharField(
+        max_length=150,
+        blank=True,
+        verbose_name='جهة الإصدار (جامعة / مجلس / جهة رسمية)'
+    )
+    issue_date = models.DateField(null=True, blank=True, verbose_name='تاريخ الإصدار')
+    expiry_date = models.DateField(null=True, blank=True, verbose_name='تاريخ الانتهاء (إن وجد)')
+    notes = models.TextField(blank=True, verbose_name='ملاحظات إضافية')
+    file = models.FileField(
+        upload_to='accounts/profile_docs/%Y/%m/',
+        verbose_name='ملف الوثيقة'
+    )
+    original_filename = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name='اسم الملف الأصلي'
+    )
+    file_size_bytes = models.BigIntegerField(default=0, verbose_name='حجم الملف بالبايت')
+    visibility = models.CharField(
+        max_length=25,
+        choices=User.ProfileVisibility.choices,
+        default=User.ProfileVisibility.AUTHORIZED_LEADERS,
+        verbose_name='مستوى الخصوصية والاطلاع'
+    )
+    is_verified = models.BooleanField(default=False, verbose_name='تم التحقق منها إدارياً')
+    uploaded_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ الرفع')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='تاريخ آخر تحديث')
+
+    class Meta:
+        verbose_name = 'وثيقة ملف شخصي'
+        verbose_name_plural = 'وثائق الملفات الشخصية والسير الذاتية'
+        ordering = ['-uploaded_at']
+
+    def __str__(self):
+        return f"[{self.get_category_display()}] {self.title} - {self.user.username}"
+
+    @property
+    def is_private(self):
+        return self.visibility == User.ProfileVisibility.PRIVATE
+
+    @property
+    def file_extension(self):
+        name = (self.original_filename or getattr(self.file, 'name', '') or '').lower()
+        if '.' in name:
+            return '.' + name.rsplit('.', 1)[-1]
+        return ''
+
+    @property
+    def is_image(self):
+        return self.file_extension in {'.png', '.jpg', '.jpeg', '.webp'}
+
+    @property
+    def is_pdf(self):
+        return self.file_extension == '.pdf'
+
+    @property
+    def formatted_size(self):
+        b = self.file_size_bytes or 0
+        if not b and self.file:
+            try:
+                b = self.file.size
+            except Exception:
+                b = 0
+        if b < 1024:
+            return f"{b} B"
+        if b < 1024 * 1024:
+            return f"{b / 1024:.1f} KB"
+        return f"{b / (1024 * 1024):.2f} MB"
+
 
 
 

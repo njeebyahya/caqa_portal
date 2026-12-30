@@ -1,0 +1,63 @@
+{# شريط المراحل السبع الرسمية لدورة الاعتماد الأكاديمي وفق دليل نظام جودة التعليم العالي (أبريل 2022م — ص56–62) #}
+{% if seven_letter_stepper %}
+<div class="card border-0 shadow-sm mb-3 d-print-none" style="border-top: 3px solid #0d6efd !important;">
+    <div class="card-body py-2 px-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+            <div class="fw-bold small text-primary">
+                <i class="fa-solid fa-diagram-project me-1"></i>
+                المراحل الرسمية السبع لدورة الاعتماد الأكاديمي (أ — خ) — دليل نظام جودة التعليم العالي 2022م
+            </div>
+            <div class="d-flex gap-2 align-items-center" style="font-size: 0.72rem;">
+                <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="fa-solid fa-check me-1"></i>مكتملة</span>
+                <span class="badge bg-primary text-white"><i class="fa-solid fa-circle-dot me-1"></i>المرحلة الحالية</span>
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="fa-solid fa-ban me-1"></i>معلّقة / ملغاة</span>
+                <span class="badge bg-light text-muted border"><i class="fa-regular fa-circle me-1"></i>قادمة</span>
+            </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 0.5rem;">
+            {% for step in seven_letter_stepper %}
+            <div>
+                <a href="{{ step.url }}" class="text-decoration-none d-block h-100">
+                    <div class="p-2 rounded-3 border h-100 transition-all
+                        {% if step.state == 'done' %}
+                            bg-success-subtle border-success text-dark
+                        {% elif step.state == 'active' %}
+                            bg-primary text-white border-primary shadow-sm
+                        {% elif step.state == 'blocked' %}
+                            bg-danger-subtle border-danger text-danger
+                        {% else %}
+                            bg-light border-secondary-subtle text-muted
+                        {% endif %}"
+                        title="{{ step.title }}">
+                        <div class="d-flex align-items-center justify-content-between mb-1">
+                            <span class="badge rounded-pill fw-bold
+                                {% if step.state == 'done' %}bg-success text-white
+                                {% elif step.state == 'active' %}bg-warning text-dark
+                                {% elif step.state == 'blocked' %}bg-danger text-white
+                                {% else %}bg-secondary text-white{% endif %}"
+                                style="font-size: 0.85rem; min-width: 28px;">
+                                ({{ step.letter }})
+                            </span>
+                            <span style="font-size: 0.72rem;">
+                                {% if step.state == 'done' %}
+                                    <i class="fa-solid fa-circle-check text-success"></i>
+                                {% elif step.state == 'active' %}
+                                    <i class="fa-solid fa-bolt text-warning"></i>
+                                {% elif step.state == 'blocked' %}
+                                    <i class="fa-solid fa-triangle-exclamation text-danger"></i>
+                                {% else %}
+                                    <i class="fa-regular fa-clock opacity-50"></i>
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="fw-bold lh-sm" style="font-size: 0.76rem;">
+                            {{ step.title }}
+                        </div>
+                    </div>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}

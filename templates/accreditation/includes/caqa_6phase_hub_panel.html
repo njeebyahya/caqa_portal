@@ -1,0 +1,68 @@
+{% if caqa_6phase %}
+<div class="card border-0 shadow-sm mb-4 border-top border-4 border-primary">
+    <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h6 class="fw-bold text-primary mb-0">
+                <i class="fa-solid fa-diagram-project me-2"></i>
+                مسار دورة الاعتماد الأكاديمي المحدّثة (المراحل الست الرسمية والدفعات الآلية 30% / 40% / 30%)
+            </h6>
+            {% if caqa_6phase.role_banner %}
+            <div class="text-muted small mt-1">{{ caqa_6phase.role_banner }}</div>
+            {% endif %}
+        </div>
+        <span class="badge {% if caqa_6phase.total_action_items %}bg-danger{% else %}bg-success{% endif %} px-3 py-2">
+            مهام نشطة: {{ caqa_6phase.total_action_items }}
+        </span>
+    </div>
+    <div class="card-body py-3">
+        {% if caqa_6phase.summary_pills %}
+        <div class="row g-2 mb-3">
+            {% for p in caqa_6phase.summary_pills %}
+            <div class="col-6 col-md">
+                <div class="p-2 rounded-3 bg-light border text-center">
+                    <div class="fs-5 fw-bold text-{{ p.color }}">{{ p.count }}</div>
+                    <div class="text-muted" style="font-size:.76rem;">{{ p.label }}</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if caqa_6phase.action_items %}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>المرحلة</th>
+                        <th>الرقم المرجعي</th>
+                        <th>الجامعة / البرنامج</th>
+                        <th>الإجراء المطلوب حالياً</th>
+                        <th class="text-end">فتح</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in caqa_6phase.action_items %}
+                    <tr>
+                        <td><span class="badge bg-{{ item.badge }} {% if item.badge in 'warning,info' %}text-dark{% endif %}">{{ item.phase }}</span></td>
+                        <td class="font-monospace fw-bold">{{ item.app_number }}</td>
+                        <td>{{ item.target }}</td>
+                        <td>{{ item.action_title }}</td>
+                        <td class="text-end">
+                            <a href="{{ item.url }}" class="btn btn-primary btn-sm py-0 px-2 fw-bold">
+                                تنفيذ / متابعة <i class="fa-solid fa-arrow-left ms-1"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="text-muted small text-center py-2">
+            <i class="fa-solid fa-circle-check text-success me-1"></i>
+            لا توجد مهام معلّقة عليك حالياً ضمن الدورة الستية المحدّثة.
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}

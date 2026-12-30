@@ -1,4 +1,4 @@
-<!-- Unified 13-Module System Administrator Navigation Bar -->
+<!-- Unified 16-Module System Administrator Navigation Bar -->
 {% if user.role == 'ADMIN' or user.role == 'IT_DIRECTOR' or user.is_superuser %}
 <div class="card card-custom p-2 mb-4 border-start border-4 border-dark bg-white shadow-sm">
     <div class="d-flex flex-wrap align-items-center gap-1">
@@ -39,15 +39,26 @@
         <a href="{% url 'accounts:sysadmin_backups' %}" class="btn btn-sm {% if request.resolver_match.url_name == 'sysadmin_backups' %}btn-primary fw-bold{% else %}btn-outline-secondary{% endif %}">
             <i class="fa-solid fa-database me-1"></i> 11. النسخ والاستعادة
         </a>
-        <a href="{% url 'decisions:admin_drafts_nominations_hub' %}" class="btn btn-sm {% if request.resolver_match.url_name == 'admin_drafts_nominations_hub' %}btn-danger fw-bold{% else %}btn-outline-danger{% endif %}">
-            <i class="fa-solid fa-trash-can me-1"></i> 14. حذف المسودات والترشيحات
-        </a>
         {% endif %}
         <a href="{% url 'accounts:sysadmin_system_health' %}" class="btn btn-sm {% if request.resolver_match.url_name == 'sysadmin_system_health' %}btn-primary fw-bold{% else %}btn-outline-secondary{% endif %}">
             <i class="fa-solid fa-heart-pulse me-1"></i> 12. صحة النظام
         </a>
         <a href="{% url 'accounts:admin_diagnostics' %}?diagnostic_reason=فحص_صحة_النظام_والتشخيص_التقني" class="btn btn-sm {% if request.resolver_match.url_name == 'admin_diagnostics' %}btn-primary fw-bold{% else %}btn-outline-secondary{% endif %}">
             <i class="fa-solid fa-stethoscope me-1"></i> 13. الصيانة والتشخيص
+        </a>
+        {% if user.role == 'ADMIN' or user.is_superuser %}
+        <a href="{% url 'decisions:admin_drafts_nominations_hub' %}" class="btn btn-sm {% if request.resolver_match.url_name == 'admin_drafts_nominations_hub' %}btn-danger fw-bold{% else %}btn-outline-danger{% endif %}">
+            <i class="fa-solid fa-trash-can me-1"></i> 14. حذف المسودات والترشيحات
+        </a>
+        {% endif %}
+        <a href="{% url 'assistant:kb_manage' %}" class="btn btn-sm {% if request.resolver_match.url_name == 'kb_manage' %}btn-success fw-bold{% else %}btn-outline-success{% endif %}">
+            <i class="fa-solid fa-robot me-1"></i> 15. المساعد الذكي AI
+        </a>
+        <a href="{% url 'accounts:branding_logos_hub' %}" class="btn btn-sm {% if request.resolver_match.url_name == 'branding_logos_hub' %}btn-warning text-dark fw-bold{% else %}btn-outline-dark{% endif %}">
+            <i class="fa-solid fa-stamp me-1"></i> 16. الشعارات الرسمية
+        </a>
+        <a href="{% url 'accounts:sysadmin_sessions' %}" class="btn btn-sm {% if request.resolver_match.url_name == 'sysadmin_sessions' %}btn-danger fw-bold{% else %}btn-outline-danger{% endif %}">
+            <i class="fa-solid fa-plug-circle-check me-1"></i> 17. الجلسات والطوارئ
         </a>
     </div>
 </div>

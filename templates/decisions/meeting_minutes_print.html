@@ -116,8 +116,47 @@
                 </div>
                 {% endfor %}
             </div>
-        {% else %}
+        {% elif not panel_reports %}
             <p class="small text-muted">لم تُسجل قرارات رسمية لهذه الجلسة بعد.</p>
+        {% endif %}
+
+        {% if panel_reports %}
+        <div class="mt-2 mb-3">
+            {% for pr in panel_reports %}
+            {% with pa=pr.panel_analytics %}
+            {% if pa %}
+            <div class="border rounded p-2 mb-2 bg-light small">
+                <div class="fw-bold text-dark mb-1">
+                    تفصيل نتائج التصويت على مقترح فريق التقييم الخارجي ({{ pa.proposal.proposal_number }}) —
+                    المصوّتون: {{ pa.unique_voters_count }}/{{ pa.eligible_voters_count }} ({{ pa.turnout_pct_str }}%)
+                </div>
+                <table class="table table-sm table-bordered bg-white mb-0 text-center small">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="text-start">المرشح</th>
+                            <th>الصفة</th>
+                            <th>موافق</th>
+                            <th>معترض</th>
+                            <th>النتيجة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pm in pa.members %}
+                        <tr>
+                            <td class="text-start fw-bold">{{ pm.name }}</td>
+                            <td>{{ pm.role_label }}</td>
+                            <td class="text-success fw-bold">{{ pm.approves }} ({{ pm.approve_pct_str }}%)</td>
+                            <td class="text-danger fw-bold">{{ pm.objects }} ({{ pm.object_pct_str }}%)</td>
+                            <td>{{ pm.verdict_label }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+            {% endwith %}
+            {% endfor %}
+        </div>
         {% endif %}
 
         <!-- 5. Closing & Official Signatures -->

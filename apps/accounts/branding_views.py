@@ -116,8 +116,10 @@ def build_profile_branding_context(user: User) -> dict:
 
 @login_required
 def profile_view(request):
-    """User Profile with interactive Electronic Signature & Official Stamp studio."""
+    """User Profile with personal data, avatar, CV/documents vault, signature/stamp studio & security."""
+    from apps.accounts.profile_views import build_profile_page_extra_context
     ctx = build_profile_branding_context(request.user)
+    ctx.update(build_profile_page_extra_context(request.user, active_tab=request.GET.get('tab', 'info')))
     return render(request, 'accounts/profile.html', ctx)
 
 

@@ -397,10 +397,14 @@ def mohe_stakeholder_hub_dashboard(request):
     in_caqa_review_qs = all_opening_qs.filter(
         stage__in=[
             OpeningRequest.Stage.STAGE_3_FEES_PENDING,
+            OpeningRequest.Stage.STAGE_3_FEE_VERIFICATION,
             OpeningRequest.Stage.STAGE_3_DESK_REVIEW,
             OpeningRequest.Stage.STAGE_3_DEFICIENCY,
+            OpeningRequest.Stage.STAGE_4_COMMITTEE_ASSIGNMENT,
+            OpeningRequest.Stage.STAGE_4_COI_PENDING,
+            OpeningRequest.Stage.STAGE_4_VISIT_PLAN,
             OpeningRequest.Stage.STAGE_4_SITE_VISIT,
-            OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO,
+            OpeningRequest.Stage.STAGE_4_DG_TECHNICAL_REVIEW,
             OpeningRequest.Stage.STAGE_5_BOARD_RECOMMENDATION,
         ]
     )
@@ -506,14 +510,14 @@ def mohe_stakeholder_hub_dashboard(request):
         },
         User.Roles.SUPREME_COUNCIL_HE: {
             'title': 'بوابة المجلس الأعلى للتعليم العالي والجامعات',
-            'subtitle': 'المصادقة السيادية على الكليات والدراسات العليا + التقارير الوطنية لحالة الجودة (المادة 41) والسياسات والاعتمادات',
+            'subtitle': 'المصادقة السيادية على استحداث البرامج بالجامعات الحكومية + التقارير الوطنية لحالة الجودة (المادة 41) والسياسات والاعتمادات',
             'icon': 'fa-landmark',
             'badge': 'المجلس الأعلى للتعليم العالي',
-            'primary_queue_title': 'ملفات الكليات والدراسات العليا والجامعات الحكومية بانتظار المصادقة السيادية',
+            'primary_queue_title': 'ملفات استحداث البرامج بالجامعات الحكومية بانتظار المصادقة السيادية',
             'primary_queue': list(
                 all_opening_qs.filter(
                     Q(stage=OpeningRequest.Stage.STAGE_6_SUPREME_COUNCIL_APPROVAL)
-                    | Q(entity_type__in=[OpeningRequest.EntityType.COLLEGE, OpeningRequest.EntityType.POSTGRAD_PROGRAM])
+                    | Q(institution__institution_type=Institution.InstitutionType.PUBLIC_UNIVERSITY)
                 )[:40]
             ),
         },

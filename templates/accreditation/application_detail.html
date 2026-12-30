@@ -1,17 +1,17 @@
 {% extends 'base.html' %}
 
-{% block title %}طلب اعتماد {{ app.application_number }} | مجلس الاعتماد الأكاديمي{% endblock %}
+{% block title %}ملف دورة الاعتماد {{ app.application_number }} | مجلس الاعتماد الأكاديمي{% endblock %}
 
 {% block content %}
 <!-- Top Header Card -->
 <div class="card card-custom p-4 mb-4">
     <div class="row align-items-center">
         <div class="col-lg-8">
-            <div class="d-flex align-items-center mb-2">
-                <span class="badge font-monospace fs-6 px-3 py-2 me-2 {% if app.is_institutional %}badge-track-inst{% else %}badge-track-prog{% endif %}">
+            <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                <span class="badge font-monospace fs-6 px-3 py-2 {% if app.is_institutional %}badge-track-inst{% else %}badge-track-prog{% endif %}">
                     {{ app.application_number }}
                 </span>
-                <span class="badge bg-light text-dark border px-3 py-2 me-2">
+                <span class="badge bg-light text-dark border px-3 py-2">
                     {% if app.is_institutional %}
                     <i class="fa-solid fa-university text-success me-1"></i> مسار الاعتماد المؤسسي الشامل
                     {% elif app.is_medical %}
@@ -20,663 +20,542 @@
                     <i class="fa-solid fa-graduation-cap text-primary me-1"></i> مسار الاعتماد البرامجي التخصصي
                     {% endif %}
                 </span>
-                <span class="badge 
+                <span class="badge
                     {% if app.status == 'FULL_ACCREDITATION' %}bg-success
                     {% elif app.status == 'CONDITIONAL_ACCREDITATION' %}bg-warning text-dark
-                    {% elif app.status == 'DENIED' %}bg-danger
+                    {% elif app.status == 'DENIED' or app.status == 'REJECTED' %}bg-danger
                     {% else %}bg-info text-dark{% endif %} px-3 py-2">
                     {{ app.get_status_display }}
                 </span>
             </div>
-            
+
             <h3 class="fw-bold text-dark mb-1">
                 {{ app.institution.name }}
                 {% if app.program %}
                 <span class="text-primary">- {{ app.program.name }} ({{ app.program.get_degree_level_display }})</span>
                 {% endif %}
             </h3>
-            
-            <div class="text-muted small mt-2">
-                <span class="me-3"><i class="fa-solid fa-location-dot text-danger me-1"></i> {{ app.institution.governorate }}</span>
-                <span class="me-3"><i class="fa-solid fa-calendar me-1"></i> العام الأكاديمي: {{ app.academic_year }}</span>
-                <span class="me-3"><i class="fa-solid fa-user-tie me-1"></i> مقدم الطلب: {{ app.applicant_user.get_full_name|default:app.applicant_user.username }}</span>
+
+            <div class="text-muted small mt-2 d-flex flex-wrap gap-3">
+                <span><i class="fa-solid fa-location-dot text-danger me-1"></i> {{ app.institution.governorate|default:"الجمهورية اليمنية" }}</span>
+                <span><i class="fa-solid fa-calendar me-1"></i> العام الأكاديمي: {{ app.academic_year }}</span>
+                <span><i class="fa-solid fa-user-tie me-1"></i> مقدم الطلب: {% if app.applicant_user %}{{ app.applicant_user.get_full_name|default:app.applicant_user.username }}{% else %}—{% endif %}</span>
                 <span><i class="fa-solid fa-clock me-1"></i> تاريخ الإنشاء: {{ app.created_at|date:"Y-m-d" }}</span>
             </div>
         </div>
 
         <div class="col-lg-4 text-lg-end mt-3 mt-lg-0">
             <div class="d-flex flex-wrap justify-content-lg-end gap-2">
-                <a href="{% url 'accounts:library_save_system_asset' %}?asset_type=application&app_id={{ app.pk }}" class="btn btn-sm btn-outline-warning text-dark fw-bold" title="حفظ وتثبيت استمارة الطلب في مكتبتي الخاصة">
+                <a href="{% url 'accounts:library_save_system_asset' %}?asset_type=application&app_id={{ app.pk }}" class="btn btn-sm btn-outline-warning text-dark fw-bold" title="حفظ في مكتبتي">
                     <i class="fa-solid fa-bookmark me-1 text-warning"></i> حفظ في مكتبتي
                 </a>
                 <a href="{% url 'accreditation:application_report' app.pk %}" target="_blank" class="btn btn-sm btn-outline-success fw-bold">
-                    <i class="fa-solid fa-file-invoice me-1"></i> تقرير الطلب الرسمي (Dossier)
+                    <i class="fa-solid fa-file-invoice me-1"></i> تقرير الطلب الرسمي
+                </a>
+                <a href="{% url 'accreditation:application_timeline' app.pk %}" class="btn btn-sm btn-outline-secondary">
+                    <i class="fa-solid fa-clock-rotate-left me-1"></i> الخط الزمني
                 </a>
                 {% if not is_reviewer or reviewer_can_view_dossier %}
                 <a href="{% url 'accreditation:ai_quality_analyzer' app.pk %}" class="btn btn-sm btn-dark fw-bold">
-                    <i class="fa-solid fa-wand-magic-sparkles text-warning me-1"></i> المساعد الذكي لتحليل الفجوات (AI)
+                    <i class="fa-solid fa-wand-magic-sparkles text-warning me-1"></i> محلل الفجوات الذكي
                 </a>
                 {% endif %}
-                {% if is_council or is_board or request.user.is_staff or user.role == 'DG_ACCREDITATION' %}
-                <a href="{% url 'accreditation:board_application_review' app.pk %}" class="btn btn-sm btn-primary">
-                    <i class="fa-solid fa-gavel me-1"></i> جلسة مراجعة المجلس
-                </a>
-                <a href="{% url 'accreditation:secretariat_comparison_dashboard' app.pk %}" class="btn btn-sm btn-outline-info">
-                    <i class="fa-solid fa-code-compare me-1"></i> لوحة المقارنة التحليلية
-                </a>
-                {% endif %}
-                <a href="{% url 'accreditation:application_timeline' app.pk %}" class="btn btn-sm btn-outline-secondary">
-                    <i class="fa-solid fa-clock-rotate-left me-1"></i> الخط الزمني وسير العمل
-                </a>
                 {% if app.president_endorsed %}
                     <span class="badge bg-success py-2 px-3"><i class="fa-solid fa-circle-check me-1"></i> معتمد وموقع من رئيس الجامعة</span>
                 {% elif is_president_for_app and app.status == 'PENDING_PRESIDENT_APPROVAL' %}
                     <button type="button" class="btn btn-sm btn-success fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#presidentEndorseModal">
-                        <i class="fa-solid fa-file-signature me-1"></i> اعتماد وتفويض رئيس الجامعة
+                        <i class="fa-solid fa-file-signature me-1"></i> توقيع واعتماد رئيس الجامعة
                     </button>
                 {% endif %}
-                {% if is_institution and app.status in 'DENIED,CONDITIONAL_ACCREDITATION,DESK_DEFICIENCY' %}
-                <a href="{% url 'accreditation:grievance_create' app.pk %}" class="btn btn-sm btn-outline-danger">
-                    <i class="fa-solid fa-scale-unbalanced-flip me-1"></i> قيد تظلم رسمي
-                </a>
-                {% endif %}
-                {% if app.grievances.exists %}
-                    {% if is_council or is_board or user.is_staff or user.role == 'LEGAL_DIRECTOR' %}
-                        {% for grv in app.grievances.all %}
-                        <a href="{% url 'accreditation:grievance_review' grv.pk %}" class="btn btn-sm btn-outline-info">
-                            <i class="fa-solid fa-gavel me-1"></i> فحص التظلم ({{ grv.appeal_number }})
-                        </a>
-                        {% endfor %}
-                    {% endif %}
-                {% endif %}
-                {% if is_reviewer and not reviewer_coi %}
-                <a href="{% url 'accreditation:coi_declare' app.pk %}" class="btn btn-sm btn-warning fw-bold text-dark">
-                    <i class="fa-solid fa-hand-holding-heart me-1"></i> توقيع إقرار النزاهة
-                </a>
-                {% endif %}
                 {% if council_decision and council_decision.certificate %}
-                <a href="{% url 'decisions:certificate_detail' council_decision.certificate.pk %}" class="btn btn-warning fw-bold text-dark shadow-sm">
-                    <i class="fa-solid fa-award me-1"></i> استعراض شهادة الاعتماد (QR)
+                <a href="{% url 'decisions:certificate_detail' council_decision.certificate.pk %}" class="btn btn-sm btn-warning fw-bold text-dark shadow-sm">
+                    <i class="fa-solid fa-award me-1"></i> شهادة الاعتماد الرسمية (QR)
                 </a>
-                {% elif is_board %}
-                <a href="{% url 'decisions:issue_decision' app.pk %}" class="btn btn-danger fw-bold shadow-sm">
-                    <i class="fa-solid fa-gavel me-1"></i> جلسة قرار المجلس
+                {% endif %}
+                {% if is_institution and app.status in 'DENIED,CONDITIONAL_ACCREDITATION' %}
+                <a href="{% url 'accreditation:grievance_create' app.pk %}" class="btn btn-sm btn-outline-danger">
+                    <i class="fa-solid fa-scale-unbalanced-flip me-1"></i> تقديم تظلم رسمي
                 </a>
                 {% endif %}
             </div>
         </div>
     </div>
-</div>
 
-{% if app.president_endorsed %}
-<div class="alert alert-success d-flex align-items-center justify-content-between p-3 mb-4 rounded-3 shadow-sm border-0" style="background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 100%);">
-    <div class="d-flex align-items-center">
-        <div class="bg-success text-white p-3 rounded-circle me-3 fs-4 shadow-sm">
-            <i class="fa-solid fa-stamp"></i>
-        </div>
-        <div>
-            <h6 class="fw-bold text-success mb-1">معتمد وموقع رسمياً من رئيس الجامعة / المفوض الأعلى للمؤسسة</h6>
-            <div class="small text-muted">
-                المعتمد: <strong>{{ app.president_endorsed_by.get_full_name|default:app.president_endorsed_by.username }}</strong> • 
-                تاريخ الاعتماد: <strong>{{ app.president_endorsed_at|date:"Y-m-d H:i" }}</strong> • 
-                قرار التفويض الرئاسي: <strong>{{ app.president_decree_ref|default:"اعتماد رئاسي مباشر" }}</strong>
-            </div>
-        </div>
+    <!-- Official 7-Letter Accreditation Cycle Stepper (أ - خ) per 2022 CAQA Guide -->
+    <div class="mt-3">
+        {% include 'accreditation/includes/seven_letter_stepper.html' %}
     </div>
-    <span class="badge bg-success fs-6 px-3 py-2 shadow-sm"><i class="fa-solid fa-check-double me-1"></i> مستوفٍ للتفويض الرئاسي</span>
 </div>
-{% elif app.status == 'PENDING_PRESIDENT_APPROVAL' %}
-<div class="alert alert-warning d-flex align-items-center justify-content-between p-3 mb-4 rounded-3 shadow-sm border-0" style="background: linear-gradient(135deg, #fffde7 0%, #fff9c4 100%);">
-    <div class="d-flex align-items-center">
-        <div class="bg-warning text-dark p-3 rounded-circle me-3 fs-4 shadow-sm">
-            <i class="fa-solid fa-signature"></i>
-        </div>
-        <div>
-            <h6 class="fw-bold text-dark mb-1">تقرير طلب الاعتماد بانتظار توقيع واعتماد رئيس الجامعة / المفوض القانوني</h6>
-            <div class="small text-muted">
-                يلزم توقيع رئيس الجامعة لاعتماد تقرير الطلب رسمياً وإحالته للموافقة وتحديد التكلفة لدى مدير عام الاعتماد بالأمانة العامة.
-            </div>
-        </div>
-    </div>
-    {% if is_president_for_app %}
-    <button type="button" class="btn btn-success fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#presidentEndorseModal">
-        <i class="fa-solid fa-file-signature me-1"></i> توقيع واعتماد رئيس الجامعة الآن
-    </button>
-    {% endif %}
-</div>
-{% endif %}
 
 <!-- Contextual Role & Stage Guidance Card -->
 {% include 'includes/contextual_guidance_card.html' %}
 
-<!-- Council Decisions & Intake Banners -->
+<!-- Draft / President Endorsement / Rejection Alerts -->
 {% if app.status == 'DRAFT' %}
 <div class="card card-custom p-4 mb-4 border-start border-4 border-secondary bg-light">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div>
-            <h5 class="fw-bold text-dark mb-1"><i class="fa-solid fa-pencil text-secondary me-2"></i> هذا الطلب محفوظ كمسودة جامعية مؤقتة</h5>
-            <p class="text-muted small mb-0">يمكنك مراجعة كافة المرفقات والبيانات قبل إرسال الطلب رسمياً إلى مجلس الاعتماد الأكاديمي لبدء إجراءات المراجعة وتحديد التكلفة.</p>
+            <h6 class="fw-bold text-dark mb-1"><i class="fa-solid fa-pencil text-secondary me-2"></i> الطلب محفوظ كمسودة جامعية</h6>
+            <p class="text-muted small mb-0">أرسل الطلب لبدء دورة التوقيعات (عميد الكلية إن وجد ← رئيس الجامعة ← إصدار الدفعة الأولى الآلية 30% وإرساله لرئيس المجلس).</p>
         </div>
         {% if is_quality_officer_for_app %}
         <form method="POST" action="{% url 'accreditation:application_submit_draft' app.pk %}">
             {% csrf_token %}
-            <button type="submit" class="btn btn-success fw-bold px-4" onclick="return confirm('هل أنت متأكد من إرسال تقرير الطلب لبدء دورة التوقيعات الرسمية؟');">
-                <i class="fa-solid fa-paper-plane me-1"></i> إرسال الطلب لبدء دورة التوقيعات
+            <button type="submit" class="btn btn-success fw-bold px-4" onclick="return confirm('تأكيد إرسال الطلب لبدء دورة التوقيعات الرسمية؟');">
+                <i class="fa-solid fa-paper-plane me-1"></i> إرسال الطلب للتوقيعات الرسمية
             </button>
         </form>
         {% endif %}
     </div>
 </div>
-{% elif app.status == 'PENDING_REVIEW' %}
-<div class="card card-custom p-4 mb-4 border-start border-4 border-warning bg-warning bg-opacity-10">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <div>
-            <h5 class="fw-bold text-warning mb-1"><i class="fa-solid fa-hourglass-half me-2"></i> الطلب قيد دراسة ومراجعة أمانة المجلس الموقر</h5>
-            <p class="text-muted small mb-0">تم استلام طلبكم رسمياً وتجري دراسته للتحقق من شروط القبول المبدئي وتحديد الرسوم والتكلفة المالية للاعتماد.</p>
-        </div>
-        {% if is_council or is_board or request.user.is_staff %}
-        <a href="{% url 'accreditation:board_application_review' app.pk %}" class="btn btn-primary fw-bold">
-            <i class="fa-solid fa-gavel me-1"></i> دراسة واتخاذ قرار المجلس
-        </a>
-        {% endif %}
+{% elif app.status == 'PENDING_PRESIDENT_APPROVAL' %}
+<div class="alert alert-warning d-flex align-items-center justify-content-between p-3 mb-4 rounded-3 shadow-sm border-0">
+    <div>
+        <h6 class="fw-bold text-dark mb-1"><i class="fa-solid fa-signature me-1"></i> الطلب بانتظار توقيع واعتماد رئيس الجامعة</h6>
+        <div class="small text-muted">فور توقيع رئيس الجامعة، يُصدر النظام آلياً مطالبة «الدفعة الأولى (30%)» وفق اللائحة المالية الوطنية ويُرسل الطلب إلى رئيس المجلس فقط.</div>
     </div>
-</div>
-{% elif app.status == 'ACCEPTED_PENDING_SELF_EVALUATION' or app.status == 'APPROVED_FOR_SELF_STUDY' or app.status == 'SELF_EVALUATION_IN_PROGRESS' %}
-<div id="approved-paths" class="card card-custom p-4 mb-4 border-start border-4 border-success bg-success bg-opacity-10 shadow-sm">
-    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
-        <div>
-            <h5 class="fw-bold text-success mb-1"><i class="fa-solid fa-circle-check me-2"></i> قرار القبول المبدئي + تحديد التكلفة المالية + فتح التقييم الذاتي</h5>
-            <p class="text-muted small mb-1">
-                التكلفة المعتمدة لدراسة الاعتماد: <span class="fw-bold text-success fs-5">{{ app.cost_amount|floatformat:2 }} {{ app.cost_currency }}</span>
-                {% if app.council_approval_notes %} | توجيهات مدير عام الاعتماد: <strong>{{ app.council_approval_notes }}</strong>{% endif %}
-            </p>
-            <p class="text-dark small mb-0">يرجى الانتقال مباشرة عبر المسارين التاليين لاستكمال إجراءات التسديد المالي وإعداد دراسة التقييم الذاتي:</p>
-        </div>
-        <a href="{% url 'accreditation:self_study_report_view' app.pk %}" class="btn btn-sm btn-outline-success fw-bold">
-            <i class="fa-solid fa-eye me-1"></i> استعراض تقرير التقييم الذاتي
-        </a>
-    </div>
-
-    <!-- Two Direct Action Paths: Path 1 (Payment) & Path 2 (Self-Study Preparation) -->
-    <div class="row g-3">
-        <div class="col-md-6">
-            <div class="p-3 bg-white rounded border border-primary h-100 d-flex flex-column justify-content-between">
-                <div>
-                    <span class="badge bg-primary mb-2">المسار الأول: التسديد المالي</span>
-                    <h6 class="fw-bold text-dark mb-1"><i class="fa-solid fa-file-invoice-dollar text-primary me-1"></i> سداد رسوم الاعتماد ورفع حافظة التوريد</h6>
-                    <p class="text-muted small mb-2">
-                        {% if latest_invoice %}
-                        رقم الفاتورة: <strong class="font-monospace">{{ latest_invoice.invoice_number }}</strong> — الحالة: <span class="badge {% if latest_invoice.status == 'PAID' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ latest_invoice.get_status_display }}</span>
-                        {% else %}
-                        استعراض الفاتورة المالية المعتمدة وسداد رسوم دراسة الاعتماد.
-                        {% endif %}
-                    </p>
-                </div>
-                <div>
-                    {% if latest_invoice %}
-                    <a href="{% url 'operations:invoice_detail' latest_invoice.pk %}" class="btn btn-primary fw-bold w-100 shadow-sm">
-                        <i class="fa-solid fa-credit-card me-1"></i> الانتقال المباشر إلى التسديد المالي للفاتورة
-                    </a>
-                    {% else %}
-                    <a href="{% url 'operations:invoices_list' %}" class="btn btn-primary fw-bold w-100 shadow-sm">
-                        <i class="fa-solid fa-credit-card me-1"></i> الانتقال المباشر إلى صفحة الفواتير والتسديد
-                    </a>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <div class="p-3 bg-white rounded border border-success h-100 d-flex flex-column justify-content-between">
-                <div>
-                    <span class="badge bg-success mb-2">المسار الثاني: إعداد التقييم الذاتي</span>
-                    <h6 class="fw-bold text-dark mb-1"><i class="fa-solid fa-file-pen text-success me-1"></i> إعداد وتعبئة دراسة التقييم الذاتي (SSR) والشواهد</h6>
-                    <p class="text-muted small mb-2">تعبئة المؤشرات المعيارية والملخص التنفيذي ورفع وثائق الشواهد وإرسال التقييم الذاتي إلى مدير عام الاعتماد.</p>
-                </div>
-                <div class="d-flex gap-2">
-                    <a href="{% url 'accreditation:self_study_indicators_edit' app.pk %}" class="btn btn-success fw-bold flex-grow-1 shadow-sm">
-                        <i class="fa-solid fa-list-check me-1"></i> إعداد التقييم الذاتي (المؤشرات)
-                    </a>
-                    <a href="{% url 'accreditation:self_study_edit' app.pk %}" class="btn btn-outline-success fw-bold">
-                        <i class="fa-solid fa-file-lines me-1"></i> البيانات العامة
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-{% elif app.status == 'REJECTED' or app.status == 'RETURNED_FOR_MODIFICATION' %}
-<div id="resubmit-section" class="card card-custom p-4 mb-4 border-start border-4 border-danger bg-danger bg-opacity-10">
-    <h5 class="fw-bold text-danger mb-2"><i class="fa-solid fa-circle-xmark me-2"></i> إشعار وتقرير التعديل وإعادة التقديم (قرار مدير عام الاعتماد)</h5>
-    <div class="p-3 bg-white border border-danger rounded mb-2">
-        <strong class="text-danger d-block mb-1">الأسباب والملاحظات المطلوبة لتعديل تقرير الطلب:</strong>
-        <div class="text-dark">{{ app.rejection_reason|linebreaks }}</div>
-    </div>
-    {% if app.reviewed_at %}
-    <small class="text-muted">تاريخ صدور التقرير: {{ app.reviewed_at|date:"Y-m-d H:i" }} | المراجع: {{ app.reviewed_by.get_full_name|default:app.reviewed_by.username }}</small>
+    {% if is_president_for_app %}
+    <button type="button" class="btn btn-success fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#presidentEndorseModal">
+        <i class="fa-solid fa-file-signature me-1"></i> توقيع واعتماد رئيس الجامعة
+    </button>
     {% endif %}
+</div>
+{% elif app.status == 'REJECTED' %}
+<div class="card card-custom p-4 mb-4 border-start border-4 border-danger bg-danger bg-opacity-10">
+    <h6 class="fw-bold text-danger mb-2"><i class="fa-solid fa-circle-xmark me-2"></i> قرار رئيس المجلس برفض وإعادة الطلب</h6>
+    <div class="p-3 bg-white border border-danger rounded mb-2 small">{{ app.rejection_reason|linebreaks }}</div>
     {% if is_quality_officer_for_app %}
-    <div class="mt-3 pt-2 border-top border-danger d-flex gap-2 flex-wrap">
-        <a href="{% url 'accreditation:application_resubmit' app.pk %}" class="btn btn-danger fw-bold shadow-sm">
-            <i class="fa-solid fa-file-pen me-1"></i> الانتقال المباشر لتعديل تقرير الطلب وإعادة إرساله
-        </a>
-        <a href="{% url 'accreditation:application_report' app.pk %}#resubmit-section" class="btn btn-outline-danger fw-bold">
-            <i class="fa-solid fa-file-invoice me-1"></i> استعراض تقرير الطلب والتعديل
-        </a>
-    </div>
+    <a href="{% url 'accreditation:application_resubmit' app.pk %}" class="btn btn-sm btn-danger fw-bold">
+        <i class="fa-solid fa-file-pen me-1"></i> تعديل الطلب وإعادة التقديم
+    </a>
     {% endif %}
 </div>
 {% endif %}
 
-<!-- 7-Stage Interactive Stepper -->
+<!-- Official 6-Phase + Stage 7 Continuous Improvement Stepper -->
 <div class="card card-custom p-4 mb-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h6 class="fw-bold mb-0 text-muted"><i class="fa-solid fa-route me-1 text-primary"></i> تقدم الطلب عبر دورة العمل الإجرائية (7 مراحل):</h6>
-        <span class="badge bg-success">المرحلة الحالية: {{ app.current_stage }} من 7</span>
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h6 class="fw-bold mb-0 text-dark">
+            <i class="fa-solid fa-route me-1 text-primary"></i> مسار دورة الاعتماد الأكاديمي المحدّثة (6 مراحل رسمية + المتابعة والتحسين):
+        </h6>
+        <span class="badge bg-primary fs-6">{{ app.get_current_stage_display }}</span>
     </div>
 
     <div class="stage-stepper">
-        <!-- Stage 1 -->
         <div class="step-item {% if app.current_stage > 1 %}completed{% elif app.current_stage == 1 %}active{% endif %}">
             <div class="step-circle">{% if app.current_stage > 1 %}<i class="fa-solid fa-check"></i>{% else %}1{% endif %}</div>
-            <span class="step-label">1. الدراسة الذاتية والشواهد</span>
+            <span class="step-label">1. الطلب والدفعة 1 (30%) والاتفاقية</span>
         </div>
-        <!-- Stage 2 -->
         <div class="step-item {% if app.current_stage > 2 %}completed{% elif app.current_stage == 2 %}active{% endif %}">
             <div class="step-circle">{% if app.current_stage > 2 %}<i class="fa-solid fa-check"></i>{% else %}2{% endif %}</div>
-            <span class="step-label">2. الفحص المكتبي الأولي</span>
+            <span class="step-label">2. التقييم الذاتي والدعم الفني</span>
         </div>
-        <!-- Stage 3 -->
         <div class="step-item {% if app.current_stage > 3 %}completed{% elif app.current_stage == 3 %}active{% endif %}">
             <div class="step-circle">{% if app.current_stage > 3 %}<i class="fa-solid fa-check"></i>{% else %}3{% endif %}</div>
-            <span class="step-label">3. تشكيل لجان المراجعة</span>
+            <span class="step-label">3. الجاهزية واعتماد الفريق</span>
         </div>
-        <!-- Stage 4 -->
         <div class="step-item {% if app.current_stage > 4 %}completed{% elif app.current_stage == 4 %}active{% endif %}">
             <div class="step-circle">{% if app.current_stage > 4 %}<i class="fa-solid fa-check"></i>{% else %}4{% endif %}</div>
-            <span class="step-label">4. الزيارة الميدانية</span>
+            <span class="step-label">4. المراجعة المكتبية الفنية</span>
         </div>
-        <!-- Stage 5 -->
         <div class="step-item {% if app.current_stage > 5 %}completed{% elif app.current_stage == 5 %}active{% endif %}">
             <div class="step-circle">{% if app.current_stage > 5 %}<i class="fa-solid fa-check"></i>{% else %}5{% endif %}</div>
-            <span class="step-label">5. التقرير وحق الرد</span>
+            <span class="step-label">5. الدفعة 2 (40%) والزيارة وحق الرد</span>
         </div>
-        <!-- Stage 6 -->
         <div class="step-item {% if app.current_stage > 6 %}completed{% elif app.current_stage == 6 %}active{% endif %}">
             <div class="step-circle">{% if app.current_stage > 6 %}<i class="fa-solid fa-check"></i>{% else %}6{% endif %}</div>
-            <span class="step-label">6. قرار الاعتماد والشهادة</span>
+            <span class="step-label">6. الملف الجامع والدفعة 3 والشهادة</span>
         </div>
-        <!-- Stage 7 -->
         <div class="step-item {% if app.current_stage == 7 %}active{% endif %}">
             <div class="step-circle">{% if app.status == 'FULL_ACCREDITATION' %}<i class="fa-solid fa-star"></i>{% else %}7{% endif %}</div>
-            <span class="step-label">7. المتابعة والتحسين</span>
+            <span class="step-label">7. المتابعة والتحسين (6 مراحل)</span>
         </div>
     </div>
 </div>
 
-<!-- Stages Details (Accordion / Cards) -->
-<div class="row g-4">
-    <!-- Left Column: Stages 1 to 3 -->
+<!-- 6 Official Phase Cards (2 Columns x 3 Cards) -->
+<div class="row g-4 mb-4">
+    <!-- Left Column: Phases 1, 2, 3 -->
     <div class="col-lg-6">
-        
-        <!-- Stage 1 Card: Self Study & Evidences -->
-        <div class="card card-custom p-4 mb-4 border-start border-4 border-success">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0 text-success">
-                    <i class="fa-solid fa-file-pen me-2"></i> المرحلة 1: التهيئة والدراسة الذاتية ورفع الأدلة
-                </h5>
-                {% if ssr.is_locked %}
-                <span class="badge bg-success"><i class="fa-solid fa-lock me-1"></i> تم التسليم رسمياً</span>
-                {% else %}
-                <span class="badge bg-warning text-dark"><i class="fa-solid fa-pen me-1"></i> قيد الإعداد للمؤسسة</span>
-                {% endif %}
-            </div>
 
-            <p class="text-muted small">إعداد تقرير التقييم الذاتي (SSR) من قبل اللجان الداخلية للمؤسسة ورفع بنك الشواهد والأدلة الثبوتية.</p>
-
-            {% if ssr %}
-            <div class="bg-light p-3 rounded mb-3">
-                <div class="small fw-bold text-dark mb-1">اللجنة الداخلية لإعداد الدراسة الذاتية:</div>
-                <div class="small text-muted mb-2">{{ ssr.internal_committee_names }}</div>
-                
-                <div class="small fw-bold text-dark mb-1">الملخص التنفيذي للدراسة:</div>
-                <div class="small text-muted">{{ ssr.executive_summary|truncatewords:25 }}</div>
-            </div>
-            {% else %}
-            <div class="alert alert-warning small py-2 mb-3">
-                <i class="fa-solid fa-lock me-1"></i> محتوى الدراسة الذاتية والشواهد محجوب حتى توقيع إقرار النزاهة وإرسال الملف من سكرتارية الأمانة العامة.
-            </div>
-            {% endif %}
-
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <span class="badge bg-primary fs-6"><i class="fa-solid fa-paperclip me-1"></i> {{ evidences_count }} وثيقة شاهد مرفوعة</span>
-                </div>
-                <div class="d-flex flex-wrap gap-1">
-                    {% if not is_reviewer or reviewer_can_view_dossier %}
-                    <a href="{% url 'accreditation:evidence_manage' app.pk %}" class="btn btn-sm btn-outline-primary">
-                        {% if is_institution %}<i class="fa-solid fa-folder-plus me-1"></i> بنك الشواهد{% else %}<i class="fa-solid fa-folder-open me-1"></i> بنك الشواهد{% endif %}
-                    </a>
-                    {% endif %}
-                    {% if is_quality_officer_for_app or user.is_superuser or user.role == 'ADMIN' %}
-                    {% if app.can_start_self_study or user.is_superuser %}
-                    <a href="{% url 'accreditation:self_study_indicators_edit' app.pk %}" class="btn btn-sm btn-success">
-                        <i class="fa-solid fa-list-check me-1"></i> استمارة المؤشرات
-                    </a>
-                    {% endif %}
-                    {% endif %}
-                    {% if not is_reviewer or reviewer_can_view_dossier %}
-                    <a href="{% url 'accreditation:self_study_report_view' app.pk %}" class="btn btn-sm btn-outline-success">
-                        <i class="fa-solid fa-file-contract me-1"></i> التقرير الشامل
-                    </a>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-
-        <!-- Stage 2 Card: Desk Review -->
+        <!-- STAGE (أ) CARD -->
         <div class="card card-custom p-4 mb-4 border-start border-4 border-primary">
-            <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
                 <h5 class="fw-bold mb-0 text-primary">
-                    <i class="fa-solid fa-clipboard-check me-2"></i> المرحلة 2: الفحص المكتبي واستيفاء الشروط
+                    <span class="badge bg-primary me-1">أ</span> التقدّم بطلب الاعتماد، الأهلية، والاتفاقية (6–9 أشهر)
                 </h5>
-                {% if desk_review and desk_review.is_completed %}
-                <span class="badge 
-                    {% if desk_review.decision == 'ACCEPTED' %}bg-success
-                    {% elif desk_review.decision == 'NEEDS_COMPLETION' %}bg-warning text-dark
-                    {% else %}bg-danger{% endif %}">
-                    {{ desk_review.get_decision_display }}
-                </span>
+                {% if app.status == 'AGREEMENT_EXPIRED_CANCELLED' %}
+                <span class="badge bg-danger">الاتفاقية ملغاة بانتهاء المدة</span>
+                {% elif agreement and agreement.status == 'FULLY_EXECUTED' %}
+                <span class="badge bg-success"><i class="fa-solid fa-check-double me-1"></i> اتفاقية نافذة وموقّعة</span>
+                {% elif app.installment_1_cleared %}
+                <span class="badge bg-info text-dark">الدفعة 1 مطابقة — قيد الاتفاقية</span>
                 {% else %}
-                <span class="badge bg-secondary">بانتظار الفحص الفني لأمانة المجلس</span>
+                <span class="badge bg-warning text-dark">بانتظار الدفعة 1 / قرار رئيس المجلس</span>
                 {% endif %}
             </div>
-
-            <p class="text-muted small">دراسة التقرير والوثائق المرفقة بواسطة الفريق الفني للمجلس للتحقق من شروط الأهلية والحد الأدنى المعياري.</p>
-
-            {% if desk_review %}
-            <div class="bg-light p-3 rounded mb-3">
-                <div class="d-flex justify-content-between mb-2">
-                    <span class="small fw-bold">نسبة اكتمال الوثائق والأدلة:</span>
-                    <span class="badge bg-primary">{{ desk_review.completeness_percentage }}%</span>
+            <p class="text-muted small mb-3">
+                إرفاق متطلبات التأهل أو القرار الوزاري الخاص، السداد الآلي للدفعة الأولى (30% من إجمالي <strong>{{ fee_breakdown.total_amount|floatformat:0 }} ر.ي</strong>)،
+                قرار رئيس المجلس المبدئي، وتوقيع اتفاقية الدعم الفني والتأهل (6–9 أشهر قابلة لتمديد وحيد ≤ 3 أشهر — دليل 2022م ص56).
+            </p>
+            <div class="bg-light p-3 rounded mb-3 small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>الدفعة الأولى الآلية (30%):</span>
+                    <strong>
+                        {{ fee_breakdown.installment_1.amount|floatformat:0 }} ر.ي —
+                        {% if app.installment_1_cleared %}
+                        <span class="text-success">مسددة ومطابقة {% if inst1_invoice and inst1_invoice.receipt_voucher_number %}({{ inst1_invoice.receipt_voucher_number }}){% endif %}</span>
+                        {% else %}
+                        <span class="text-warning-emphasis">بانتظار السداد والمطابقة</span>
+                        {% endif %}
+                    </strong>
                 </div>
-                {% if desk_review.deficiencies_requested %}
-                <div class="small fw-bold text-danger mb-1"><i class="fa-solid fa-triangle-exclamation me-1"></i> قائمة النواقص المطلوب استكمالها:</div>
-                <div class="small text-danger bg-white p-2 border rounded mb-2">{{ desk_review.deficiencies_requested|linebreaksbr }}</div>
-                {% endif %}
-                <div class="small fw-bold text-dark mb-1">الملاحظات الفنية للمجلس:</div>
-                <div class="small text-muted">{{ desk_review.technical_remarks|default:'لا توجد ملاحظات إضافية' }}</div>
+                <div class="d-flex justify-content-between">
+                    <span>اتفاقية الدعم الفني والتأهل:</span>
+                    <strong>{% if agreement %}{{ agreement.agreement_number }} ({{ agreement.get_status_display }}){% else %}لم تُعدّ بعد{% endif %}</strong>
+                </div>
             </div>
-            {% endif %}
-
             <div class="text-end">
-                {% if is_council %}
-                <a href="{% url 'accreditation:desk_review_process' app.pk %}" class="btn btn-sm btn-primary">
-                    <i class="fa-solid fa-magnifying-glass me-1"></i> إجراء / اعتماد الفحص المكتبي (خاص بالأمانة)
+                <a href="{% url 'accreditation:caqa_phase1_console' app.pk %}" class="btn btn-sm btn-primary fw-bold">
+                    <i class="fa-solid fa-arrow-left me-1"></i> فتح المرحلة (أ)
                 </a>
-                {% elif is_institution and desk_review and desk_review.decision == 'NEEDS_COMPLETION' %}
-                <a href="{% url 'accreditation:evidence_manage' app.pk %}" class="btn btn-sm btn-warning fw-bold text-dark">
-                    <i class="fa-solid fa-cloud-arrow-up me-1"></i> استكمال ورفع النواقص المطلوبة
+            </div>
+        </div>
+
+        <!-- STAGE (ب) CARD -->
+        <div class="card card-custom p-4 mb-4 border-start border-4 border-success">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="fw-bold mb-0 text-success">
+                    <span class="badge bg-success me-1">ب</span> التقييم الذاتي والشواهد، الدعم الفني، والتحقق من الجاهزية
+                </h5>
+                {% if app.status == 'INELIGIBLE_1Y_COOLDOWN' %}
+                <span class="badge bg-danger">عدم أهلية (حظر عام كامل)</span>
+                {% elif latest_readiness and latest_readiness.chairman_approval_status == 'APPROVED' and latest_readiness.result == 'READY' %}
+                <span class="badge bg-success"><i class="fa-solid fa-check-double me-1"></i> معتمدة الجاهزية من رئيس المجلس</span>
+                {% elif app.status == 'READINESS_PENDING_CHAIRMAN_APPROVAL' %}
+                <span class="badge bg-warning text-dark">بانتظار قرار رئيس المجلس</span>
+                {% elif ssr and ssr.is_locked %}
+                <span class="badge bg-info text-dark">مُسلّم — قيد لجنة التحقق (≤ 30ي)</span>
+                {% else %}
+                <span class="badge bg-warning text-dark">قيد الإعداد / الاستكمال</span>
+                {% endif %}
+            </div>
+            <p class="text-muted small mb-3">
+                تشكيل اللجنتين (الإشرافية والتنفيذية)، إعداد التقييم الذاتي وربط الشواهد (مع <strong>الدعم الفني الاختياري</strong>)،
+                تسليم 5 نسخ ورقية + نسخة إلكترونية + خطاب رئيس الجامعة بصحة البيانات، ثم فحص <strong>لجنة التحقق من الجاهزية (≤ 30 يوماً)</strong> واعتماد <strong>رئيس المجلس</strong> (ص57–58).
+            </p>
+            <div class="bg-light p-3 rounded mb-3 small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>الشواهد المدمجة / توصية الجاهزية:</span>
+                    <strong>
+                        <span class="badge bg-primary">{{ evidences_count }} شاهد</span>
+                        {% if latest_readiness %} | {{ latest_readiness.get_result_display }}{% endif %}
+                    </strong>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <span>مسار الدعم الفني (اختياري):</span>
+                    <strong>
+                        {% if active_ts_engagement %}
+                        {{ active_ts_engagement.engagement_number }} — {{ active_ts_engagement.get_status_display }}
+                        {% else %}
+                        لم يُطلب (اختياري)
+                        {% endif %}
+                    </strong>
+                </div>
+            </div>
+            <div class="d-flex justify-content-end flex-wrap gap-2">
+                <a href="{% url 'accreditation:technical_support_console' app.pk %}" class="btn btn-sm btn-outline-warning text-dark fw-bold">
+                    <i class="fa-solid fa-hands-helping me-1"></i> الدعم الفني
+                </a>
+                {% if not is_reviewer or reviewer_can_view_dossier %}
+                <a href="{% url 'accreditation:caqa_phase2_workspace' app.pk %}" class="btn btn-sm btn-success fw-bold">
+                    <i class="fa-solid fa-folder-tree me-1"></i> مساحة التقييم الذاتي (ب)
+                </a>
+                {% endif %}
+                <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-sm btn-outline-success fw-bold">
+                    <i class="fa-solid fa-clipboard-check me-1"></i> لجنة الجاهزية
+                </a>
+            </div>
+        </div>
+
+        <!-- STAGE (ت) CARD -->
+        <div class="card card-custom p-4 mb-4 border-start border-4 border-info">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="fw-bold mb-0 text-info-emphasis">
+                    <span class="badge bg-info text-dark me-1">ت</span> المراجعة المكتبية الأولية والتقرير الأولي (فريق رئيس المجلس ≤ 30ي)
+                </h5>
+                {% if desk_report and desk_report.chairman_reviewed_at %}
+                <span class="badge bg-success">استلمه رئيس المجلس (مضموم للجامع)</span>
+                {% elif desk_report %}
+                <span class="badge bg-warning text-dark">مرفوع لرئيس المجلس</span>
+                {% elif preliminary_desk_team %}
+                <span class="badge bg-primary">جارٍ الفحص المكتبي الأولي</span>
+                {% elif app.status == 'PENDING_DESK_REVIEW_TEAM_FORMATION' %}
+                <span class="badge bg-warning text-dark">بانتظار تشكيل الفريق من رئيس المجلس</span>
+                {% else %}
+                <span class="badge bg-secondary">بعد اعتماد الجاهزية (ب)</span>
+                {% endif %}
+            </div>
+            <p class="text-muted small mb-3">
+                يشكّل <strong>رئيس المجلس حصراً</strong> فريق المراجعة المكتبية الأولية ويعيّن <strong>منسّق المجلس مع المؤسسة</strong> (دون تدخل مدير عام الاعتماد في الفحص الأولي)؛
+                يدرس الفريق التقييم الذاتي والشواهد ويطلب أي أدلة إضافية عبر المنسّق، ويسلّم <strong>التقرير الأولي مباشرةً لرئيس المجلس خلال ≤ 30 يوماً</strong> ليُدرج لاحقاً في الملف الجامع (خ).
+            </p>
+            <div class="bg-light p-3 rounded mb-3 small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>فريق المرحلة (ت) ومنسّق المجلس:</span>
+                    <strong>
+                        {% if preliminary_desk_team %}
+                        رئيس الفريق: {{ preliminary_desk_team.chair_user.get_full_name|default:preliminary_desk_team.chair_user.username }}
+                        {% if preliminary_desk_team.preliminary_due_date %}(مهلة: {{ preliminary_desk_team.preliminary_due_date|date:"Y-m-d" }}){% endif %}
+                        {% else %}لم يُشكّل بعد{% endif %}
+                    </strong>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <span>حالة التقرير الأولي:</span>
+                    <strong>{% if desk_report %}مُسلّم ({{ desk_report.submitted_at|date:"Y-m-d" }}){% if desk_report.chairman_reviewed_at %} — معتمد من رئيس المجلس{% endif %}{% else %}لم يُسلّم بعد{% endif %}</strong>
+                </div>
+            </div>
+            <div class="d-flex justify-content-end flex-wrap gap-2">
+                <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-sm btn-outline-info text-dark fw-bold">
+                    <i class="fa-solid fa-user-check me-1"></i> التشكيل والاستلام (ت)
+                </a>
+                {% if not is_reviewer or reviewer_can_view_dossier %}
+                <a href="{% url 'accreditation:caqa_phase4_5_console' app.pk %}" class="btn btn-sm btn-info text-dark fw-bold">
+                    <i class="fa-solid fa-magnifying-glass-chart me-1"></i> شاشة المراجعة الأولية (ت)
                 </a>
                 {% else %}
-                <span class="small text-muted"><i class="fa-solid fa-lock me-1"></i> الفحص المكتبي مسؤولية أمانة المجلس الفنية</span>
+                <span class="badge bg-warning text-dark"><i class="fa-solid fa-lock me-1"></i> مقفلة حتى التكليف أو توقيع النزاهة</span>
                 {% endif %}
             </div>
         </div>
 
-        <!-- Stage 3 Card: Review Panel Formation -->
-        <div class="card card-custom p-4 mb-4 border-start border-4 border-info">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0 text-info">
-                    <i class="fa-solid fa-users-gear me-2"></i> المرحلة 3: تشكيل لجان المراجعة والتقييم الخارجي
+        <!-- STAGE (ث) CARD -->
+        <div class="card card-custom p-4 mb-4 border-start border-4 border-secondary">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="fw-bold mb-0 text-dark">
+                    <span class="badge bg-secondary me-1">ث</span> تشكيل واعتماد فريق المراجعين الخارجيين وإخطار الجامعة (7 أيام)
                 </h5>
-                {% if review_team %}
-                <span class="badge bg-info text-dark"><i class="fa-solid fa-check me-1"></i> تم تشكيل اللجنة</span>
+                {% if panel_proposal and panel_proposal.status == 'RELEASED_TO_PANEL' %}
+                <span class="badge bg-success">أُطلق الملف للفريق المعتمد</span>
+                {% elif panel_proposal %}
+                <span class="badge bg-info text-dark">{{ panel_proposal.get_status_display }}</span>
                 {% else %}
-                <span class="badge bg-secondary">قيد الترشيح</span>
+                <span class="badge bg-secondary">بعد استلام التقرير الأولي (ت)</span>
                 {% endif %}
             </div>
-
-            <p class="text-muted small">اختيار فريق من الخبراء والمحكمين الأكاديميين المستقلين في ضمان الجودة والتخصص الدقيق للبرنامج.</p>
-
-            {% if review_team %}
-            <div class="bg-light p-3 rounded mb-3">
-                <div class="small fw-bold text-dark mb-1"><i class="fa-solid fa-scroll me-1 text-primary"></i> القرار: {{ review_team.decree_number }}</div>
-                <div class="small text-muted mb-2"><i class="fa-solid fa-user-tie me-1"></i> رئيس الفريق: <strong>{{ review_team.chairperson.get_full_name|default:review_team.chairperson.username }}</strong></div>
-                <div class="small text-muted">تاريخ التشكيل الرسمي: {{ review_team.formation_date }}</div>
-            </div>
-            {% endif %}
-
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                {% if is_reviewer %}
-                    {% if reviewer_can_view_dossier and visit_plan_ready %}
-                    <div class="d-flex gap-1 flex-wrap">
-                        <a href="{% url 'accreditation:external_rubrics_evaluation' app.pk %}" class="btn btn-sm btn-success">
-                            <i class="fa-solid fa-table-list me-1"></i> تعبئة استمارة التقييم (Rubrics)
-                        </a>
-                        {% if is_panel_chair %}
-                        <a href="{% url 'accreditation:team_tasks_manage' app.pk %}" class="btn btn-sm btn-outline-primary">
-                            <i class="fa-solid fa-people-arrows me-1"></i> توزيع مهام الفريق
-                        </a>
-                        {% endif %}
-                    </div>
-                    {% else %}
-                    <span class="badge bg-warning text-dark border">
-                        <i class="fa-solid fa-lock me-1"></i> تُفتح الاستمارة بعد توقيع النزاهة ووصول خطة الزيارة الأولية
-                    </span>
-                    {% endif %}
+            <p class="text-muted small mb-3">
+                رفع مقترح من مدير عام الاعتماد (≥ 3 برامجي / ≥ 5 مؤسسي معتمدين + جدار COI) ← تصويت مجلس الإدارة ←
+                <strong>إخطار الجامعة بأسماء الفريق (مهلة أسبوع)</strong> والبت في أي اعتراض مسبب من رئيس المجلس ← توقيع <strong>إقرار النزاهة والالتزامات الثمانية</strong> (ص58–60).
+            </p>
+            <div class="bg-light p-3 rounded mb-3 small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>فريق المراجعة الخارجية المعتمد:</span>
+                    <strong>
+                        {% if review_team %}
+                        {{ review_team.decree_number }} — رئيس الفريق: {% if review_team.chairperson %}{{ review_team.chairperson.get_full_name|default:review_team.chairperson.username }}{% else %}—{% endif %}
+                        {% elif panel_proposal %}
+                        مقترح {{ panel_proposal.proposal_number }} ({{ panel_proposal.get_status_display }})
+                        {% else %}لم يُقترح بعد{% endif %}
+                    </strong>
+                </div>
+                {% if panel_proposal %}
+                <div class="d-flex justify-content-between">
+                    <span>موقف الجامعة (مهلة 7 أيام):</span>
+                    <strong>{{ panel_proposal.get_university_response_status_display }}</strong>
+                </div>
                 {% endif %}
-
-                {% if is_council %}
-                <a href="{% url 'accreditation:assign_review_team' app.pk %}" class="btn btn-sm btn-outline-info">
-                    <i class="fa-solid fa-user-plus me-1"></i> تشكيل وتكليف أعضاء اللجنة (خاص بالأمانة)
+            </div>
+            <div class="text-end">
+                <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-sm btn-secondary fw-bold">
+                    <i class="fa-solid fa-users-gear me-1"></i> فتح المرحلة (ث)
                 </a>
-                {% endif %}
-
-                {% if is_institution %}
-                <span class="small text-muted"><i class="fa-solid fa-shield-halved text-success me-1"></i> اللجنة مشكلة ومستقلة بإقرار عدم تعارض المصالح</span>
-                {% endif %}
             </div>
         </div>
 
     </div>
 
-    <!-- Right Column: Stages 4 to 7 -->
+    <!-- Right Column: Stages ج, ح, خ -->
     <div class="col-lg-6">
 
-        <!-- Stage 4 Card: Site Visit -->
+        <!-- STAGE (ج) CARD -->
         <div class="card card-custom p-4 mb-4 border-start border-4 border-warning">
-            <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
                 <h5 class="fw-bold mb-0 text-dark">
-                    <i class="fa-solid fa-building-circle-check text-warning me-2"></i> المرحلة 4: الزيارة الميدانية (Site Visit)
+                    <span class="badge bg-warning text-dark me-1">ج</span> الدفعة الثانية (40%) وتنفيذ الزيارة الميدانية (3–6 أيام)
                 </h5>
-                {% if site_visit %}
+                {% if site_visit and site_visit.status == 'COMPLETED' %}
+                <span class="badge bg-success">اكتملت الزيارة الميدانية</span>
+                {% elif site_visit %}
                 <span class="badge bg-warning text-dark">{{ site_visit.get_status_display }}</span>
+                {% elif app.installment_2_cleared %}
+                <span class="badge bg-info text-dark">الدفعة 2 مطابقة — بانتظار الخطة</span>
                 {% else %}
-                <span class="badge bg-secondary">غير مجدولة بعد</span>
+                <span class="badge bg-secondary">بانتظار الدفعة 2 وخطة الزيارة</span>
                 {% endif %}
             </div>
-
-            <p class="text-muted small">المعاينة على أرض الواقع للمباني والمعامل، وإجراء مقابلات مع الطلاب والكوادر وأرباب العمل، وتدقيق الاختبارات.</p>
-
-            {% if site_visit %}
-            <div class="bg-light p-3 rounded mb-3">
-                <div class="row g-2 text-center mb-2">
-                    <div class="col-4">
-                        <div class="p-2 bg-white rounded border">
-                            <small class="d-block text-muted">المرافق والمعامل</small>
-                            <span class="fw-bold text-success">{{ site_visit.facility_inspections.count }}</span>
-                        </div>
-                    </div>
-                    <div class="col-4">
-                        <div class="p-2 bg-white rounded border">
-                            <small class="d-block text-muted">المقابلات</small>
-                            <span class="fw-bold text-primary">{{ site_visit.interviews.count }}</span>
-                        </div>
-                    </div>
-                    <div class="col-4">
-                        <div class="p-2 bg-white rounded border">
-                            <small class="d-block text-muted">تدقيق أكاديمي</small>
-                            <span class="fw-bold text-warning">{{ site_visit.academic_audits.count }}</span>
-                        </div>
-                    </div>
-                </div>
-                <small class="text-muted d-block"><i class="fa-solid fa-calendar-days me-1"></i> الفترة: من {{ site_visit.start_date }} إلى {{ site_visit.end_date }}</small>
-            </div>
-            {% endif %}
-
-            <div class="d-flex justify-content-end gap-2 flex-wrap">
-                {% if is_panel_chair and reviewer_can_view_dossier and visit_plan_ready %}
-                <a href="{% url 'accreditation:reviewer_visit_minutes_manage' app.pk %}" class="btn btn-sm btn-outline-success fw-bold">
-                    <i class="fa-solid fa-clipboard-list me-1"></i> محضر وشواهد الزيارة
-                </a>
-                {% endif %}
-                {% if not is_reviewer or reviewer_can_view_dossier %}
-                <a href="{% url 'site_visits:console' app.pk %}" class="btn btn-sm btn-warning fw-bold text-dark">
-                    {% if is_panel_chair or is_council %}
-                    <i class="fa-solid fa-door-open me-1"></i> إدارة الزيارة الميدانية وتوثيق المعاينات
-                    {% elif is_panel_member %}
-                    <i class="fa-solid fa-microscope me-1"></i> توثيق معاينات ومقابلات الزيارة
-                    {% else %}
-                    <i class="fa-solid fa-calendar-days me-1"></i> الاطلاع على برنامج وجدول الزيارة
-                    {% endif %}
-                </a>
-                {% endif %}
-            </div>
-        </div>
-
-        <!-- Stage 5 Card: External Review Report & Right to Reply -->
-        <div class="card card-custom p-4 mb-4 border-start border-4 border-secondary">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0 text-secondary">
-                    <i class="fa-solid fa-scale-balanced me-2"></i> المرحلة 5: مسودة التقرير، حق الرد، والتقرير النهائي
-                </h5>
-                {% if final_evaluation_report and final_evaluation_report.workflow_stage != '1_DRAFT' %}
-                <span class="badge bg-success">تم رفع التقرير النهائي (12 قسماً)</span>
-                {% elif external_report and external_report.final_submitted_to_council_date %}
-                <span class="badge bg-success">تم رفع التقرير النهائي للمجلس</span>
-                {% elif external_report and external_report.draft_sent_to_institution_date %}
-                <span class="badge bg-warning text-dark">بانتظار رد المؤسسة (حق الرد)</span>
-                {% else %}
-                <span class="badge bg-secondary">قيد الصياغة</span>
-                {% endif %}
-            </div>
-
-            <p class="text-muted small">إعداد مسودة التقرير التفصيلي، إتاحته للمؤسسة لإبداء ملاحظاتها وحق الرد، ثم اعتماد التقرير النهائي (12 قسماً).</p>
-
-            {% if external_report %}
-            <div class="bg-light p-3 rounded mb-3">
-                <div class="small fw-bold text-dark mb-1">توصية فريق التقييم الختامية:</div>
-                <span class="badge bg-primary p-2 mb-2 d-inline-block">{{ external_report.get_final_recommendation_display }}</span>
-                {% if external_report.institution_reply_text %}
-                <div class="small fw-bold text-muted mt-2"><i class="fa-solid fa-reply me-1"></i> تم تسجيل رد المؤسسة القانوني بتاريخ: {{ external_report.institution_reply_date|date:"Y-m-d" }}</div>
-                {% endif %}
-            </div>
-            {% endif %}
-
-            <div class="d-flex justify-content-end gap-2 flex-wrap">
-                {% if is_panel_chair and reviewer_can_view_dossier and visit_plan_ready %}
-                <a href="{% url 'accreditation:preliminary_comparison_report' app.pk %}" class="btn btn-sm btn-outline-primary">
-                    <i class="fa-solid fa-scale-balanced me-1"></i> التقرير الأولي المقارن
-                </a>
-                <a href="{% url 'accreditation:final_external_report_edit' app.pk %}" class="btn btn-sm btn-danger fw-bold">
-                    <i class="fa-solid fa-file-shield me-1"></i> التقرير النهائي (12 قسماً)
-                </a>
-                {% elif final_evaluation_report and not is_reviewer or final_evaluation_report and reviewer_can_view_dossier %}
-                <a href="{% url 'accreditation:final_external_report_detail' app.pk %}" class="btn btn-sm btn-outline-danger fw-bold">
-                    <i class="fa-solid fa-file-shield me-1"></i> عرض التقرير النهائي (12 قسماً)
-                </a>
-                {% endif %}
-                {% if is_reviewer and reviewer_can_view_dossier %}
-                <a href="{% url 'accreditation:reviewer_dossier_registry' app.pk %}" class="btn btn-sm btn-outline-dark">
-                    <i class="fa-solid fa-folder-tree me-1"></i> سجل وثائق المقيم
-                </a>
-                {% endif %}
-                {% if not is_reviewer or reviewer_can_view_dossier %}
-                <a href="{% url 'accreditation:reviewer_clarifications_manage' app.pk %}" class="btn btn-sm btn-outline-warning text-dark">
-                    <i class="fa-solid fa-circle-question me-1"></i> طلبات الأدلة والاستفسارات ({{ app.clarification_requests.count }})
-                </a>
-                {% endif %}
-                {% if not is_reviewer or reviewer_can_view_dossier %}
-                <a href="{% url 'accreditation:external_report_manage' app.pk %}" class="btn btn-sm btn-outline-secondary">
-                    {% if is_institution and external_report and external_report.draft_sent_to_institution_date %}
-                    <i class="fa-solid fa-reply me-1 text-warning"></i> ممارسة حق الرد للمؤسسة وتوضيح الملاحظات
-                    {% elif is_panel_chair %}
-                    <i class="fa-solid fa-file-contract me-1"></i> مسودة الملاحظات وحق الرد
-                    {% else %}
-                    <i class="fa-solid fa-eye me-1"></i> استعراض تقرير المراجعة والردود
-                    {% endif %}
-                </a>
-                {% endif %}
-            </div>
-        </div>
-
-        <!-- Stage 6 & 7 Card: Council Decision, Promulgation & 6-Stage Continuous Improvement -->
-        <div class="card card-custom p-4 mb-4 border-start border-4 border-danger">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0 text-danger">
-                    <i class="fa-solid fa-stamp me-2"></i> المرحلة 6 و 7: قرار الاعتماد، الإشهار، ودورة التحسين
-                </h5>
-                {% if council_decision %}
-                <span class="badge bg-success fs-6">{{ council_decision.get_decision_type_display }}</span>
-                {% else %}
-                <span class="badge bg-secondary">بانتظار جلسة مجلس الإدارة</span>
-                {% endif %}
-            </div>
-
-            <p class="text-muted small">مراجعة مجلس الإدارة وإصدار الشهادة والنشر في السجل الوطني (المرحلة 9)، تليها دورة التحسين والمتابعة ذات المراحل الست.</p>
-
-            {% if council_decision %}
-            <div class="bg-light p-3 rounded mb-3">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="small fw-bold">القرار: {{ council_decision.decree_number }}</span>
-                    <span class="badge bg-success">مدة السريان: {{ council_decision.validity_years }} سنوات</span>
-                </div>
-                <div class="small text-muted mb-2"><i class="fa-solid fa-calendar me-1"></i> فترة السريان: من {{ council_decision.start_date }} حتى {{ council_decision.expiry_date }}</div>
-                
-                {% if council_decision.certificate %}
-                <div class="p-2 bg-white rounded border d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div class="small">
-                        <span class="fw-bold text-success"><i class="fa-solid fa-award me-1"></i> شهادة الاعتماد الوطنية:</span>
-                        <code class="d-block">{{ council_decision.certificate.national_registry_code }}</code>
-                        {% if council_decision.certificate.is_published_in_registry %}
-                        <span class="badge bg-success mt-1"><i class="fa-solid fa-globe me-1"></i> منشورة بالسجل الوطني العام ومفعّل رمز QR</span>
+            <p class="text-muted small mb-3">
+                سداد <strong>الدفعة الثانية الآلية (40%)</strong> ومطابقتها مالياً (وفتح أوامر الصرف)، جدولة الزيارة الميدانية خلال ≤ 3 أشهر (3–6 أيام)،
+                تعيين منسّق الجامعة، معاينة المرافق وتقييم المصادر التعليمية، والمقابلات واللقاء الختامي (مع إتاحة التمديد والزيارة المفاجئة — ص60).
+            </p>
+            <div class="bg-light p-3 rounded mb-3 small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>الدفعة الثانية الآلية (40%):</span>
+                    <strong>
+                        {{ fee_breakdown.installment_2.amount|floatformat:0 }} ر.ي —
+                        {% if app.installment_2_cleared %}
+                        <span class="text-success">مطابقة (أوامر الصرف: {{ disbursements_count }})</span>
                         {% else %}
-                        <span class="badge bg-warning text-dark mt-1"><i class="fa-solid fa-hourglass-half me-1"></i> قيد إجراءات النشر والإشهار بالأمانة</span>
+                        <span class="text-warning-emphasis">شرط مالي لفتح خطة الزيارة</span>
                         {% endif %}
-                    </div>
-                    <a href="{% url 'decisions:certificate_detail' council_decision.certificate.pk %}" class="btn btn-sm btn-warning fw-bold">
-                        <i class="fa-solid fa-qrcode me-1"></i> عرض الشهادة
-                    </a>
+                    </strong>
                 </div>
-                {% endif %}
+                <div class="d-flex justify-content-between">
+                    <span>الزيارة الميدانية:</span>
+                    <strong>{% if site_visit %}{{ site_visit.start_date }} ← {{ site_visit.end_date }} (معاينات: {{ site_visit.facility_inspections.count }} | مقابلات: {{ site_visit.interviews.count }}){% else %}غير مجدولة بعد{% endif %}</strong>
+                </div>
             </div>
-            {% endif %}
-
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                {% if council_decision %}
-                <div class="d-flex gap-2 flex-wrap">
-                    <a href="{% url 'surveillance:cycle_detail' council_decision.pk %}" class="btn btn-sm btn-success fw-bold">
-                        <i class="fa-solid fa-arrows-spin me-1"></i> دورة التحسين والمتابعة (6 مراحل)
-                        {% if improvement_cycle %}— {{ improvement_cycle.get_current_stage_display }}{% endif %}
-                    </a>
-                    <a href="{% url 'surveillance:manage' council_decision.pk %}" class="btn btn-sm btn-outline-success">
-                        <i class="fa-solid fa-clock-rotate-left me-1"></i> سجل التقارير السنوية
-                    </a>
-                </div>
-                {% else %}
-                <button class="btn btn-sm btn-outline-secondary disabled" title="تتاح بعد صدور قرار الاعتماد">
-                    <i class="fa-solid fa-clock-rotate-left me-1"></i> دورة التحسين (تُفعّل تلقائياً بعد صدور القرار)
-                </button>
-                {% endif %}
-
-                {% if is_board and not council_decision %}
-                <a href="{% url 'decisions:issue_decision' app.pk %}" class="btn btn-sm btn-danger fw-bold">
-                    <i class="fa-solid fa-gavel me-1"></i> مداولات وقرار المجلس (خاص بمجلس الإدارة)
+            <div class="text-end">
+                {% if not is_reviewer or reviewer_can_view_dossier %}
+                <a href="{% url 'accreditation:caqa_phase4_5_console' app.pk %}#siteVisitCard" class="btn btn-sm btn-warning text-dark fw-bold">
+                    <i class="fa-solid fa-building-circle-check me-1"></i> فتح المرحلة (ج) والزيارة الميدانية
                 </a>
+                {% else %}
+                <span class="badge bg-warning text-dark"><i class="fa-solid fa-lock me-1"></i> مقفلة حتى توقيع النزاهة وإطلاق الملف</span>
                 {% endif %}
             </div>
         </div>
 
+        <!-- STAGE (ح) CARD -->
+        <div class="card card-custom p-4 mb-4 border-start border-4 border-primary">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="fw-bold mb-0 text-primary">
+                    <span class="badge bg-primary me-1">ح</span> التقرير النهائي (4 فصول ≤ 14ي)، رد الجامعة، ولجنة المراجعة الفنية
+                </h5>
+                {% if tech_review_committee and tech_review_committee.status == 'JOINT_MINUTES_READY' %}
+                <span class="badge bg-success"><i class="fa-solid fa-check-double me-1"></i> اكتمل المحضر المشترك</span>
+                {% elif app.status == 'TECH_REVIEW_AND_UNI_REPLY_PENDING' %}
+                <span class="badge bg-warning text-dark">قيد المراجعة الفنية ورد الجامعة</span>
+                {% elif final_evaluation_report %}
+                <span class="badge bg-info text-dark">صدر التقرير النهائي</span>
+                {% else %}
+                <span class="badge bg-secondary">بعد اكتمال الزيارة الميدانية</span>
+                {% endif %}
+            </div>
+            <p class="text-muted small mb-3">
+                مسودة الزيارة وحق الرد الميداني ← إصدار <strong>التقرير النهائي ذي الفصول الأربعة</strong> خلال ≤ 14 يوماً وتقديمه لرئيس المجلس ←
+                إرسال التوصيات ورد الجامعة الرسمي عليها ← <strong>لجنة المراجعة الفنية الإلزامية</strong> من أعضاء المجلس واعتماد <strong>المحضر المشترك</strong> (ص61–62).
+            </p>
+            <div class="bg-light p-3 rounded mb-3 small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>التقرير النهائي ذو الفصول الـ 4:</span>
+                    <strong>{% if final_evaluation_report %}{{ final_evaluation_report.get_final_recommendation_display }}{% elif external_report and external_report.institution_reply_text %}تم استلام حق الرد الميداني{% elif external_report %}صدرت المسودة{% else %}لم يصدر بعد{% endif %}</strong>
+                </div>
+                <div class="d-flex justify-content-between">
+                    <span>لجنة المراجعة الفنية والمحضر المشترك:</span>
+                    <strong>
+                        {% if tech_review_committee %}{{ tech_review_committee.get_status_display }}{% else %}لم تُشكّل بعد{% endif %}
+                        {% if final_evaluation_report and final_evaluation_report.uni_recommendations_reply_at %} | <span class="text-success">رد الجامعة موثّق ✓</span>{% endif %}
+                    </strong>
+                </div>
+            </div>
+            <div class="d-flex justify-content-end flex-wrap gap-2">
+                {% if final_evaluation_report and not is_reviewer or final_evaluation_report and reviewer_can_view_dossier %}
+                <a href="{% url 'accreditation:final_external_report_detail' app.pk %}" class="btn btn-sm btn-outline-primary fw-bold">
+                    <i class="fa-solid fa-file-shield me-1"></i> عرض التقرير النهائي A4
+                </a>
+                {% endif %}
+                {% if not is_reviewer or reviewer_can_view_dossier %}
+                <a href="{% url 'accreditation:caqa_phase4_5_console' app.pk %}#finalReportCard" class="btn btn-sm btn-primary fw-bold">
+                    <i class="fa-solid fa-arrow-left me-1"></i> فتح المرحلة (ح)
+                </a>
+                {% else %}
+                <span class="badge bg-warning text-dark"><i class="fa-solid fa-lock me-1"></i> مقفلة حتى توقيع النزاهة وإطلاق الملف</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- STAGE (خ) CARD -->
+        <div class="card card-custom p-4 mb-4 border-start border-4 border-danger">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h5 class="fw-bold mb-0 text-danger">
+                    <span class="badge bg-danger me-1">خ</span> الملف الجامع (7 مكونات)، قرار المجلس، الدفعة 3 (30%)، والشهادة
+                </h5>
+                {% if council_decision and council_decision.certificate %}
+                <span class="badge bg-success">صدرت الشهادة ونُشرت بالسجل الوطني</span>
+                {% elif council_decision %}
+                <span class="badge bg-warning text-dark">{{ council_decision.get_decision_type_display }}</span>
+                {% elif council_dossier %}
+                <span class="badge bg-info text-dark">الملف الجامع جاهز للمجلس</span>
+                {% else %}
+                <span class="badge bg-secondary">بانتظار اكتمال المرحلة (ح)</span>
+                {% endif %}
+            </div>
+            <p class="text-muted small mb-3">
+                تجميع <strong>الملف الجامع ذي المكونات السبعة الرسمية (أ–ح)</strong> من مدير عام الاعتماد ورفعه لرئيس المجلس، جلسة القرار النهائي والتصويت السري المشفّر (سلم 2022م)،
+                ثم سداد <strong>الدفعة الثالثة (30%)</strong> وإصدار <strong>براءة الذمة المالية النهائية</strong> كشرط صارم قبل توقيع الشهادة ونشرها بالسجل الوطني ورمز QR (ص62–63).
+            </p>
+            <div class="bg-light p-3 rounded mb-3 small">
+                <div class="d-flex justify-content-between mb-1">
+                    <span>الملف الجامع (7 مكونات رسمية):</span>
+                    <strong>{% if council_dossier %}{{ council_dossier.dossier_number }} ({{ council_dossier.get_status_display }}){% else %}لم يُعدّ بعد{% endif %}</strong>
+                </div>
+                <div class="d-flex justify-content-between mb-1">
+                    <span>الدفعة الثالثة الآلية (30%) وبراءة الذمة:</span>
+                    <strong>
+                        {{ fee_breakdown.installment_3.amount|floatformat:0 }} ر.ي —
+                        {% if cert_financially_cleared %}
+                        <span class="text-success">براءة ذمة نهائية {% if inst3_invoice and inst3_invoice.financial_clearance_number %}({{ inst3_invoice.financial_clearance_number }}){% endif %}</span>
+                        {% else %}
+                        <span class="text-danger">مقفل مالياً حتى السداد وبراءة الذمة</span>
+                        {% endif %}
+                    </strong>
+                </div>
+                {% if council_decision %}
+                <div class="d-flex justify-content-between">
+                    <span>قرار المجلس النهائي:</span>
+                    <strong>{{ council_decision.decree_number }} — {{ council_decision.get_decision_type_display }}</strong>
+                </div>
+                {% endif %}
+            </div>
+            <div class="d-flex justify-content-end flex-wrap gap-2">
+                {% if council_decision and council_decision.certificate %}
+                <a href="{% url 'decisions:certificate_detail' council_decision.certificate.pk %}" class="btn btn-sm btn-warning text-dark fw-bold">
+                    <i class="fa-solid fa-qrcode me-1"></i> عرض الشهادة ({{ council_decision.certificate.national_registry_code }})
+                </a>
+                {% endif %}
+                <a href="{% url 'accreditation:caqa_phase6_console' app.pk %}" class="btn btn-sm btn-danger fw-bold">
+                    <i class="fa-solid fa-arrow-left me-1"></i> فتح المرحلة (خ)
+                </a>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- Stage 7: Post-Accreditation 6-Stage Continuous Improvement Cycle -->
+<div class="card card-custom p-4 mb-4 border-start border-4 border-success">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h5 class="fw-bold text-success mb-1">
+                <i class="fa-solid fa-arrows-spin me-2"></i> ما بعد الاعتماد (المرحلة 7): المتابعة السنوية الدورية ودورة التحسين المستمر (6 مراحل)
+            </h5>
+            <p class="text-muted small mb-0">
+                تُفعّل تلقائياً فور صدور قرار الاعتماد لمتابعة التقارير السنوية وخطط التحسين وتحديث حالة الاعتماد في السجل الوطني.
+            </p>
+        </div>
+        {% if council_decision %}
+        <div class="d-flex gap-2 flex-wrap">
+            <a href="{% url 'surveillance:cycle_detail' council_decision.pk %}" class="btn btn-sm btn-success fw-bold">
+                <i class="fa-solid fa-arrows-spin me-1"></i> دورة التحسين (6 مراحل)
+                {% if improvement_cycle %}— {{ improvement_cycle.get_current_stage_display }}{% endif %}
+            </a>
+            <a href="{% url 'surveillance:manage' council_decision.pk %}" class="btn btn-sm btn-outline-success">
+                <i class="fa-solid fa-clock-rotate-left me-1"></i> التقارير السنوية
+            </a>
+        </div>
+        {% else %}
+        <span class="badge bg-light text-muted border px-3 py-2">تُفعّل تلقائياً بعد صدور قرار المجلس النهائي</span>
+        {% endif %}
     </div>
 </div>
 
@@ -695,10 +574,9 @@
                 </div>
                 <div class="modal-body p-4">
                     <div class="alert alert-success bg-opacity-10 border-success mb-3">
-                        <h6 class="fw-bold mb-1"><i class="fa-solid fa-building-columns me-1"></i> الصفة السيادية والتفويض القانوني (المفوض الأعلى للمؤسسة)</h6>
-                        <p class="small mb-0">بموجب هذا التوقيع الرقمي، يعتمد <strong>رئيس الجامعة</strong> تقديم هذا الملف رسمياً لمجلس الاعتماد الأكاديمي، مع الالتزام باستيفاء كافة الشروط الأكاديمية والمالية وتحمل المسؤولية القانونية عن دقة الشواهد والبيانات المرفوعة.</p>
+                        <h6 class="fw-bold mb-1"><i class="fa-solid fa-building-columns me-1"></i> الصفة السيادية والتفويض القانوني</h6>
+                        <p class="small mb-0">بموجب هذا التوقيع الرقمي، يعتمد <strong>رئيس الجامعة</strong> تقديم الطلب رسمياً إلى <strong>رئيس مجلس الاعتماد الأكاديمي</strong>، ويُصدر النظام آلياً مطالبة الدفعة الأولى (30%) وفق اللوائح المالية الوطنية.</p>
                     </div>
-
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label fw-bold">اسم المؤسسة التعليمية:</label>
@@ -714,14 +592,14 @@
                         </div>
                         <div class="col-12">
                             <label class="form-label fw-bold">توجيهات وملاحظات رئيس الجامعة:</label>
-                            <textarea name="president_notes" class="form-control" rows="3" placeholder="توجيهات معالي رئيس الجامعة لمركز التطوير وضمان الجودة وأمانة مجلس الاعتماد..."></textarea>
+                            <textarea name="president_notes" class="form-control" rows="3" placeholder="توجيهات معالي رئيس الجامعة..."></textarea>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer bg-light">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">إلغاء</button>
                     <button type="submit" class="btn btn-success fw-bold px-4">
-                        <i class="fa-solid fa-stamp me-1"></i> توقيع واعتماد الطلب رسمياً
+                        <i class="fa-solid fa-stamp me-1"></i> توقيع واعتماد الطلب وإرساله لرئيس المجلس
                     </button>
                 </div>
             </form>

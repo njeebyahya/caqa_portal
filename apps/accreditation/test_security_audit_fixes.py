@@ -193,8 +193,8 @@ class SecurityAndWorkflowAuditFixesTests(TestCase):
         OpeningRequest.objects.create(
             request_number='OPN-2026-001',
             institution=self.uni_a,
-            entity_type=OpeningRequest.EntityType.DEPARTMENT,
-            proposed_name='قسم الذكاء الاصطناعي',
+            entity_type=OpeningRequest.EntityType.BACHELOR_PROGRAM,
+            proposed_name='برنامج الذكاء الاصطناعي',
             submitted_by=self.qo_uni_a,
             stage=OpeningRequest.Stage.STAGE_6_LICENSED,
             ministerial_license_number='MOHE-LIC-2026-888',

@@ -9,14 +9,16 @@
             <div class="card card-custom p-4 shadow-sm border-0">
                 <div class="border-bottom pb-3 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
-                        <span class="badge bg-primary mb-1">صلاحية حصرية لرئيس مجلس الاعتماد</span>
+                        <span class="badge bg-primary mb-1">صلاحية حصرية لرئيس مجلس الاعتماد — المادة (6)</span>
                         <h4 class="fw-bold text-dark mb-1">
                             <i class="fa-solid fa-calendar-plus text-primary me-2"></i>
                             إنشاء جلسة لمجلس الإدارة وإدراج ملف التقييم الجامع (والملفات الإضافية)
                         </h4>
-                        <p class="text-muted small mb-0">تحتفظ الجلسة بكافة الملفات المدرجة فيها لإطلاع أعضاء المجلس عليها عند دعوتهم والتصويت عليها عند انعقاد الجلسة.</p>
+                        <p class="text-muted small mb-0">تحتفظ الجلسة بكافة الملفات المدرجة فيها لإطلاع أعضاء المجلس عليها عند دعوتهم والتصويت عليها عند انعقاد الجلسة، مع قفل صارم للنصاب ومنع إدراج الجلسات الفارغة.</p>
                     </div>
-                    <a href="{% url 'portal:council_dashboard' %}" class="btn btn-outline-secondary btn-sm">عودة لغرفة المجلس</a>
+                    <a href="{% url 'decisions:chairman_hub' %}?section=2" class="btn btn-outline-secondary btn-sm fw-bold">
+                        <i class="fa-solid fa-arrow-right me-1"></i> عودة للقسم الثاني (إدارة الجلسات)
+                    </a>
                 </div>
 
                 <form method="POST" enctype="multipart/form-data">
@@ -24,7 +26,7 @@
                     <div class="row g-3 mb-4">
                         <div class="col-md-4">
                             <label class="form-label fw-bold small">رقم الجلسة: <span class="text-danger">*</span></label>
-                            <input type="text" name="meeting_number" class="form-control" required placeholder="مثال: الجلسة-2026-01">
+                            <input type="text" name="meeting_number" class="form-control font-monospace fw-bold" required value="{{ suggested_meeting_number }}" placeholder="مثال: جلسة-2026-01">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-bold small">نوع الجلسة:</label>
@@ -34,12 +36,18 @@
                             </select>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label fw-bold small">النصاب القانوني المطلوب (عدد الأعضاء): <span class="text-danger">*</span></label>
-                            <input type="number" name="quorum_required" class="form-control fw-bold" min="1" value="3" required>
+                            <label class="form-label fw-bold small">النصاب القانوني المطلوب (لا يقل عن 2): <span class="text-danger">*</span></label>
+                            <input type="number" name="quorum_required" id="quorumRequiredInput" class="form-control fw-bold" min="2" value="3" required>
+                            <div class="form-check mt-1">
+                                <input class="form-check-input" type="checkbox" name="use_dynamic_quorum" value="1" id="useDynamicQuorum">
+                                <label class="form-check-label small text-primary fw-semibold" for="useDynamicQuorum">
+                                    اعتماد النصاب الديناميكي (50% + 1 من الأعضاء الفعليين — المادة 6)
+                                </label>
+                            </div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-bold small">تاريخ الانعقاد: <span class="text-danger">*</span></label>
-                            <input type="date" name="meeting_date" class="form-control" required>
+                            <input type="date" name="meeting_date" class="form-control" value="{{ today_date|date:'Y-m-d' }}" required>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-bold small">وقت الانعقاد:</label>
@@ -49,16 +57,39 @@
                             <label class="form-label fw-bold small">مكان الانعقاد:</label>
                             <input type="text" name="location" class="form-control" value="مقر مجلس الاعتماد الأكاديمي - قاعة الاجتماعات الرئيسية">
                         </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small">رابط الاجتماع المرئي الآمن (اختياري):</label>
+                            <input type="url" name="meeting_link" class="form-control" placeholder="https://meet.caqa.ye/session-...">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold small">أمين سر / مقرر الجلسة (بدون حق تصويت — المادة 6):</label>
+                            <select name="secretary_user_id" class="form-select">
+                                <option value="">— بدون تعيين مقرر إضافي —</option>
+                                {% for sec_u in available_secretaries %}
+                                <option value="{{ sec_u.pk }}">{{ sec_u.get_full_name|default:sec_u.username }} ({{ sec_u.get_role_display }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
                         <div class="col-12">
                             <label class="form-label fw-bold small">جدول أعمال الجلسة المختصر:</label>
-                            <textarea name="meeting_agenda" class="form-control" rows="2" placeholder="مناقشة ملفات التقييم الجامعة والتصويت على قرارات الاعتماد..."></textarea>
+                            <textarea name="meeting_agenda" class="form-control" rows="2" placeholder="مناقشة ملفات التقييم الجامعة ومقترحات الفرق والشكاوى والتظلمات وطلبات الافتتاح والتصويت عليها..."></textarea>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check p-2 px-4 rounded border border-success bg-success bg-opacity-10">
+                                <input class="form-check-input" type="checkbox" name="auto_invite_all" value="1" id="autoInviteAllCheck">
+                                <label class="form-check-label small fw-bold text-success" for="autoInviteAllCheck">
+                                    <i class="fa-solid fa-paper-plane me-1"></i>
+                                    إرسال دعوات الحضور لجميع أعضاء مجلس الإدارة المعتمدين تلقائياً فور حفظ وإنشاء الجلسة (تختصر خطوة الدعوة اليدوية)
+                                </label>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- 1. Select Comprehensive Evaluation Dossiers from Secretary General -->
-                    <div class="card border-primary mb-4">
-                        <div class="card-header bg-primary text-white fw-bold">
-                            <i class="fa-solid fa-folder-open me-2"></i> 1. إدراج ملفات التقييم الجامعة الواردة من أمين عام المجلس
+                    <!-- 1. Select Comprehensive Evaluation Dossiers (6 Components + Tech Review Status) -->
+                    <div class="card border-primary mb-3">
+                        <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+                            <span><i class="fa-solid fa-folder-open me-2"></i> 1. إدراج ملفات التقييم الجامعة الواردة (ذات الـ 6 مكونات)</span>
+                            <span class="badge bg-light text-primary">{{ available_dossiers|length }} جاهز</span>
                         </div>
                         <div class="card-body">
                             {% for d in available_dossiers %}
@@ -68,19 +99,51 @@
                                     <span class="font-monospace fw-bold text-primary">{{ d.dossier_number }}</span> —
                                     <strong>{{ d.application.institution.name }}</strong>
                                     ({{ d.application.get_track_display }}{% if d.application.program %} — {{ d.application.program.name }}{% endif %})
-                                    <div class="small text-muted mt-1">{{ d.secgen_executive_memo|truncatechars:140 }}</div>
+                                    {% if d.application.is_renewal %}<span class="badge bg-info text-dark ms-1">تجديد اعتماد</span>{% endif %}
+                                    {% if d.application.technical_report_review %}
+                                    <span class="badge {% if d.application.technical_report_review.status == 'JOINT_MINUTES_READY' %}bg-success{% else %}bg-warning text-dark{% endif %} ms-1">
+                                        لجنة المراجعة الفنية (ص61–62): {{ d.application.technical_report_review.get_status_display }}
+                                    </span>
+                                    {% else %}
+                                    <span class="badge bg-secondary ms-1">لم تُشكّل لجنة مراجعة فنية بعد</span>
+                                    {% endif %}
+                                    <div class="small text-muted mt-1">{{ d.secgen_executive_memo|truncatechars:160 }}</div>
                                 </label>
                             </div>
                             {% empty %}
-                            <div class="text-muted small">لا توجد ملفات تقييم جامعة جديدة واردة من أمين عام المجلس حالياً.</div>
+                            <div class="text-muted small">لا توجد ملفات تقييم جامعة جديدة واردة بانتظار الإدراج حالياً.</div>
                             {% endfor %}
                         </div>
                     </div>
 
-                    <!-- 1b. Select Opening Requests elevated from Secretary General -->
-                    <div class="card border-success mb-4">
-                        <div class="card-header bg-success text-white fw-bold">
-                            <i class="fa-solid fa-door-open me-2"></i> 1ب. إدراج ملفات طلبات افتتاح الكليات والأقسام والبرامج الواردة من أمين عام المجلس
+                    <!-- 1أ. External Panel Proposals (المرحلة 3: اعتماد فرق التقييم الخارجي) -->
+                    <div class="card border-info mb-3">
+                        <div class="card-header bg-info text-dark fw-bold d-flex justify-content-between align-items-center">
+                            <span><i class="fa-solid fa-users-gear me-2"></i> 1أ. إدراج مقترحات تشكيل فرق التقييم الخارجي (المرحلة 3)</span>
+                            <span class="badge bg-dark text-white">{{ available_panel_proposals|length }} مقترح</span>
+                        </div>
+                        <div class="card-body">
+                            {% for prop in available_panel_proposals %}
+                            <div class="form-check p-3 border rounded mb-2 bg-light">
+                                <input class="form-check-input" type="checkbox" name="panel_proposal_ids" value="{{ prop.pk }}" id="prop_{{ prop.pk }}" {% if preselected_proposal_id == prop.pk|stringformat:"s" %}checked{% endif %}>
+                                <label class="form-check-label d-block" for="prop_{{ prop.pk }}">
+                                    <span class="font-monospace fw-bold text-dark">{{ prop.proposal_number }}</span> —
+                                    <strong>{{ prop.application.institution.name }}</strong>
+                                    <span class="badge bg-primary ms-1">{{ prop.proposed_members.count }} مرشحين</span>
+                                    {% if prop.proposal_rationale %}<div class="small text-muted mt-1">{{ prop.proposal_rationale|truncatechars:140 }}</div>{% endif %}
+                                </label>
+                            </div>
+                            {% empty %}
+                            <div class="text-muted small">لا توجد مقترحات فرق تقييم خارجي جديدة بانتظار الإدراج في جلسة حالياً.</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <!-- 1ب. Opening Requests elevated from DG Accreditation (2023 Program Establishment Guide) -->
+                    <div class="card border-success mb-3">
+                        <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center">
+                            <span><i class="fa-solid fa-door-open me-2"></i> 1ب. إدراج ملفات طلبات استحداث وافتتاح البرامج (دليل 2023م — مراجعة مدير عام الاعتماد)</span>
+                            <span class="badge bg-light text-success">{{ available_openings|length }} طلب</span>
                         </div>
                         <div class="card-body">
                             {% for op in available_openings %}
@@ -90,20 +153,33 @@
                                     <span class="font-monospace fw-bold text-success">{{ op.request_number }}</span> —
                                     <strong>{{ op.institution.name }}</strong>
                                     ({{ op.get_entity_type_display }}: <strong>{{ op.proposed_name }}</strong>)
+                                    {% if op.eval_2023 %}
+                                    <span class="badge {% if op.eval_2023.passed_80_threshold and not op.eval_2023.critical_faculty_veto_triggered %}bg-success{% else %}bg-danger{% endif %} ms-1">
+                                        نتيجة 2023م: {{ op.eval_2023.weighted_total_score }}%
+                                    </span>
+                                    {% if op.eval_2023.critical_faculty_veto_triggered %}
+                                    <span class="badge bg-danger ms-1"><i class="fa-solid fa-triangle-exclamation me-1"></i>فيتو الكادر التدريسي (معيار 4)</span>
+                                    {% endif %}
+                                    {% endif %}
                                     <span class="badge bg-primary ms-1">السعة المقترحة ميدانياً: {{ op.field_recommended_capacity|default:op.proposed_capacity }} مقعداً</span>
-                                    {% if op.secgen_endorsement_notes %}<div class="small text-muted mt-1">{{ op.secgen_endorsement_notes|truncatechars:140 }}</div>{% endif %}
+                                    {% if op.dg_technical_review_notes %}
+                                    <div class="small text-muted mt-1"><strong>مراجعة مدير عام الاعتماد:</strong> {{ op.dg_technical_review_notes|truncatechars:160 }}</div>
+                                    {% elif op.secgen_endorsement_notes %}
+                                    <div class="small text-muted mt-1">{{ op.secgen_endorsement_notes|truncatechars:160 }}</div>
+                                    {% endif %}
                                 </label>
                             </div>
                             {% empty %}
-                            <div class="text-muted small">لا توجد ملفات طلبات افتتاح جديدة واردة من أمين عام المجلس بانتظار الإدراج حالياً.</div>
+                            <div class="text-muted small">لا توجد ملفات طلبات استحداث برامج جديدة بانتظار الإدراج حالياً.</div>
                             {% endfor %}
                         </div>
                     </div>
 
-                    <!-- 2a. Rebuilt Registry Grievances Ready for Formal Voting Session (5-File Complete Docket) -->
-                    <div class="card border-danger mb-4">
-                        <div class="card-header bg-danger text-white fw-bold">
-                            <i class="fa-solid fa-scale-balanced me-2"></i> 2. إدراج ملفات التظلمات الموقّعة قانونياً للتصويت (تُدرج كافة التقارير الـ 5 مع سند الإخلاء المالي)
+                    <!-- 2. Registry Grievances (5-File Complete Docket + Hard Finance Clearance Gate) -->
+                    <div class="card border-danger mb-3">
+                        <div class="card-header bg-danger text-white fw-bold d-flex justify-content-between align-items-center">
+                            <span><i class="fa-solid fa-scale-balanced me-2"></i> 2. إدراج ملفات التظلمات الموقّعة قانونياً (5 ملفات + سند الإخلاء المالي)</span>
+                            <span class="badge bg-light text-danger">{{ available_registry_grievances|length }} تظلم</span>
                         </div>
                         <div class="card-body">
                             {% for grv in available_registry_grievances %}
@@ -113,36 +189,66 @@
                                 <label class="form-check-label d-block" for="rgrv_{{ grv.pk }}">
                                     <span class="font-monospace fw-bold text-danger">{{ grv.grievance_number }}</span> —
                                     <strong>{{ grv.institution.name }}</strong>
-                                    <span class="badge bg-info text-dark ms-1">توصية اللجنة: {{ grv.committee.get_committee_recommendation_display }}</span>
+                                    {% if grv.committee %}<span class="badge bg-info text-dark ms-1">توصية اللجنة: {{ grv.committee.get_committee_recommendation_display }}</span>{% endif %}
                                     <span class="badge bg-success ms-1"><i class="fa-solid fa-signature me-1"></i>موقّع من الشؤون القانونية</span>
                                     {% if grv.finance_clearance_status == 'CLEARED' %}
                                     <span class="badge bg-primary ms-1"><i class="fa-solid fa-file-invoice-dollar me-1"></i>سند إخلاء مالي: {{ grv.finance_clearance_number }}</span>
                                     {% else %}
-                                    <span class="badge bg-danger ms-1"><i class="fa-solid fa-ban me-1"></i>بانتظار سند الإخلاء المالي من مدير عام الشؤون المالية (لا يمكن إدراجه بعد)</span>
+                                    <span class="badge bg-danger ms-1"><i class="fa-solid fa-ban me-1"></i>بانتظار سند الإخلاء المالي (لا يمكن إدراجه بعد)</span>
                                     {% endif %}
-                                    <div class="small text-muted mt-1">
-                                        يُدرج تلقائياً: (1) ملف التظلم + (2) التقييم الذاتي والشواهد + (3) التقرير النهائي للمقيم الخارجي + (4) تقرير لجنة التظلم الموقع قانونياً + (5) سند الإخلاء المالي.
-                                    </div>
                                 </label>
                             </div>
                             {% empty %}
-                            <div class="text-muted small">لا توجد ملفات تظلمات مكتملة وموقّعة قانونياً بانتظار الإدراج في جلسة تصويت حالياً.</div>
+                            <div class="text-muted small">لا توجد ملفات تظلمات مكتملة وموقّعة قانونياً بانتظار الإدراج حالياً.</div>
                             {% endfor %}
                         </div>
                     </div>
 
-                    <!-- 2b. Optional Legacy Grievances requiring Board Vote -->
-                    {% if available_grievances %}
-                    <div class="card border-warning mb-4">
-                        <div class="card-header bg-warning text-dark fw-bold">
-                            <i class="fa-solid fa-scale-balanced me-2"></i> 2ب. تظلمات إضافية (اختياري)
+                    <!-- 2أ. Official Complaints Ready for Council Decision (ص64–65 — مهلة 60 يوماً) -->
+                    {% if available_complaints %}
+                    <div class="card border-danger mb-3">
+                        <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                            <span><i class="fa-solid fa-envelope-open-text me-2 text-warning"></i> 2أ. الشكاوى الرسمية المرفوع تقرير لجنة تحقيقها للبت النهائي (ص64–65 — 60 يوماً)</span>
+                            <span class="badge bg-warning text-dark">{{ available_complaints|length }} شكوى</span>
                         </div>
                         <div class="card-body">
-                            {% for gr in available_grievances %}
-                            <div class="form-check p-2 border rounded mb-2">
-                                <input class="form-check-input" type="checkbox" name="grievance_ids" value="{{ gr.pk }}" id="gr_{{ gr.pk }}">
-                                <label class="form-check-label small" for="gr_{{ gr.pk }}">
-                                    <strong>تظلم ({{ gr.appeal_number }})</strong> — {{ gr.application.institution.name }}: {{ gr.subject|default:gr.grounds_for_appeal|truncatechars:120 }}
+                            {% for comp in available_complaints %}
+                            <div class="form-check p-3 border rounded mb-2 bg-light">
+                                <input class="form-check-input" type="checkbox" name="complaint_ids" value="{{ comp.pk }}" id="comp_{{ comp.pk }}" {% if preselected_complaint_id == comp.pk|stringformat:"s" %}checked{% endif %}>
+                                <label class="form-check-label d-block" for="comp_{{ comp.pk }}">
+                                    <span class="font-monospace fw-bold text-danger">{{ comp.complaint_number }}</span> —
+                                    <strong>{{ comp.institution.name }}</strong>: {{ comp.subject }}
+                                    {% if comp.committee_recommendation %}<span class="badge bg-info text-dark ms-1">توصية التحقيق: {{ comp.get_committee_recommendation_display }}</span>{% endif %}
+                                    {% if comp.council_decision_deadline %}<span class="badge bg-danger ms-1">مهلة البت: {{ comp.council_decision_deadline|date:"Y-m-d" }}</span>{% endif %}
+                                </label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- 2ب. Policies & 6-Stage Improvement Cycles Ready for Voting -->
+                    {% if available_policies or available_surv_cycles %}
+                    <div class="card border-warning mb-3">
+                        <div class="card-header bg-warning text-dark fw-bold">
+                            <i class="fa-solid fa-arrows-spin me-2"></i> 2ب. دورات التحسين والمتابعة واللوائح الجاهزة للتصويت
+                        </div>
+                        <div class="card-body">
+                            {% for cyc in available_surv_cycles %}
+                            <div class="form-check p-2 border rounded mb-2 bg-light">
+                                <input class="form-check-input" type="checkbox" name="surv_cycle_ids" value="{{ cyc.pk }}" id="cyc_{{ cyc.pk }}">
+                                <label class="form-check-label small" for="cyc_{{ cyc.pk }}">
+                                    <span class="badge bg-success font-monospace">{{ cyc.cycle_number }}</span>
+                                    <strong>{{ cyc.decision.application.institution.name }}</strong> — دورة تحسين مستمر (نسبة الإغلاق: {{ cyc.completion_percentage }}%)
+                                </label>
+                            </div>
+                            {% endfor %}
+                            {% for pol in available_policies %}
+                            <div class="form-check p-2 border rounded mb-2 bg-light">
+                                <input class="form-check-input" type="checkbox" name="policy_ids" value="{{ pol.pk }}" id="pol_{{ pol.pk }}">
+                                <label class="form-check-label small" for="pol_{{ pol.pk }}">
+                                    <span class="badge bg-primary">لائحة v{{ pol.version_number }}</span>
+                                    <strong>{{ pol.title }}</strong> ({{ pol.get_status_display }})
                                 </label>
                             </div>
                             {% endfor %}
@@ -172,7 +278,7 @@
                     </div>
 
                     <div class="d-flex justify-content-end gap-2">
-                        <a href="{% url 'portal:council_dashboard' %}" class="btn btn-outline-secondary">إلغاء</a>
+                        <a href="{% url 'decisions:chairman_hub' %}?section=2" class="btn btn-outline-secondary">إلغاء</a>
                         <button type="submit" class="btn btn-primary fw-bold px-4 shadow-sm">
                             <i class="fa-solid fa-check-circle me-1"></i> حفظ وإنشاء الجلسة مع الملفات المدرجة
                         </button>

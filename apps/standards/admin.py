@@ -20,6 +20,6 @@ class StandardCategoryAdmin(admin.ModelAdmin):
 
 @admin.register(StandardIndicator)
 class StandardIndicatorAdmin(admin.ModelAdmin):
-    list_display = ('code', 'category', 'title', 'is_core_standard', 'order')
-    list_filter = ('category__track', 'is_core_standard', 'category')
-    search_fields = ('code', 'title', 'explanation', 'suggested_evidences')
+    list_display = ('code', 'sub_standard_code', 'sub_standard_title', 'category', 'applicable_sector', 'is_core_standard', 'order')
+    list_filter = ('category__track', 'applicable_sector', 'is_core_standard', 'category')
+    search_fields = ('code', 'sub_standard_code', 'sub_standard_title', 'title', 'explanation', 'suggested_evidences')

@@ -122,11 +122,26 @@ def _hub_redirect(section_number):
     return redirect(f"/accreditation/secretariat-hub/?section={section_number}")
 
 
+def _block_if_rebuilt_accreditation(application):
+    """
+    قفل أمني صارم: يمنع استخدام مسارات الكتابة القديمة في بوابة السكرتارية على أي طلب يعمل
+    ضمن دورة الاعتماد الرسمية المحدّثة (المراحل السبع أ–خ وفق دليل 2022م).
+    """
+    from .views import _is_rebuilt_6phase_application
+    if _is_rebuilt_6phase_application(application):
+        return HttpResponseForbidden(
+            "مسار قديم مقفل: هذا الطلب يعمل ضمن دورة الاعتماد الرسمية المحدّثة (المراحل السبع أ–خ وفق دليل 2022م) "
+            "ولا يُسمح بتعديله عبر مسارات بوابة السكرتارية القديمة."
+        )
+    return None
+
+
 def _sync_legacy_applications_into_hub():
     """
-    Ensures any pre-existing applications in active statuses automatically have a
-    SecretariatHubState row so the 9-section hub immediately displays real live data.
+    Ensures any pre-existing legacy archival applications in active statuses automatically have a
+    SecretariatHubState row. Skips rebuilt 2022 Guide (أ–خ) applications cleanly.
     """
+    from .views import _is_rebuilt_6phase_application
     active_apps = AccreditationApplication.objects.filter(
         secretariat_hub__isnull=True
     ).exclude(
@@ -137,6 +152,8 @@ def _sync_legacy_applications_into_hub():
         ]
     )[:100]
     for app in active_apps:
+        if _is_rebuilt_6phase_application(app):
+            continue
         hub = SecretariatHubState.for_app(app)
         changed = False
         if app.status == ApplicationStatus.PENDING_REVIEW:
@@ -435,13 +452,8 @@ def secretariat_hub_dashboard(request):
     from apps.institutions.models import OpeningRequest, HigherEducationLicense
     from apps.surveillance.models import ImprovementSurveillanceCycle
 
-    sec10_opening_action_required = OpeningRequest.objects.filter(
-        stage__in=[
-            OpeningRequest.Stage.STAGE_3_DESK_REVIEW,
-            OpeningRequest.Stage.STAGE_5_SECRETARIAT_MEMO,
-            OpeningRequest.Stage.STAGE_5_CONDITIONAL_VERIFICATION,
-        ]
-    ).select_related('institution', 'target_college').order_by('-updated_at')
+    # دور سكرتارية الأمانة في دورة الافتتاح أرشيفي وللمتابعة فقط (مثل دورة الاعتماد المحدّثة — بلا تدخل فني)
+    sec10_opening_action_required = OpeningRequest.objects.none()
     sec10_opening_all = OpeningRequest.objects.exclude(
         stage=OpeningRequest.Stage.STAGE_1_DRAFT
     ).select_related('institution', 'target_college').order_by('-updated_at')[:30]
@@ -459,22 +471,95 @@ def secretariat_hub_dashboard(request):
     sec10_licenses_count = HigherEducationLicense.objects.count()
     sec10_pending_count = sec10_opening_action_required.count() + sec10_cycles_action_required.count()
 
+    # بيانات الأرشفة والمراسلات وتنظيم الجلسات للمراحل الست المحدّثة (للقراءة والمتابعة والأرشفة فقط)
+    from .models import AccreditationAgreement, TechnicalSupportEngagement, InitialReadinessCheck, ExternalPanelProposal
+    from apps.decisions.models import CouncilMeeting, CouncilMeetingMinutes
+    from apps.site_visits.models import SiteVisitSchedule, AccreditationVisitRecord
+    from apps.grievances.models import InstitutionComplaint
+
+    sec_arch_apps_phase1 = list(
+        AccreditationApplication.objects.select_related('institution', 'program', 'agreement').order_by('-created_at')[:30]
+    )
+    sec_arch_agreements = list(
+        AccreditationAgreement.objects.select_related('application__institution').order_by('-updated_at')[:25]
+    )
+    sec_arch_tech_supports = list(
+        TechnicalSupportEngagement.objects.select_related('application__institution', 'team_chair').order_by('-requested_at')[:20]
+    )
+    sec_arch_readiness = list(
+        InitialReadinessCheck.objects.select_related('application__institution', 'checked_by').order_by('-checked_at')[:20]
+    )
+    sec_arch_meetings = list(
+        CouncilMeeting.objects.order_by('-meeting_date', '-created_at')[:25]
+    )
+    sec_arch_minutes = list(
+        CouncilMeetingMinutes.objects.select_related('meeting').order_by('-created_at')[:20]
+    )
+    sec_arch_site_visits = list(
+        SiteVisitSchedule.objects.select_related('application__institution').order_by('-start_date')[:20]
+    )
+    sec_arch_official_visits = list(
+        AccreditationVisitRecord.objects.select_related('institution', 'application').order_by('-start_date', '-created_at')[:20]
+    )
+    sec_arch_complaints = list(
+        InstitutionComplaint.objects.select_related('institution', 'program').order_by('-submitted_at')[:20]
+    )
+    sec_arch_proposals = list(
+        ExternalPanelProposal.objects.select_related('application__institution', 'council_meeting').order_by('-proposed_at')[:20]
+    )
+
+    from .models import PreliminaryDeskReviewTeam
+    sec_coord_raw = list(
+        PreliminaryDeskReviewTeam.objects.filter(
+            Q(council_coordinator=request.user) | Q(application__council_coordinator=request.user)
+        ).select_related('application__institution', 'chair_user').distinct().order_by('-formed_at')[:20]
+    )
+    sec_coordinator_teams = []
+    sec_coord_pending = 0
+    for pt in sec_coord_raw:
+        to_fwd = ReviewerClarificationRequest.objects.filter(
+            application=pt.application, status=ReviewerClarificationRequest.RequestStatus.SUBMITTED_TO_COUNCIL
+        ).count()
+        uni_rep = ReviewerClarificationRequest.objects.filter(
+            application=pt.application, status=ReviewerClarificationRequest.RequestStatus.REPLIED
+        ).count()
+        if pt.application.status == ApplicationStatus.TECHNICAL_DESK_REVIEW:
+            sec_coord_pending += (to_fwd + uni_rep)
+        sec_coordinator_teams.append({'team': pt, 'to_forward': to_fwd, 'uni_replied': uni_rep})
+
     sections_meta = [
-        {'num': 1, 'title': '1. إدارة طلبات الاعتماد من الجامعات', 'icon': 'fa-inbox', 'badge': sec1_pending_count, 'total': sec1_items.count()},
-        {'num': 2, 'title': '2. إدارة تقارير الجامعات', 'icon': 'fa-file-lines', 'badge': sec2_pending_count, 'total': sec2_items.count()},
-        {'num': 3, 'title': '3. إدارة تقارير فريق المقيم الخارجي', 'icon': 'fa-user-tie', 'badge': sec3_pending_count, 'total': sec3_items.count()},
-        {'num': 4, 'title': '4. إدارة الفحص المكتبي', 'icon': 'fa-magnifying-glass-chart', 'badge': sec4_pending_count, 'total': sec4_items.count()},
-        {'num': 5, 'title': '5. التقارير الجاهزة والنهائية', 'icon': 'fa-folder-check', 'badge': 0, 'total': sec5_count},
-        {'num': 6, 'title': '6. طلبات التظلم', 'icon': 'fa-scale-balanced', 'badge': sec6_pending_count, 'total': sec6_grievances.count()},
+        {'num': 1, 'title': '1. الصادر والوارد ومتابعة الطلبات والاتفاقيات (م1)', 'icon': 'fa-inbox', 'badge': sec_coord_pending, 'total': len(sec_arch_apps_phase1) + len(sec_coordinator_teams)},
+        {'num': 2, 'title': '2. أرشيف التقييم الذاتي والشواهد والدعم الفني (م2)', 'icon': 'fa-file-lines', 'badge': 0, 'total': len(sec_arch_tech_supports) + sec2_items.count()},
+        {'num': 3, 'title': '3. أرشيف تقارير التقييم الخارجي والزيارات الـ 7', 'icon': 'fa-user-tie', 'badge': 0, 'total': len(sec_arch_site_visits) + len(sec_arch_official_visits)},
+        {'num': 4, 'title': '4. تنظيم جلسات المجلس وجداول الأعمال والمحاضر (م3 و6)', 'icon': 'fa-people-roof', 'badge': 0, 'total': len(sec_arch_meetings)},
+        {'num': 5, 'title': '5. الأرشيف الشامل للتقارير والقرارات النهائية', 'icon': 'fa-folder-check', 'badge': 0, 'total': sec5_count},
+        {'num': 6, 'title': '6. طلبات التظلم وسجل الشكاوى (ص64–65)', 'icon': 'fa-scale-balanced', 'badge': sec6_pending_count, 'total': sec6_grievances.count() + len(sec_arch_complaints)},
         {'num': 7, 'title': '7. لوائح وترشيحات وسياسات الإدارات العليا', 'icon': 'fa-landmark-flag', 'badge': 0, 'total': sec7_count},
-        {'num': 8, 'title': '8. إدارة التكليفات المالية والإخلاءات', 'icon': 'fa-file-invoice-dollar', 'badge': sec8_pending_count, 'total': sec8_items.count()},
-        {'num': 9, 'title': '9. الملفات الجاهزة لأمين عام الأمانة', 'icon': 'fa-paper-plane', 'badge': sec9_pending_count, 'total': sec9_items.count()},
+        {'num': 8, 'title': '8. أرشيف السندات المالية وبراءات الذمة الآلية', 'icon': 'fa-file-invoice-dollar', 'badge': 0, 'total': sec8_invoices.count()},
+        {'num': 9, 'title': '9. متابعة معاملات مكتب رئيس المجلس والأمين العام', 'icon': 'fa-paper-plane', 'badge': 0, 'total': len(sec_arch_proposals) + sec9_items.count()},
         {'num': 10, 'title': '10. طلبات الافتتاح ودورات التحسين', 'icon': 'fa-door-open', 'badge': sec10_pending_count, 'total': sec10_opening_all.count() + sec10_cycles_all.count()},
     ]
+
+    from apps.operations.models import Invoice as _AutoInvoice
+    sec8_auto_invoices = list(
+        _AutoInvoice.objects.select_related('application__institution', 'fee_schedule').order_by('-issued_at')[:50]
+    )
 
     context = {
         'active_section': active_section,
         'sections_meta': sections_meta,
+        'sec_coordinator_teams': sec_coordinator_teams,
+        'sec_coord_pending': sec_coord_pending,
+        'sec_arch_apps_phase1': sec_arch_apps_phase1,
+        'sec_arch_agreements': sec_arch_agreements,
+        'sec_arch_tech_supports': sec_arch_tech_supports,
+        'sec_arch_readiness': sec_arch_readiness,
+        'sec_arch_meetings': sec_arch_meetings,
+        'sec_arch_minutes': sec_arch_minutes,
+        'sec_arch_site_visits': sec_arch_site_visits,
+        'sec_arch_official_visits': sec_arch_official_visits,
+        'sec_arch_complaints': sec_arch_complaints,
+        'sec_arch_proposals': sec_arch_proposals,
         'sec1_items': sec1_items,
         'sec2_items': sec2_items,
         'sec2_clarifications': sec2_clarifications,
@@ -487,6 +572,7 @@ def secretariat_hub_dashboard(request):
         'sec7_nominations': sec7_nominations,
         'sec8_items': sec8_items,
         'sec8_invoices': sec8_invoices,
+        'sec8_auto_invoices': sec8_auto_invoices,
         'sec9_items': sec9_items,
         'sec10_opening_action_required': sec10_opening_action_required,
         'sec10_opening_all': sec10_opening_all,
@@ -508,6 +594,8 @@ def secretariat_hub_dashboard(request):
             (User.Roles.BOARD_MEMBER, 'أعضاء مجلس إدارة الاعتماد'),
         ],
     }
+    from .hub_queues import get_caqa_6phase_queues_for_user
+    context['caqa_6phase'] = get_caqa_6phase_queues_for_user(request.user)
     return render(request, 'dashboard/roles/secretariat_hub.html', context)
 
 
@@ -530,7 +618,6 @@ ALLOWED_SEC7_TARGETS = {
     User.Roles.MINISTER,
     User.Roles.PRIME_MINISTER,
     User.Roles.DG_ACCREDITATION,
-    User.Roles.DG_EVALUATION,
     User.Roles.DG_FINANCE_ADMIN,
     User.Roles.DG_QUALITY,
 }
@@ -545,6 +632,8 @@ def sec1_reject_application(request, pk):
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution', 'college', 'program__college'), pk=pk)
     if application.status in TERMINAL_APP_STATUSES or application.status == ApplicationStatus.IN_COUNCIL_REVIEW:
         return HttpResponseForbidden("لا يمكن رفض طلب صدر فيه قرار نهائي أو محال لمجلس الإدارة.")
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -606,6 +695,8 @@ def sec1_send_app_to_dg_accreditation(request, pk):
         return HttpResponseForbidden("غير مصرح لك: إرسال الطلب لمدير عام الاعتماد مخصص حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution', 'college', 'program__college'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -664,6 +755,8 @@ def dg_acc_sign_application_return_to_sec(request, pk):
         )
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution', 'college', 'program__college'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -761,6 +854,8 @@ def sec1_forward_dg_rejection_to_uni(request, pk):
         return HttpResponseForbidden("غير مصرح لك: هذا الإجراء مخصص حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -806,6 +901,8 @@ def sec8_send_to_dg_finance(request, pk):
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
     if application.status in TERMINAL_APP_STATUSES or application.status == ApplicationStatus.IN_COUNCIL_REVIEW:
         return HttpResponseForbidden("الطلب في مرحلة نهائية أو محال للمجلس ولا يمكن إعادته لتحديد التكلفة.")
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
     if hub.finance_status == SecretariatHubState.FinanceStatus.FINANCIALLY_CLEARED:
         return HttpResponseForbidden("تم تسديد الرسوم واعتماد الإخلاء المالي لهذا الطلب مسبقاً.")
@@ -863,6 +960,8 @@ def sec8_send_cost_to_institution(request, pk):
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
     if application.status in TERMINAL_APP_STATUSES or application.status == ApplicationStatus.IN_COUNCIL_REVIEW:
         return HttpResponseForbidden("الطلب في مرحلة نهائية أو محال للمجلس ولا يمكن إعادته لإرسال التكلفة.")
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
     if hub.finance_status == SecretariatHubState.FinanceStatus.FINANCIALLY_CLEARED:
         return HttpResponseForbidden("تم تسديد الرسوم واعتماد الإخلاء المالي لهذا الطلب مسبقاً.")
@@ -915,6 +1014,8 @@ def dg_finance_confirm_clearance(request, pk):
         return HttpResponseForbidden("غير مصرح لك: اعتماد الإخلاء المالي مخصص حصراً لمدير عام الشؤون المالية والإدارية.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -965,6 +1066,8 @@ def sec2_refer_ssr_to_desk_review(request, pk):
         return HttpResponseForbidden("غير مصرح لك: الإحالة للفحص المكتبي مخصصة حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -1004,6 +1107,8 @@ def sec4_send_ssr_to_dg_accreditation(request, pk):
         return HttpResponseForbidden("غير مصرح لك: هذا الإجراء مخصص حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -1046,6 +1151,8 @@ def dg_acc_sign_ssr_return_to_sec(request, pk):
         return HttpResponseForbidden("غير مصرح لك: التوقيع على التقييم الذاتي والفحص المكتبي مخصص حصراً لمدير عام الاعتماد والتراخيص.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -1078,7 +1185,7 @@ def dg_acc_sign_ssr_return_to_sec(request, pk):
                         title=f"تم توقيع مدير عام الاعتماد للتقييم الذاتي والفحص المكتبي ({application.application_number})",
                         message=(
                             f"وقّع مدير عام الاعتماد والتراخيص على الفحص المكتبي والتقييم الذاتي لمؤسسة ({application.institution.name}) "
-                            f"وعاد الملف تلقائياً للقسم الرابع بالسكرتارية؛ يمكنك الآن إرساله إلى مدير عام التقييم والمراجعة الخارجية."
+                            f"وعاد الملف تلقائياً للقسم الرابع بالسكرتارية؛ يمكنك الآن إرساله إلى مدير عام الاعتماد والترخيص."
                         ),
                         url="/accreditation/secretariat-hub/?section=4",
                     )
@@ -1114,15 +1221,17 @@ def dg_acc_sign_ssr_return_to_sec(request, pk):
 
 @login_required
 def sec4_send_signed_ssr_to_dg_eval(request, pk):
-    """القسم 4: بعد عودة الملف موقعاً من مدير عام الاعتماد، ترسله السكرتارية إلى مدير عام التقييم والمراجعة الخارجية."""
+    """القسم 4: بعد عودة الملف موقعاً من مدير عام الاعتماد، ترسله السكرتارية إلى مدير عام الاعتماد والترخيص."""
     if not _is_secretariat_operator(request.user):
         return HttpResponseForbidden("غير مصرح لك: هذا الإجراء مخصص حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if hub.desk_status != SecretariatHubState.DeskReviewFlowStatus.DG_ACC_SIGNED_SSR:
-        messages.error(request, "لا يمكن الإرسال لمدير عام التقييم قبل توقيع مدير عام الاعتماد وعودة الملف للسكرتارية.")
+        messages.error(request, "لا يمكن الإرسال لمدير عام الاعتماد والترخيص قبل توقيع مدير عام الاعتماد وعودة الملف للسكرتارية.")
         return _hub_redirect(4)
 
     if request.method == 'POST':
@@ -1144,10 +1253,10 @@ def sec4_send_signed_ssr_to_dg_eval(request, pk):
             _log_sec_action(
                 section_number=4,
                 action_code='SEC4_SEND_TO_DG_EVAL',
-                title=f"إرسال ملف التقييم الذاتي والطلب الموقع ({application.application_number}) لمدير عام التقييم والمراجعة الخارجية",
+                title=f"إرسال ملف التقييم الذاتي والطلب الموقع ({application.application_number}) لمدير عام الاعتماد والترخيص",
                 actor=request.user,
                 application=application,
-                target_role=User.Roles.DG_EVALUATION,
+                target_role=User.Roles.DG_ACCREDITATION,
                 notes=notes,
             )
             for dg_eval in get_dg_evaluation_users():
@@ -1161,13 +1270,13 @@ def sec4_send_signed_ssr_to_dg_eval(request, pk):
                     ),
                     url="/accreditation/dg-evaluation-hub/?section=1",
                 )
-        messages.success(request, f"تم إرسال الملف الموقع للطلب ({application.application_number}) إلى مدير عام التقييم والمراجعة الخارجية.")
+        messages.success(request, f"تم إرسال الملف الموقع للطلب ({application.application_number}) إلى مدير عام الاعتماد والترخيص.")
     return _hub_redirect(4)
 
 
 @login_required
 def sec4_dispatch_team_assignment(request, pk):
-    """القسم 4: بعد ورود تقرير أسماء وبيانات الفريق المعين من مدير عام التقييم، السكرتارية ترسل التكليف والتوجيه للفريق."""
+    """القسم 4: بعد ورود تقرير أسماء وبيانات الفريق المعين من مدير عام الاعتماد والترخيص، السكرتارية ترسل التكليف والتوجيه للفريق."""
     if not _is_secretariat_operator(request.user):
         return HttpResponseForbidden("غير مصرح لك: إرسال التكليف والتوجيه لفريق التقييم مخصص حصراً لسكرتارية الأمانة العامة.")
 
@@ -1175,6 +1284,8 @@ def sec4_dispatch_team_assignment(request, pk):
         AccreditationApplication.objects.select_related('institution', 'college', 'program__college', 'review_team__chairperson'),
         pk=pk,
     )
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
     team = getattr(application, 'review_team', None)
     if not team:
@@ -1245,6 +1356,8 @@ def sec4_dispatch_ssr_to_team(request, pk):
     if application.status in TERMINAL_APP_STATUSES:
         return HttpResponseForbidden("صدر قرار نهائي في هذا الطلب ولا يمكن إرسال ملفات التقييم الذاتي مجدداً.")
 
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
     team = getattr(application, 'review_team', None)
     if not team:
@@ -1295,11 +1408,13 @@ def sec4_dispatch_ssr_to_team(request, pk):
 
 @login_required
 def sec_send_visit_plan_to_chair(request, pk):
-    """القسم 4 و3: بعد ورود خطة الزيارة من مدير عام التقييم، السكرتارية ترسلها إلى رئيس فريق التقييم الخارجي المكلف."""
+    """القسم 4 و3: بعد ورود خطة الزيارة من مدير عام الاعتماد والترخيص، السكرتارية ترسلها إلى رئيس فريق التقييم الخارجي المكلف."""
     if not _is_secretariat_operator(request.user):
         return HttpResponseForbidden("غير مصرح لك: إرسال خطة الزيارة لرئيس الفريق مخصص حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution', 'review_team__chairperson'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
     team = getattr(application, 'review_team', None)
     if not team:
@@ -1336,7 +1451,7 @@ def sec_send_visit_plan_to_chair(request, pk):
                 user=team.chairperson,
                 title=f"تقرير خطة الزيارة الميدانية من سكرتارية الأمانة ({application.application_number})",
                 message=(
-                    f"أرسلت سكرتارية الأمانة العامة تقرير خطة الزيارة الميدانية المعتمدة من مدير عام التقييم والمراجعة الخارجية "
+                    f"أرسلت سكرتارية الأمانة العامة تقرير خطة الزيارة الميدانية المعتمدة من مدير عام الاعتماد والترخيص "
                     f"لمؤسسة ({application.institution.name}) رقم ({application.application_number})."
                 ),
                 url=f"/site-visits/app/{application.pk}/",
@@ -1355,7 +1470,7 @@ def sec_send_visit_plan_to_chair(request, pk):
 
 
 # ==============================================================================
-# SECTION 3 ACTIONS: إدارة تقارير فريق المقيم الخارجي (حفظ / إرسال لمدير عام التقييم)
+# SECTION 3 ACTIONS: إدارة تقارير فريق المقيم الخارجي (حفظ / إرسال لمدير عام الاعتماد والترخيص)
 # ==============================================================================
 
 @login_required
@@ -1364,12 +1479,14 @@ def sec3_handle_external_report(request, pk):
     القسم 3: إدارة تقارير فريق المقيم الخارجي (التقييم الأولي، شواهد الزيارة الميدانية، التقييم النهائي):
     إجراءان حصريان للسكرتارية:
       1. حفظ وتوثيق التقرير في القسم الخامس (التقارير الجاهزة والنهائية)
-      2. إرسال إلى مدير عام التقييم والمراجعة الخارجية
+      2. إرسال إلى مدير عام الاعتماد والترخيص
     """
     if not _is_secretariat_operator(request.user):
         return HttpResponseForbidden("غير مصرح لك: إدارة تقارير فريق المقيم الخارجي مخصصة حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -1411,10 +1528,10 @@ def sec3_handle_external_report(request, pk):
                 _log_sec_action(
                     section_number=3,
                     action_code=f'SEC3_SEND_DG_EVAL_{report_kind.upper()}',
-                    title=f"إرسال {kind_label} ({application.application_number}) إلى مدير عام التقييم والمراجعة الخارجية",
+                    title=f"إرسال {kind_label} ({application.application_number}) إلى مدير عام الاعتماد والترخيص",
                     actor=request.user,
                     application=application,
-                    target_role=User.Roles.DG_EVALUATION,
+                    target_role=User.Roles.DG_ACCREDITATION,
                     notes=notes,
                 )
                 for dg_eval in get_dg_evaluation_users():
@@ -1427,7 +1544,7 @@ def sec3_handle_external_report(request, pk):
                         ),
                         url="/accreditation/dg-evaluation-hub/?section=3",
                     )
-                messages.success(request, f"تم إرسال {kind_label} للطلب ({application.application_number}) إلى مدير عام التقييم والمراجعة الخارجية.")
+                messages.success(request, f"تم إرسال {kind_label} للطلب ({application.application_number}) إلى مدير عام الاعتماد والترخيص.")
 
     return _hub_redirect(3)
 
@@ -1443,6 +1560,8 @@ def sec5_promote_to_secgen_queue(request, pk):
         return HttpResponseForbidden("غير مصرح لك: هذا الإجراء مخصص حصراً لسكرتارية الأمانة العامة.")
 
     application = get_object_or_404(AccreditationApplication, pk=pk)
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
 
     if request.method == 'POST':
@@ -1475,6 +1594,8 @@ def sec9_dispatch_to_secgen(request, pk):
     if application.status in TERMINAL_APP_STATUSES:
         return HttpResponseForbidden("صدر قرار نهائي في هذا الطلب ولا يمكن إعادة رفعه إلى أمين عام المجلس.")
 
+    if (blocked := _block_if_rebuilt_accreditation(application)):
+        return blocked
     hub = SecretariatHubState.for_app(application)
     if hub.sent_to_secgen:
         messages.info(request, f"تم رفع ملف ({application.application_number}) إلى أمين عام المجلس مسبقاً.")

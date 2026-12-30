@@ -1,369 +1,580 @@
 {% extends 'base.html' %}
 {% load accreditation_tags %}
 
-{% block title %}تقرير دراسة التقييم الذاتي الشامل | {{ app.application_number }}{% endblock %}
+{% block title %}ملف وتقرير دراسة التقييم الذاتي الشامل | {{ app.application_number }}{% endblock %}
 
 {% block content %}
+<style>
+@media print {
+    .d-print-none { display: none !important; }
+    .card { box-shadow: none !important; border: 1px solid #ccc !important; }
+    body { background: #fff !important; font-size: 11pt; }
+    .page-break { page-break-before: always; }
+}
+</style>
 <div class="container-fluid py-4">
-    <!-- Top Action Toolbar (hidden on print) -->
+    <!-- Top Action Toolbar (hidden on print / Word export) -->
+    {% if not is_word_export %}
     <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2 d-print-none">
         <div>
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1">
                     <li class="breadcrumb-item"><a href="{% url 'accreditation:application_detail' app.pk %}">طلب الاعتماد {{ app.application_number }}</a></li>
-                    <li class="breadcrumb-item active">تقرير دراسة التقييم الذاتي (SSR)</li>
+                    <li class="breadcrumb-item"><a href="{% url 'accreditation:caqa_phase2_workspace' app.pk %}">المرحلة الثانية</a></li>
+                    <li class="breadcrumb-item active">ملف وتقرير دراسة التقييم الذاتي (SSR)</li>
                 </ol>
             </nav>
             <h3 class="fw-bold text-dark mb-0">
                 <i class="fa-solid fa-file-contract text-success me-2"></i>
-                تقرير دراسة التقييم الذاتي الشامل (Self-Study Report)
+                ملف وتقرير دراسة التقييم الذاتي الشامل والشواهد المرجعية
             </h3>
         </div>
         <div class="d-flex gap-2 flex-wrap">
-            {% if can_sec_desk_review %}
-            <a href="{% url 'accreditation:desk_review_process' app.pk %}" class="btn btn-primary fw-bold shadow-sm">
-                <i class="fa-solid fa-clipboard-check me-1"></i> إجراء الفحص المكتبي (سكرتارية الأمانة)
+            {% if can_go_phase3_dg %}
+            <a href="{% url 'accreditation:caqa_phase3_console' app.pk %}" class="btn btn-primary fw-bold shadow-sm">
+                <i class="fa-solid fa-clipboard-check me-1"></i> فتح الفحص الأولي للجاهزية (المرحلة 3)
             </a>
             {% endif %}
-            {% if can_dg_assign_team %}
-            <a href="{% url 'accreditation:assign_review_team' app.pk %}" class="btn btn-success fw-bold shadow-sm">
-                <i class="fa-solid fa-users-gear me-1"></i> اختيار وتشكيل فريق المحكمين (مدير عام التقييم)
+            {% if can_edit_phase2 %}
+            <a href="{% url 'accreditation:caqa_phase2_workspace' app.pk %}" class="btn btn-outline-primary fw-bold">
+                <i class="fa-solid fa-pen-to-square me-1"></i> تعديل الاستمارة الموحّدة
             </a>
             {% endif %}
-            <a href="{% url 'accreditation:evidence_manage' app.pk %}" class="btn btn-outline-success fw-bold">
-                <i class="fa-solid fa-folder-open me-1"></i> بنك الشواهد ({{ app.evidences.count }})
+            <a href="{% url 'accreditation:self_study_report_view' app.pk %}?download=doc" class="btn btn-outline-primary fw-bold">
+                <i class="fa-solid fa-file-word me-1"></i> حفظ ملف Word
             </a>
-            <button onclick="window.print();" class="btn btn-outline-dark">
-                <i class="fa-solid fa-print me-1"></i> طباعة / تصدير PDF
+            <button onclick="window.print();" class="btn btn-dark fw-bold">
+                <i class="fa-solid fa-print me-1"></i> طباعة A4 / حفظ PDF
             </button>
-            {% if not ssr.is_locked %}
-            {% if user.role == 'COLLEGE_QUALITY_OFFICER' or user.role == 'INSTITUTION_OFFICER' %}
-            <a href="{% url 'accreditation:self_study_indicators_edit' app.pk %}" class="btn btn-outline-primary fw-bold">
-                <i class="fa-solid fa-pen-to-square me-1"></i> تعديل وإرسال بيانات التقييم الذاتي
-            </a>
-            {% endif %}
-            {% endif %}
             <a href="{% url 'accreditation:application_detail' app.pk %}" class="btn btn-outline-secondary">
                 <i class="fa-solid fa-arrow-right me-1"></i> العودة لملف الطلب
             </a>
         </div>
     </div>
-
-    <!-- External Review Team Chair & Member Action Card (Unlocked ONLY after Preliminary Visit Plan) -->
-    {% if is_panel_chair %}
-    <div class="card border-2 {% if visit_plan_ready %}border-success{% else %}border-warning{% endif %} shadow-sm mb-4 d-print-none">
-        <div class="card-header {% if visit_plan_ready %}bg-success text-white{% else %}bg-warning text-dark{% endif %} fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <span>
-                <i class="fa-solid fa-clipboard-check me-2"></i>
-                إجراءات رئيس فريق التقييم الخارجي (التقييم المعياري وتوزيع المهام)
-            </span>
-            {% if visit_schedule %}
-            <span class="badge bg-white text-dark">{{ visit_schedule.plan_title }}</span>
-            {% endif %}
-        </div>
-        <div class="card-body">
-            {% if visit_plan_ready %}
-            <div class="alert alert-success py-2 small mb-3">
-                <i class="fa-solid fa-circle-check me-1"></i>
-                تم استلام خطة الزيارة <strong>({{ visit_schedule.plan_title }})</strong> من سكرتارية الأمانة ({{ visit_schedule.start_date }} → {{ visit_schedule.end_date }}). يمكنك الآن تعبئة استمارة التقييم المعياري ومطابقة الشواهد بنفسك، أو إرسال التقييم الذاتي والشواهد وخطة الزيارة وتكليف أحد أعضاء فريقك.
-            </div>
-            <div class="d-flex gap-2 flex-wrap">
-                <a href="{% url 'accreditation:external_rubrics_evaluation' app.pk %}" class="btn btn-success fw-bold px-3 shadow-sm">
-                    <i class="fa-solid fa-list-check me-1"></i> تعبئة استمارة التقييم المعياري ومطابقة الشواهد لفريق المحكمين
-                </a>
-                <a href="{% url 'accreditation:evidence_manage' app.pk %}" class="btn btn-outline-primary fw-bold px-3">
-                    <i class="fa-solid fa-folder-tree me-1"></i> معاينة ومطابقة بنك الشواهد ({{ app.evidences.count }})
-                </a>
-                <a href="{% url 'accreditation:team_tasks_manage' app.pk %}" class="btn btn-primary fw-bold px-3 shadow-sm">
-                    <i class="fa-solid fa-people-arrows me-1"></i> إرسال التقييم الذاتي والشواهد وخطة الزيارة وتكليف عضو من الفريق
-                </a>
-            </div>
-            {% else %}
-            <div class="alert alert-warning py-2 small mb-0">
-                <i class="fa-solid fa-lock me-1"></i>
-                <strong>استمارة التقييم المعياري وتوزيع التكليفات مقفلة مؤقتاً:</strong>
-                لا يمكن تعبئة استمارة التقييم المعياري ومطابقة الشواهد إلا بعد أن تُرسل إليك أول خطة زيارة باسم <strong>(الزيارة الأولية ومطابقة التقييم الذاتي والشواهد)</strong> من سكرتارية الأمانة العامة.
-            </div>
-            {% endif %}
-        </div>
-    </div>
-    {% elif is_panel_member %}
-    <div class="card border-info border-2 shadow-sm mb-4 d-print-none">
-        <div class="card-header bg-info text-dark fw-bold">
-            <i class="fa-solid fa-user-check me-2"></i> إجراءات عضو فريق التقييم الخارجي
-        </div>
-        <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
-            {% if visit_plan_ready %}
-            <span class="small">تمت إتاحة التقييم الذاتي والشواهد وخطة الزيارة ({{ visit_schedule.plan_title }}).</span>
-            <div class="d-flex gap-2 flex-wrap">
-                <a href="{% url 'accreditation:team_tasks_manage' app.pk %}" class="btn btn-primary btn-sm fw-bold">
-                    <i class="fa-solid fa-tasks me-1"></i> تعبئة المعايير والمؤشرات المكلف بها وإضافة دليل وإرسال التقرير لرئيس الفريق ({{ my_assigned_tasks|length }})
-                </a>
-                <a href="{% url 'accreditation:external_rubrics_evaluation' app.pk %}" class="btn btn-outline-success btn-sm fw-bold">
-                    <i class="fa-solid fa-list-check me-1"></i> استمارة التقييم المعياري
-                </a>
-            </div>
-            {% else %}
-            <span class="small text-muted"><i class="fa-solid fa-lock me-1"></i> بانتظار وصول خطة الزيارة الأولية ومطابقة الشواهد من سكرتارية الأمانة العامة.</span>
-            {% endif %}
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- Secretariat Hub Action: DG Accreditation Sign / Reject Desk-Reviewed SSR -> Auto Return to Secretariat Section 4 -->
-    {% if user.role == 'DG_ACCREDITATION' and app.secretariat_hub and app.secretariat_hub.desk_status == 'SENT_TO_DG_ACC_FOR_SIGN' %}
-    <div class="card border-success border-2 shadow-sm mb-4 d-print-none">
-        <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center">
-            <span><i class="fa-solid fa-file-signature me-2"></i> إجراء مدير عام الاعتماد والتراخيص: توقيع التقييم الذاتي والفحص المكتبي (عودة تلقائية للسكرتارية)</span>
-            <span class="badge bg-white text-success">وارد من سكرتارية الأمانة — القسم 4</span>
-        </div>
-        <div class="card-body">
-            <form method="POST" action="{% url 'accreditation:dg_acc_sign_ssr' app.pk %}">
-                {% csrf_token %}
-                <div class="alert alert-success py-2 small mb-3">
-                    بعد التوقيع يعود الملف تلقائياً إلى <strong>القسم الرابع بسكرتارية الأمانة (إدارة الفحص المكتبي)</strong> لإرساله إلى مدير عام التقييم والمراجعة الخارجية.
-                </div>
-                <div class="mb-3">
-                    <label class="form-label fw-bold small">ملاحظات مدير عام الاعتماد والتراخيص (أو سبب رفض التوقيع):</label>
-                    <textarea name="notes" rows="2" class="form-control" placeholder="تمت مراجعة الفحص المكتبي والتقييم الذاتي والشواهد، أوافق وأوقّع..."></textarea>
-                </div>
-                <div class="d-flex gap-2 flex-wrap">
-                    <button type="submit" name="sign_decision" value="SIGN" class="btn btn-success fw-bold px-4">
-                        <i class="fa-solid fa-signature me-1"></i> توقيع التقييم الذاتي والفحص المكتبي وإعادته للسكرتارية
-                    </button>
-                    <button type="submit" name="sign_decision" value="REJECT" class="btn btn-outline-danger fw-bold px-4">
-                        <i class="fa-solid fa-ban me-1"></i> رفض التوقيع وإعادته للسكرتارية
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- Phase 2 Action Card for DG Accreditation ONLY: Refer App Report + SSR + Evidences -> DG Evaluation (2 Notifications) -->
-    {% if can_dg_refer_to_evaluation %}
-    <div class="card border-primary border-2 shadow-sm mb-4 d-print-none">
-        <div class="card-header bg-primary text-white fw-bold">
-            <i class="fa-solid fa-paper-plane me-2"></i>
-            إجراء مدير عام الاعتماد والتراخيص: إرسال تقرير الطلب والتقييم الذاتي والشواهد إلى مدير عام التقييم والمراجعة الخارجية
-        </div>
-        <div class="card-body">
-            <form method="POST" action="{% url 'accreditation:dg_refer_to_evaluation' app.pk %}">
-                {% csrf_token %}
-                <div class="alert alert-info py-2 small mb-3">
-                    سيصل <strong>إشعاران منفصلان</strong> مباشرة إلى <strong>مدير عام التقييم والمراجعة الخارجية</strong>:
-                    (1) تقرير طلب المؤسسة الرسمي، و(2) تقرير التقييم الذاتي والأدلة والشواهد، ليقوم بتشكيل فريق المحكمين الخارجيين.
-                </div>
-                <div class="mb-3">
-                    <label class="form-label fw-bold small">ملاحظات الإحالة لمدير عام التقييم والمراجعة الخارجية (اختياري):</label>
-                    <input type="text" name="dg_evaluation_referral_notes" class="form-control" placeholder="تم الاطلاع على التقييم الذاتي والشواهد ومطابقتها، يُحال لتشكيل فريق التقييم الخارجي...">
-                </div>
-                <button type="submit" class="btn btn-primary fw-bold px-4 shadow-sm">
-                    <i class="fa-solid fa-share-from-square me-1"></i> إرسال تقرير الطلب والتقييم الذاتي والشواهد إلى مدير عام التقييم والمراجعة الخارجية
-                </button>
-            </form>
-        </div>
-    </div>
     {% endif %}
 
     <!-- Official Document Paper Container -->
-    <div class="card card-custom p-5 shadow-sm bg-white" style="border: 2px solid #e0e0e0;">
-        <!-- Official Multi-Entity Logos Header (Council + University + College) -->
-        {% include 'includes/report_header_logos.html' with institution=app.institution college=app.effective_college show_council=True show_mohe=False report_title="تقرير دراسة التقييم الذاتي المؤسسي / البرامجي" report_subtitle=app.application_number %}
+    <div class="card p-4 p-md-5 shadow-sm bg-white" style="border: 2px solid #d5dbe3;">
+        <!-- Official Multi-Entity Logos Header -->
+        {% include 'includes/report_header_logos.html' with institution=app.institution college=app.effective_college show_council=True show_mohe=True report_title="ملف وتقرير دراسة التقييم الذاتي الشامل والشواهد" report_subtitle=app.application_number %}
+
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 small mb-4 pb-2 border-bottom">
-            <div>رقم الطلب: <span class="badge bg-secondary font-monospace">{{ app.application_number }}</span></div>
-            <div>تاريخ الإصدار: <strong class="font-monospace">{{ ssr.updated_at|date:"Y-m-d" }}</strong></div>
+            <div>رقم الطلب: <span class="badge bg-dark font-monospace">{{ app.application_number }}</span></div>
+            <div>المسار: <strong>{{ app.get_track_display }}</strong></div>
+            <div>تاريخ آخر تحديث: <strong class="font-monospace">{{ ssr.updated_at|date:"Y-m-d" }}</strong></div>
             <div>
-                <span class="badge {% if ssr.is_locked %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                <span class="badge {% if ssr.is_locked %}bg-success{% else %}bg-warning text-dark{% endif %}">
                     {% if ssr.is_locked %}معتمد ومسلّم رسمياً{% else %}مسودة قيد الاستكمال{% endif %}
                 </span>
             </div>
         </div>
 
-        <!-- Section 1: Institution & Scope Metadata -->
+        <!-- Executive KPI Dashboard -->
+        <div class="row g-2 mb-4 text-center small">
+            <div class="col-md-3 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">تغطية المؤشرات</div>
+                    <div class="fs-5 fw-bold text-primary">{{ answered_indicators }} / {{ total_indicators }} ({{ indicators_completion_pct }}%)</div>
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">نسبة الاستيفاء الذاتي الموزونة</div>
+                    <div class="fs-5 fw-bold text-success">{{ weighted_self_pct }}%</div>
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">الشواهد المرجعية المتوفرة</div>
+                    <div class="fs-5 fw-bold text-dark">{{ checklist_available }} / {{ checklist_total }} ({{ checklist_pct }}%)</div>
+                </div>
+            </div>
+            <div class="col-md-3 col-6">
+                <div class="p-2 border rounded bg-light">
+                    <div class="text-muted">الشواهد المرفقة مباشرة بالمؤشرات</div>
+                    <div class="fs-5 fw-bold text-info-emphasis">{{ total_inline_evidences }}</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 1: Basic Institution & Scope Metadata -->
         <div class="mb-4">
             <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
                 <i class="fa-solid fa-landmark text-primary me-2"></i>
-                1. بيانات المؤسسة ومجال الاعتماد
+                1. بيانات المؤسسة ومجال الاعتماد والتراخيص
             </h5>
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <strong>اسم المؤسسة التعليمية: </strong> {{ app.institution.name }}
-                </div>
-                <div class="col-md-6">
-                    <strong>المسار الأكاديمي: </strong> {{ app.get_track_display }}
-                </div>
-                <div class="col-md-6">
-                    <strong>البرنامج الأكاديمي (إن وجد): </strong> {{ app.program.name|default:"اعتماد مؤسسي شامل" }}
-                </div>
-                <div class="col-md-6">
-                    <strong>إصدار المعايير المعتمد: </strong> {{ app.standard_version.title|default:"الإصدار الوطني المعتمد" }}
-                </div>
-                <div class="col-md-6">
-                    <strong>رقم قرار الإنشاء / الترخيص: </strong>
-                    {% if app.establishment_decree_number %}
-                        {{ app.establishment_decree_number }}
-                    {% elif app.institution.decree_number %}
-                        {{ app.institution.decree_number }}
-                    {% else %}
-                        غير مسجل
-                    {% endif %}
-                </div>
-                <div class="col-md-6">
-                    <strong>ضابط الاتصال: </strong> {{ app.contact_person_name|default:app.applicant_user.get_full_name|default:app.applicant_user.username }} ({{ app.contact_phone|default:"-" }})
-                </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered small mb-0">
+                    <tbody>
+                        <tr>
+                            <th class="table-light" style="width:22%;">اسم المؤسسة التعليمية</th>
+                            <td style="width:28%;"><strong>{{ app.institution.name }}</strong> ({{ app.institution.get_institution_type_display }})</td>
+                            <th class="table-light" style="width:22%;">المسار الأكاديمي</th>
+                            <td style="width:28%;">{{ app.get_track_display }}</td>
+                        </tr>
+                        <tr>
+                            <th class="table-light">الكلية / البرنامج المستهدف</th>
+                            <td>
+                                {% if app.program %}{{ app.program.name }} ({{ app.program.college.name }}){% elif app.college %}{{ app.college.name }}{% else %}اعتماد مؤسسي شامل للجامعة{% endif %}
+                            </td>
+                            <th class="table-light">إصدار المعايير المعتمد</th>
+                            <td>{{ app.standard_version.title|default:"الإصدار الوطني المعتمد" }}</td>
+                        </tr>
+                        <tr>
+                            <th class="table-light">قرار الإنشاء / الترخيص النهائي</th>
+                            <td>{{ app.establishment_decree_number|default:app.institution.decree_number|default:"—" }}</td>
+                            <th class="table-light">العام الأكاديمي وضابط الاتصال</th>
+                            <td>{{ app.academic_year|default:"—" }} | {{ app.contact_person_name|default:app.applicant_user.get_full_name|default:app.applicant_user.username }} ({{ app.contact_phone|default:"—" }})</td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
-        </div>
 
-        <!-- Section 2: Committees & Methodology -->
-        <div class="mb-4">
-            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
-                <i class="fa-solid fa-users-gear text-info me-2"></i>
-                2. فريق التقييم الذاتي والمنهجية
-            </h5>
-            <div class="mb-3">
-                <strong class="d-block mb-1 text-secondary">أعضاء ولجان التقييم الذاتي:</strong>
-                <p class="text-dark bg-light p-3 rounded mb-0">{{ ssr.internal_committee_names|default:"لم تُدرج بيانات اللجان بعد."|linebreaks }}</p>
-            </div>
-            <div class="mb-3">
-                <strong class="d-block mb-1 text-secondary">المنهجية وخطة إعداد التقييم:</strong>
-                <p class="text-dark bg-light p-3 rounded mb-0">{{ ssr.methodology|default:"لم تُدرج بيانات المنهجية بعد."|linebreaks }}</p>
-            </div>
-        </div>
-
-        <!-- Section 3: Executive Summary -->
-        <div class="mb-4">
-            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
-                <i class="fa-solid fa-chart-pie text-success me-2"></i>
-                3. الملخص التنفيذي ونقاط القوة والتحسين
-            </h5>
-            <div class="mb-3">
-                <strong class="d-block mb-1 text-secondary">الملخص التنفيذي:</strong>
-                <p class="text-dark bg-light p-3 rounded mb-0">{{ ssr.executive_summary|default:"لم يتم إدخال الملخص التنفيذي بعد."|linebreaks }}</p>
-            </div>
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <strong class="d-block mb-1 text-success"><i class="fa-solid fa-check-circle me-1"></i> أبرز جوانب القوة:</strong>
-                    <p class="text-dark bg-light p-3 rounded mb-0">{{ ssr.strengths_overview|default:"-"|linebreaks }}</p>
-                </div>
-                <div class="col-md-6">
-                    <strong class="d-block mb-1 text-warning"><i class="fa-solid fa-triangle-exclamation me-1"></i> أبرز فرص التحسين والتحديات:</strong>
-                    <p class="text-dark bg-light p-3 rounded mb-0">{{ ssr.weaknesses_and_challenges|default:"-"|linebreaks }}</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Section 4: Detailed Indicators & Evidences Matrix -->
-        <div class="mb-4">
-            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
-                <i class="fa-solid fa-table-list text-primary me-2"></i>
-                4. مصفوفة تقييم المعايير والمؤشرات والشواهد والخطط التصحيحية
-            </h5>
-
-            {% for category in categories %}
-            <div class="mb-4">
-                <div class="bg-primary bg-opacity-10 p-2 rounded mb-2 border-start border-primary border-4">
-                    <h6 class="fw-bold text-primary mb-0">
-                        {{ category.code }}: {{ category.title }}
-                        <span class="text-muted small fw-normal">(الوزن النسبي: {{ category.weight_percentage }}%)</span>
-                    </h6>
-                </div>
-
+            {% if ssr.supervisory_committee_names or ssr.executive_committee_names or ssr.evidence_collection_schedule or ssr.initial_results_discussion_summary or ssr.president_accuracy_letter_ref or ssr.hard_copies_submitted_count %}
+            <div class="mt-3 p-3 rounded border border-success bg-success bg-opacity-10 small">
+                <h6 class="fw-bold text-success mb-2">
+                    <i class="fa-solid fa-clipboard-check me-1"></i>
+                    حوكمة إعداد وتسليم دراسة التقييم الذاتي (المرحلة ب — دليل أبريل 2022م ص57–58)
+                </h6>
                 <div class="table-responsive">
-                    <table class="table table-bordered table-sm align-middle">
-                        <thead class="table-light text-center small">
+                    <table class="table table-sm table-bordered bg-white mb-0">
+                        <tbody>
                             <tr>
-                                <th style="width: 10%;">رمز المؤشر</th>
-                                <th style="width: 25%;">المؤشر وشرحه</th>
-                                <th style="width: 15%;">مستوى الاستيفاء</th>
-                                <th style="width: 25%;">مبررات المؤسسة والشواهد</th>
-                                <th style="width: 25%;">الخطة التصحيحية والمسؤول</th>
+                                <th class="table-light" style="width:24%;">اللجنة الإشرافية للدراسة الذاتية</th>
+                                <td>{{ ssr.supervisory_committee_names|default:"—" }}</td>
+                                <th class="table-light" style="width:24%;">اللجنة التنفيذية وممثلو المعايير</th>
+                                <td>{{ ssr.executive_committee_names|default:"—" }}</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">الجدول الزمني لجمع الأدلة والشواهد</th>
+                                <td>{{ ssr.evidence_collection_schedule|default:"—" }}</td>
+                                <th class="table-light">خلاصة المناقشة الموسّعة للنتائج الأولية</th>
+                                <td>{{ ssr.initial_results_discussion_summary|default:"—" }}</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">متطلبات التسليم الرسمية (ص58)</th>
+                                <td>
+                                    النسخ الورقية المسلّمة: <span class="badge {% if ssr.hard_copies_submitted_count >= 5 %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ ssr.hard_copies_submitted_count|default:"0" }} / 5 نسخ</span>
+                                    &nbsp;|&nbsp;
+                                    النسخة الإلكترونية: {% if ssr.electronic_copy_submitted %}<span class="badge bg-success">مُسلّمة ✓</span>{% else %}<span class="badge bg-secondary">قيد الاستكمال</span>{% endif %}
+                                </td>
+                                <th class="table-light">خطاب رئيس الجامعة بصحة البيانات</th>
+                                <td><strong class="font-monospace">{{ ssr.president_accuracy_letter_ref|default:"—" }}</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Section 2: Official Preliminary & Statistical Tables -->
+        <div class="mb-4">
+            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
+                <i class="fa-solid fa-table-list text-success me-2"></i>
+                {% if is_institutional_track %}
+                    2. الجداول التمهيدية الرسمية للدراسة الذاتية المؤسسية (دليل مارس 2022م — ص10–15)
+                {% else %}
+                    2. الجداول التمهيدية والبيانات البرامجية وهيئة التدريس والمكاتب (دليل البرامجي 2021م)
+                {% endif %}
+            </h5>
+
+            {% if is_institutional_track %}
+                {% with info=preliminary_data.institution_info pres=preliminary_data.president_info strat=preliminary_data.strategic_directions %}
+                <h6 class="fw-bold text-primary small mb-2">أ) بطاقة المعلومات العامة للمؤسسة (16 حقلاً رسمياً)</h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm table-bordered small mb-0">
+                        <tbody>
+                            <tr>
+                                <th class="table-light">المالك / الجهة المالكة</th><td>{{ info.owner_name|default:"—" }}</td>
+                                <th class="table-light">الجنسية</th><td>{{ info.owner_nationality|default:"—" }}</td>
+                                <th class="table-light">سنة التأسيس</th><td>{{ info.establishment_year|default:"—" }}</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">الترخيص المبدئي</th><td>{{ info.initial_license_ref|default:"—" }}</td>
+                                <th class="table-light">قرار الإنشاء</th><td>{{ info.founding_decree_ref|default:"—" }}</td>
+                                <th class="table-light">الفروع</th><td>{{ info.branches|default:"—" }}</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">عدد الكليات</th><td>{{ info.colleges_count|default:"—" }}</td>
+                                <th class="table-light">عدد الأقسام</th><td>{{ info.departments_count|default:"—" }}</td>
+                                <th class="table-light">البرامج الموصّفة / غير الموصّفة</th><td>{{ info.described_programs_count|default:"0" }} موصّفة / {{ info.undescribed_programs_count|default:"0" }} غير موصّفة</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">المراكز التابعة</th><td colspan="2">{{ info.affiliated_centers|default:"—" }}</td>
+                                <th class="table-light">مجلس الأمناء</th><td colspan="2">{{ info.board_of_trustees|default:"—" }}</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">العنوان</th><td>{{ info.address|default:app.institution.governorate|default:"—" }}</td>
+                                <th class="table-light">الموقع الإلكتروني</th><td>{{ info.website|default:app.institution.website|default:"—" }}</td>
+                                <th class="table-light">البريد / الهاتف</th><td>{{ info.email|default:"—" }} | {{ info.phone|default:"—" }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h6 class="fw-bold text-primary small mb-2">ب) بطاقة المعلومات العامة عن رئيس المؤسسة</h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm table-bordered small mb-0">
+                        <thead class="table-light">
+                            <tr><th>الاسم</th><th>المرتبة العلمية</th><th>المؤهل</th><th>التخصص</th><th>تاريخ التعيين</th><th>الجوال / البريد</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>{{ pres.full_name|default:app.institution.president_name|default:"—" }}</strong></td>
+                                <td>{{ pres.academic_rank|default:"—" }}</td>
+                                <td>{{ pres.qualification|default:"—" }}</td>
+                                <td>{{ pres.specialization|default:"—" }}</td>
+                                <td>{{ pres.appointment_date|default:"—" }}</td>
+                                <td>{{ pres.mobile|default:"—" }} {{ pres.email|default:"" }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h6 class="fw-bold text-primary small mb-2">ج) التوجهات الاستراتيجية للمؤسسة</h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm table-bordered small mb-0">
+                        <tbody>
+                            <tr><th class="table-light" style="width:18%;">الرؤية</th><td>{{ strat.vision|default:"—" }}</td></tr>
+                            <tr><th class="table-light">الرسالة</th><td>{{ strat.mission|default:"—" }}</td></tr>
+                            <tr><th class="table-light">القيم المؤسسية</th><td>{{ strat.values|default:"—" }}</td></tr>
+                            <tr><th class="table-light">الأهداف الاستراتيجية</th><td>{{ strat.goals|default:"—" }}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h6 class="fw-bold text-primary small mb-2">د) فريق التقييم الذاتي وتوزيع المعايير الرئيسة الـ 9</h6>
+                {% if preliminary_data.ssr_team_members %}
+                <div class="table-responsive mb-2">
+                    <table class="table table-sm table-bordered small mb-0">
+                        <thead class="table-light"><tr><th>#</th><th>الاسم الرباعي</th><th>المؤهل / التخصص</th><th>الصفة</th><th>المعايير الموزّعة</th><th>مسؤول المتابعة</th><th>التواصل</th></tr></thead>
+                        <tbody>
+                            {% for m in preliminary_data.ssr_team_members %}
+                            <tr>
+                                <td>{{ forloop.counter }}</td>
+                                <td><strong>{{ m.full_name }}</strong></td>
+                                <td>{{ m.qualification }} — {{ m.specialization }}</td>
+                                <td>{{ m.role }}</td>
+                                <td>{{ m.assigned_standards }}</td>
+                                <td>{{ m.follow_up_officer }}</td>
+                                <td>{{ m.phone }} {{ m.email }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-muted small">لم يُدرج جدول توزيع فريق التقييم الذاتي بعد.</div>
+                {% endif %}
+                {% endwith %}
+            {% else %}
+                {% with pinfo=preliminary_data.program_info %}
+                <h6 class="fw-bold text-primary small mb-2">أ) بطاقة البرنامج والمجالس الأكاديمية وإعدادات المعيار السادس</h6>
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm table-bordered small mb-0">
+                        <tbody>
+                            <tr>
+                                <th class="table-light">عام بدء الطرح</th><td>{{ pinfo.launch_year|default:"—" }}</td>
+                                <th class="table-light">الدرجة العلمية</th><td>{{ pinfo.degree_granted|default:"—" }}</td>
+                                <th class="table-light">الساعات المعتمدة</th><td>{{ pinfo.total_credit_hours|default:"—" }}</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">الأقسام الخادمة</th><td colspan="3">{{ pinfo.serving_departments|default:"—" }}</td>
+                                <th class="table-light">المعيار 6.3 (المختبرات)</th>
+                                <td>{% if ssr.has_program_labs %}يتضمن مختبرات/معامل (25 درجة){% else %}برنامج نظري (إعادة توزيع درجات 6.3){% endif %}</td>
+                            </tr>
+                            <tr>
+                                <th class="table-light">أعضاء مجلس الكلية</th><td colspan="2">{{ pinfo.college_council_members|default:"—" }}</td>
+                                <th class="table-light">المجالس الأكاديمية الأخرى</th><td colspan="2">{{ pinfo.other_academic_councils|default:"—" }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h6 class="fw-bold text-primary small mb-2">
+                    ب) جدول أعضاء هيئة التدريس والنصاب الأسبوعي (المعيار 4.1)
+                    <span class="badge bg-info text-dark ms-1">الإجمالي: {{ faculty_stats.total }} | دكتوراه أساسي: {{ faculty_stats.phd_full }} | ماجستير أساسي: {{ faculty_stats.msc_full }} ({{ faculty_stats.msc_to_phd_pct }}%)</span>
+                </h6>
+                {% if preliminary_data.faculty_members %}
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm table-bordered small mb-0">
+                        <thead class="table-light"><tr><th>#</th><th>الاسم</th><th>القسم والتخصص</th><th>التعيين</th><th>المؤهل</th><th>المرتبة</th><th>النصاب الأسبوعي</th></tr></thead>
+                        <tbody>
+                            {% for f in preliminary_data.faculty_members %}
+                            <tr>
+                                <td>{{ forloop.counter }}</td>
+                                <td><strong>{{ f.full_name }}</strong></td>
+                                <td>{{ f.department }} — {{ f.specialization }}</td>
+                                <td>{{ f.appointment_type }}</td>
+                                <td>{{ f.qualification }}</td>
+                                <td>{{ f.academic_rank }}</td>
+                                <td>{{ f.weekly_teaching_load }} ساعة</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-muted small mb-3">لم تُدرج بيانات أعضاء هيئة التدريس بعد.</div>
+                {% endif %}
+
+                <h6 class="fw-bold text-primary small mb-2">ج) جدول المكاتب والمساحات ودورات المياه (المعيار 6.1)</h6>
+                {% if preliminary_data.facilities_offices %}
+                <div class="table-responsive mb-2">
+                    <table class="table table-sm table-bordered small mb-0">
+                        <thead class="table-light"><tr><th>#</th><th>الفئة</th><th>الموقع / الوصف</th><th>المساحة (م²)</th><th>عدد الشاغلين</th><th>ملاحظات</th></tr></thead>
+                        <tbody>
+                            {% for o in preliminary_data.facilities_offices %}
+                            <tr><td>{{ forloop.counter }}</td><td>{{ o.category }}</td><td>{{ o.location }}</td><td>{{ o.area_sqm }}</td><td>{{ o.occupants_count }}</td><td>{{ o.notes }}</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-muted small">لم تُدرج بيانات المكاتب والمرافق بعد.</div>
+                {% endif %}
+                {% endwith %}
+            {% endif %}
+        </div>
+
+        <!-- Section 3: Internal Quality Assurance System Outputs (Decree 16/2020) -->
+        {% if internal_qa_snapshot %}
+        <div class="mb-4">
+            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
+                <i class="fa-solid fa-shield-halved text-primary me-2"></i>
+                3. مخرجات نظام ضمان الجودة الداخلي المدمجة (قرار 16/2020 + مصفوفة PILOs ص41 + خطة التحسين الـ 7 أعمدة ص51)
+            </h5>
+            {% include 'accreditation/_internal_qa_snapshot_card.html' with show_sync_button=False %}
+        </div>
+        {% endif %}
+
+        <!-- Section 4: Narrative, Committees, Methodology & SWOT -->
+        <div class="mb-4">
+            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
+                <i class="fa-solid fa-book-open text-info me-2"></i>
+                4. الملخص التنفيذي والنبذة التاريخية واللجنة والمنهجية
+            </h5>
+            <div class="small">
+                <div class="mb-2"><strong>الملخص التنفيذي:</strong><div class="bg-light p-2 rounded mt-1">{{ ssr.executive_summary|default:"—"|linebreaks }}</div></div>
+                {% if ssr.historical_background %}
+                <div class="mb-2"><strong>النبذة التاريخية:</strong><div class="bg-light p-2 rounded mt-1">{{ ssr.historical_background|linebreaks }}</div></div>
+                {% endif %}
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6"><strong>لجنة التقييم الذاتي الداخلية:</strong><div class="bg-light p-2 rounded mt-1">{{ ssr.internal_committee_names|default:"—"|linebreaks }}</div></div>
+                    <div class="col-md-6"><strong>المنهجية وآليات جمع الشواهد:</strong><div class="bg-light p-2 rounded mt-1">{{ ssr.methodology|default:"—"|linebreaks }}</div></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-6"><strong class="text-success">أبرز جوانب القوة:</strong><div class="bg-light p-2 rounded mt-1">{{ ssr.strengths_overview|default:"—"|linebreaks }}</div></div>
+                    <div class="col-md-6"><strong class="text-danger">أبرز التحديات وفرص التحسين:</strong><div class="bg-light p-2 rounded mt-1">{{ ssr.weaknesses_and_challenges|default:"—"|linebreaks }}</div></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 5: Weighted Summary Table per Standard -->
+        <div class="mb-4">
+            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
+                <i class="fa-solid fa-chart-column text-primary me-2"></i>
+                5. خلاصة الاستيفاء الذاتي وتغطية الشواهد لكل معيار
+            </h5>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle small text-center mb-0">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>الرمز</th>
+                            <th class="text-start">المعيار الرئيسي</th>
+                            <th>الوزن النسبي</th>
+                            <th>المؤشرات المقيّمة</th>
+                            <th>متوسط الاستيفاء الذاتي</th>
+                            <th>الشواهد المرجعية المتوفرة</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for block in structured_categories %}
+                        <tr>
+                            <td class="font-monospace fw-bold">{{ block.category.code }}</td>
+                            <td class="text-start fw-bold">{{ block.category.title }}</td>
+                            <td>{{ block.category.weight_percentage|floatformat:-2 }}%</td>
+                            <td>{{ block.answered_indicators }} / {{ block.total_indicators }}</td>
+                            <td><span class="badge {% if block.avg_self_pct >= 70 %}bg-success{% elif block.avg_self_pct >= 50 %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ block.avg_self_pct }}%</span></td>
+                            <td>{{ block.required_available }} / {{ block.required_total }} ({{ block.required_pct }}%)</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot class="table-secondary fw-bold">
+                        <tr>
+                            <td colspan="3" class="text-start">الإجمالي العام لتقرير التقييم الذاتي</td>
+                            <td>{{ answered_indicators }} / {{ total_indicators }} ({{ indicators_completion_pct }}%)</td>
+                            <td>{{ weighted_self_pct }}%</td>
+                            <td>{{ checklist_available }} / {{ checklist_total }} ({{ checklist_pct }}%)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+
+        <!-- Section 6: Detailed Standards, Indicators, Direct Evidences & Official Numbered Evidences Catalog -->
+        <div class="mb-4 page-break">
+            <h5 class="fw-bold text-dark border-bottom pb-2 mb-3 bg-light p-2 rounded">
+                <i class="fa-solid fa-list-check text-primary me-2"></i>
+                6. مصفوفة المعايير والمؤشرات وفهرس الشواهد والأدلة المرجعية الكامل
+            </h5>
+
+            {% for block in structured_categories %}
+            <div class="mb-4">
+                <div class="bg-primary bg-opacity-10 p-2 rounded mb-2 border-start border-primary border-4 d-flex justify-content-between align-items-center flex-wrap">
+                    <h6 class="fw-bold text-primary mb-0">
+                        {{ block.category.code }}: {{ block.category.title }}
+                        <span class="text-muted small fw-normal">(الوزن: {{ block.category.weight_percentage|floatformat:-2 }}%)</span>
+                    </h6>
+                    <span class="badge bg-primary">استيفاء ذاتي: {{ block.avg_self_pct }}% | شواهد مرجعية: {{ block.required_available }}/{{ block.required_total }}</span>
+                </div>
+
+                <!-- Indicators Table -->
+                <div class="table-responsive mb-2">
+                    <table class="table table-bordered table-sm align-middle small">
+                        <thead class="table-light text-center">
+                            <tr>
+                                <th style="width:9%;">الرمز</th>
+                                <th style="width:27%;">المؤشر</th>
+                                <th style="width:14%;">التقييم الذاتي</th>
+                                <th style="width:30%;">التبرير التحليلي والشواهد المباشرة</th>
+                                <th style="width:20%;">القوة / الفجوات / التصحيح</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {% for indicator in category.indicators.all %}
-                            {% with resp=responses|get_item:indicator.id %}
+                            {% for row in block.rows %}
                             <tr>
                                 <td class="text-center font-monospace fw-bold">
-                                    {{ indicator.code }}
-                                    {% if indicator.is_core_standard %}
-                                    <div class="badge bg-danger small d-block mt-1">أساسي</div>
-                                    {% endif %}
+                                    {{ row.indicator.code }}
+                                    <div class="text-muted fw-normal" style="font-size:.72rem;">({{ row.indicator.max_score|floatformat:-2 }} د)</div>
                                 </td>
                                 <td>
-                                    <div class="fw-bold small">{{ indicator.title }}</div>
-                                    {% if indicator.explanation %}
-                                    <div class="text-muted extra-small" style="font-size: 0.8rem;">{{ indicator.explanation }}</div>
+                                    <div class="fw-bold">{{ row.indicator.title }}</div>
+                                    {% if row.indicator.sub_standard_code %}
+                                    <div class="text-muted" style="font-size:.74rem;">فرعي {{ row.indicator.sub_standard_code }}: {{ row.indicator.sub_standard_title }}</div>
                                     {% endif %}
                                 </td>
                                 <td class="text-center">
-                                    {% if resp %}
-                                    <span class="badge {% if resp.compliance_level == 'FULL' %}bg-success{% elif resp.compliance_level == 'SUBSTANTIAL' %}bg-info text-dark{% elif resp.compliance_level == 'PARTIAL' %}bg-warning text-dark{% elif resp.compliance_level == 'NON_COMPLIANT' %}bg-danger{% else %}bg-secondary{% endif %}">
-                                        {{ resp.get_compliance_level_display }}
-                                    </span>
+                                    {% if row.response %}
+                                        {% if is_institutional_track and row.response.institutional_likert_rating %}
+                                            <span class="badge bg-primary d-block mb-1">{{ row.response.get_institutional_likert_rating_display }}</span>
+                                        {% else %}
+                                            <span class="badge {% if row.response.compliance_level == 'MET' or row.response.compliance_level == 'FULL' %}bg-success{% elif row.response.compliance_level == 'PARTIALLY_MET' %}bg-warning text-dark{% else %}bg-danger{% endif %} d-block mb-1">
+                                                {{ row.response.get_compliance_level_display }}
+                                            </span>
+                                        {% endif %}
+                                        {% if row.self_pct is not None %}<small class="text-muted font-monospace">{{ row.self_pct }}%</small>{% endif %}
                                     {% else %}
-                                    <span class="badge bg-light text-muted border">غير مقيّم</span>
+                                        <span class="badge bg-light text-muted border">غير مقيّم</span>
                                     {% endif %}
                                 </td>
                                 <td>
-                                    {% if resp.justification %}
-                                    <div class="small mb-1"><strong>المبررات:</strong> {{ resp.justification }}</div>
+                                    {% if row.response and row.response.justification %}
+                                    <div class="mb-1">{{ row.response.justification }}</div>
+                                    {% else %}
+                                    <div class="text-muted">—</div>
                                     {% endif %}
-                                    {% if resp.strengths %}
-                                    <div class="small text-success mb-1"><strong>القوة:</strong> {{ resp.strengths }}</div>
-                                    {% endif %}
-                                    {% if resp.gaps_and_weaknesses %}
-                                    <div class="small text-danger mb-1"><strong>الفجوات:</strong> {{ resp.gaps_and_weaknesses }}</div>
-                                    {% endif %}
-
-                                    <!-- Attached Evidences for this Indicator -->
-                                    {% with evs=evidences_by_indicator|get_item:indicator.id %}
-                                    {% if evs %}
-                                    <div class="mt-2 border-top pt-1">
-                                        <strong class="extra-small text-primary d-block">الشواهد والوثائق المرفوعة:</strong>
-                                        <ul class="list-unstyled mb-0 extra-small" style="font-size: 0.8rem;">
-                                            {% for ev in evs %}
+                                    {% if row.evidences %}
+                                    <div class="mt-1 pt-1 border-top">
+                                        <strong class="text-primary d-block" style="font-size:.75rem;">الشواهد المباشرة ({{ row.evidences|length }}):</strong>
+                                        <ul class="list-unstyled mb-0" style="font-size:.75rem;">
+                                            {% for ev in row.evidences %}
                                             <li>
                                                 <i class="fa-solid fa-paperclip text-muted me-1"></i>
                                                 {% if ev.document_file %}
-                                                <a href="{% url 'accreditation:evidence_download' ev.pk %}" target="_blank" class="text-decoration-none fw-bold">{{ ev.code }} — {{ ev.title }}</a>
+                                                <a href="{{ ev.document_file.url }}" target="_blank" class="text-decoration-none fw-bold">{{ ev.code }} — {{ ev.title }}</a>
                                                 {% elif ev.external_url %}
                                                 <a href="{{ ev.external_url }}" target="_blank" class="text-decoration-none fw-bold">{{ ev.code }} — {{ ev.title }}</a>
                                                 {% else %}
-                                                <span>{{ ev.code }} — {{ ev.title }}</span>
+                                                {{ ev.code }} — {{ ev.title }}
                                                 {% endif %}
                                             </li>
                                             {% endfor %}
                                         </ul>
                                     </div>
                                     {% endif %}
-                                    {% endwith %}
                                 </td>
                                 <td>
-                                    {% if resp.corrective_actions %}
-                                    <div class="small mb-1"><strong>الإجراء:</strong> {{ resp.corrective_actions }}</div>
-                                    {% endif %}
-                                    {% if resp.responsible_party %}
-                                    <div class="extra-small text-muted"><strong>المسؤول:</strong> {{ resp.responsible_party }}</div>
-                                    {% endif %}
-                                    {% if resp.target_completion_date %}
-                                    <div class="extra-small text-muted"><strong>الموعد المستهدف:</strong> {{ resp.target_completion_date|date:"Y-m-d" }}</div>
-                                    {% endif %}
-                                    {% if not resp.corrective_actions and not resp.responsible_party %}
-                                    <span class="text-muted extra-small">-</span>
+                                    {% if row.response %}
+                                        {% if row.response.strengths %}<div class="text-success mb-1"><strong>قوة:</strong> {{ row.response.strengths }}</div>{% endif %}
+                                        {% if row.response.gaps_and_weaknesses %}<div class="text-danger mb-1"><strong>فجوة:</strong> {{ row.response.gaps_and_weaknesses }}</div>{% endif %}
+                                        {% if row.response.corrective_actions %}<div class="text-primary"><strong>تصحيح:</strong> {{ row.response.corrective_actions }}</div>{% endif %}
+                                        {% if not row.response.strengths and not row.response.gaps_and_weaknesses and not row.response.corrective_actions %}<span class="text-muted">—</span>{% endif %}
+                                    {% else %}
+                                        <span class="text-muted">—</span>
                                     {% endif %}
                                 </td>
                             </tr>
-                            {% endwith %}
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
+
+                <!-- Numbered Required Evidences Table for This Standard -->
+                {% if block.required_evidences %}
+                <div class="mb-3">
+                    <div class="fw-bold small text-success mb-1">
+                        <i class="fa-solid fa-folder-open me-1"></i> فهرس الشواهد والأدلة المرجعية المرقّمة للمعيار ({{ block.required_available }} / {{ block.required_total }} متوفر):
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0" style="font-size:.78rem;">
+                            <thead class="table-secondary">
+                                <tr>
+                                    <th style="width:10%;">الرمز / المرفق</th>
+                                    <th>الشاهد / الوثيقة المرجعية</th>
+                                    <th style="width:14%;">إقرار الجامعة</th>
+                                    <th style="width:14%;">رقم المرفق / الملف</th>
+                                    <th style="width:14%;">مطابقة اللجنة</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for er in block.required_evidences %}
+                                <tr>
+                                    <td class="font-monospace">
+                                        <strong>{{ er.required.code }}</strong>
+                                        {% if er.required.attachment_number %}<div class="text-muted">مرفق ({{ er.required.attachment_number }})</div>{% endif %}
+                                    </td>
+                                    <td>
+                                        {{ er.required.title }}
+                                        {% if er.item and er.item.university_notes %}<div class="text-muted">ملاحظة الجامعة: {{ er.item.university_notes }}</div>{% endif %}
+                                    </td>
+                                    <td class="text-center">
+                                        {% if er.item %}
+                                            <span class="badge {% if er.item.availability == 'AVAILABLE' %}bg-success{% elif er.item.availability == 'NOT_APPLICABLE' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">
+                                                {{ er.item.get_availability_display }}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted">غير محدد</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center">
+                                        {% if er.item and er.item.attachment_ref %}<div>{{ er.item.attachment_ref }}</div>{% endif %}
+                                        {% if er.item and er.item.evidence_file %}
+                                        <a href="{{ er.item.evidence_file.url }}" target="_blank" class="badge bg-primary text-decoration-none">فتح الملف</a>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-center">
+                                        {% if er.item and er.item.reviewer_match == 'MATCHED' %}
+                                            <span class="badge bg-success">مطابق ✓</span>
+                                        {% elif er.item and er.item.reviewer_match == 'NOT_MATCHED' %}
+                                            <span class="badge bg-danger">غير مطابق ✗</span>
+                                        {% else %}
+                                            <span class="text-muted">—</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {% endif %}
             </div>
             {% endfor %}
         </div>
 
-        <!-- Official Signatures & Stamps Footer (Auto-populated from ALL Signers' Profiles) -->
+        <!-- Official Signatures & Stamps Footer -->
         <div class="row g-3 pt-4 mt-4 border-top border-2">
             <div class="col-md col-6">
                 {% include 'includes/user_signature_stamp.html' with signer=app.applicant_user role_label="مسؤول الجودة / معد التقييم الذاتي" signed_at=ssr.submitted_at|default:ssr.updated_at compact=True %}
@@ -382,15 +593,6 @@
                     {% include 'includes/user_signature_stamp.html' with signer=None role_label="رئيس الجامعة / المؤسسة" fallback_name=app.institution.president_name compact=True %}
                 {% endif %}
             </div>
-            {% if app.secretariat_hub and app.secretariat_hub.dg_acc_ssr_signed_by %}
-            <div class="col-md col-6">
-                {% include 'includes/user_signature_stamp.html' with signer=app.secretariat_hub.dg_acc_ssr_signed_by role_label="مدير عام الاعتماد والتراخيص" signed_at=app.secretariat_hub.dg_acc_ssr_signed_at compact=True %}
-            </div>
-            {% elif app.reviewed_by %}
-            <div class="col-md col-6">
-                {% include 'includes/user_signature_stamp.html' with signer=app.reviewed_by role_label="مدير عام الاعتماد والتراخيص" signed_at=app.reviewed_at compact=True %}
-            </div>
-            {% endif %}
         </div>
     </div>
 </div>

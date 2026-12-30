@@ -1,0 +1,583 @@
+{% extends 'base.html' %}
+{% block title %}الجداول التمهيدية والإحصائية (دليل 2023م) — {{ req.request_number }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+
+    <!-- Header Banner -->
+    <div class="card border-0 shadow-sm mb-3" style="background: linear-gradient(135deg, #0f172a 0%, #0f5132 60%, #1d4ed8 100%); color: #fff; border-radius: 16px;">
+        <div class="card-body p-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <span class="badge bg-warning text-dark fw-bold mb-2">
+                    <i class="fa-solid fa-table-list me-1"></i> دليل استحداث برنامج أكاديمي (مايو 2023م) — الجداول التمهيدية والإحصائية
+                </span>
+                <h4 class="fw-bold mb-1">{{ req.proposed_name }} ({{ req.request_number }})</h4>
+                <div class="small text-white-50">
+                    الجامعة: <strong class="text-white">{{ req.institution.name }}</strong>
+                    {% if req.target_college %} | الكلية الحاضنة: <strong class="text-white">{{ req.target_college.name }}</strong>{% endif %}
+                    | المسار: <strong class="text-warning">{{ req.get_program_facility_track_display }}</strong>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'institutions:opening_detail' req.pk %}" class="btn btn-light btn-sm fw-bold text-dark">
+                    <i class="fa-solid fa-arrow-right me-1"></i> العودة لملف طلب الاستحداث
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Live Statutory Compliance & Critical Faculty Veto Strip -->
+    <div class="row g-3 mb-3 text-center">
+        <div class="col-6 col-md-2">
+            <div class="card border-0 shadow-sm p-2 h-100 border-top border-3 border-primary">
+                <div class="fs-4 fw-bold text-primary">{{ intro.completion_percent }}%</div>
+                <div class="small text-muted">اكتمال الجداول الـ 4 ({{ intro.filled_count }}/{{ intro.total_count }})</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card border-0 shadow-sm p-2 h-100 border-top border-3 {% if compliance.is_veto_triggered %}border-danger{% else %}border-success{% endif %}">
+                <div class="fs-4 fw-bold {% if compliance.is_veto_triggered %}text-danger{% else %}text-success{% endif %}">
+                    {{ compliance.metrics.effective_phd_base }}
+                </div>
+                <div class="small text-muted">
+                    {% if compliance.is_medicine_surgery %}دكتوراه متفرغ (طب: {{ compliance.metrics.phd_med_first3 }}+{{ compliance.metrics.phd_med_post3 }}){% else %}دكتوراه متفرغ (الحد ≥ 2){% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card border-0 shadow-sm p-2 h-100 border-top border-3 {% if compliance.metrics.master_ratio_ok %}border-success{% else %}border-danger{% endif %}">
+                <div class="fs-4 fw-bold {% if compliance.metrics.master_ratio_ok %}text-success{% else %}text-danger{% endif %}">
+                    {{ compliance.metrics.master_ratio_pct }}%
+                </div>
+                <div class="small text-muted">الماجستير المتفرغ (السقف ≤ 20%)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card border-0 shadow-sm p-2 h-100 border-top border-3 {% if compliance.metrics.ta_ratio_ok %}border-success{% else %}border-danger{% endif %}">
+                <div class="fs-4 fw-bold {% if compliance.metrics.ta_ratio_ok %}text-success{% else %}text-danger{% endif %}">
+                    {{ compliance.metrics.ta_ratio_pct }}%
+                </div>
+                <div class="small text-muted">المعيدون المثبتون (≥ {{ compliance.metrics.ta_min_pct|floatformat:0 }}%)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card border-0 shadow-sm p-2 h-100 border-top border-3 border-info">
+                <div class="fs-4 fw-bold text-info">{{ compliance.initial_cohort_cap }}</div>
+                <div class="small text-muted">سعة الدفعة الابتدائية (40/60)</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-2">
+            <div class="card border-0 shadow-sm p-2 h-100 border-top border-3 {% if compliance.is_veto_triggered %}border-danger bg-danger bg-opacity-10{% else %}border-success bg-success bg-opacity-10{% endif %}">
+                <div class="fw-bold mt-1 {% if compliance.is_veto_triggered %}text-danger{% else %}text-success{% endif %}">
+                    {% if compliance.is_veto_triggered %}
+                    <i class="fa-solid fa-ban fa-lg"></i><div>فيتو حرج مفعّل</div>
+                    {% else %}
+                    <i class="fa-solid fa-shield-check fa-lg"></i><div>الكادر مستوفٍ</div>
+                    {% endif %}
+                </div>
+                <div class="small text-muted">بوابة المعيار 4</div>
+            </div>
+        </div>
+    </div>
+
+    {% if compliance.is_veto_triggered %}
+    <div class="alert alert-danger border-0 shadow-sm small mb-3">
+        <h6 class="fw-bold mb-1"><i class="fa-solid fa-triangle-exclamation me-1"></i> تحذير الفيتو الحرج المانع للافتتاح (المعيار الرابع — أعضاء هيئة التدريس):</h6>
+        <ul class="mb-0 ps-3">
+            {% for r in compliance.veto_reasons %}<li>{{ r }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if compliance.faculty_warnings or compliance.facility_warnings %}
+    <div class="alert alert-warning border-0 shadow-sm small mb-3">
+        <strong class="d-block mb-1"><i class="fa-solid fa-circle-info me-1"></i> ملاحظات ومؤشرات تحقق آلية على الكادر والمرافق:</strong>
+        <ul class="mb-0 ps-3">
+            {% for w in compliance.faculty_warnings %}<li>{{ w }}</li>{% endfor %}
+            {% for w in compliance.facility_warnings %}<li>{{ w }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <!-- Main Form -->
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="save_mode" value="university">
+
+        <ul class="nav nav-tabs fw-bold small mb-3" id="tables2023Tabs" role="tablist">
+            <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabIntro12" type="button">1. المؤسسة ورئيس الجامعة (جدول 1 و2)</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabIntro34" type="button">2. البرنامج ورئيس القسم (جدول 3 و4)</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabCouncils" type="button">3. المجالس الأكاديمية (معيار 3)</button></li>
+            <li class="nav-item"><button class="nav-link text-danger" data-bs-toggle="tab" data-bs-target="#tabFaculty" type="button">4. الكادر التدريسي والعبء (معيار 4 الحرج)</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabFacilities" type="button">5. القاعات والمختبرات والمرافق (معيار 6)</button></li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- TAB 1: Tables 1 & 2 -->
+            <div class="tab-pane fade show active" id="tabIntro12">
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-primary text-white fw-bold small">الجدول التمهيدي (1): بيانات المؤسسة التعليمية ومجلس الأمناء</div>
+                    <div class="card-body small">
+                        <div class="row g-2">
+                            <div class="col-md-4"><label class="form-label fw-bold">1. اسم المؤسسة</label><input type="text" name="t1_institution_name" class="form-control form-control-sm" value="{{ intro.t1.institution_name }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-4"><label class="form-label fw-bold">2. نوع المؤسسة</label><input type="text" name="t1_institution_type" class="form-control form-control-sm" value="{{ intro.t1.institution_type }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-4"><label class="form-label fw-bold">3. مقر المؤسسة</label><input type="text" name="t1_hq_location" class="form-control form-control-sm" value="{{ intro.t1.hq_location }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-4"><label class="form-label fw-bold">4. اسم المالك</label><input type="text" name="t1_owner_name" class="form-control form-control-sm" value="{{ intro.t1.owner_name }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">5. جنسية المالك</label><input type="text" name="t1_owner_nationality" class="form-control form-control-sm" value="{{ intro.t1.owner_nationality }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">6. رقم وتاريخ الترخيص المبدئي</label><input type="text" name="t1_initial_license_ref" class="form-control form-control-sm" value="{{ intro.t1.initial_license_ref }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">7. الجهة المالكة للمؤسسة</label><input type="text" name="t1_owning_entity" class="form-control form-control-sm" value="{{ intro.t1.owning_entity }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-4"><label class="form-label fw-bold">8. رقم وتاريخ قرار إنشاء المؤسسة</label><input type="text" name="t1_decree_ref" class="form-control form-control-sm" value="{{ intro.t1.decree_ref }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">9. رقم الهاتف</label><input type="text" name="t1_phone" class="form-control form-control-sm" value="{{ intro.t1.phone }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">10. الموقع الإلكتروني</label><input type="text" name="t1_website" class="form-control form-control-sm" value="{{ intro.t1.website }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">11. البريد الإلكتروني</label><input type="email" name="t1_email" class="form-control form-control-sm" value="{{ intro.t1.email }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">12. عنوان المؤسسة التفصيلي</label><input type="text" name="t1_address" class="form-control form-control-sm" value="{{ intro.t1.address }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">16. الكلية التي ينتمي إليها البرنامج وتاريخ إنشائها</label><input type="text" name="t1_college_name_and_date" class="form-control form-control-sm" value="{{ intro.t1.college_name_and_date }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-12"><label class="form-label fw-bold">15. أسماء أعضاء مجلس الأمناء</label><textarea name="t1_board_of_trustees" rows="2" class="form-control form-control-sm" {% if not can_edit_uni %}readonly{% endif %}>{{ intro.t1.board_of_trustees }}</textarea></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-dark text-white fw-bold small">الجدول التمهيدي (2): بيانات رئيس الجامعة (+ صورة وثيقة المؤهل العلمي)</div>
+                    <div class="card-body small">
+                        <div class="row g-2">
+                            <div class="col-md-4"><label class="form-label fw-bold">اسم رئيس الجامعة</label><input type="text" name="t2_full_name" class="form-control form-control-sm" value="{{ intro.t2.full_name }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-4"><label class="form-label fw-bold">المؤهل العلمي</label><input type="text" name="t2_qualification" class="form-control form-control-sm" value="{{ intro.t2.qualification }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">الرتبة العلمية</label><input type="text" name="t2_academic_rank" class="form-control form-control-sm" value="{{ intro.t2.academic_rank }}" placeholder="أستاذ / مشارك" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">الجنسية</label><input type="text" name="t2_nationality" class="form-control form-control-sm" value="{{ intro.t2.nationality }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">تاريخ التعيين</label><input type="text" name="t2_appointment_date" class="form-control form-control-sm" value="{{ intro.t2.appointment_date }}" placeholder="YYYY-MM-DD" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">جهة إصدار قرار التعيين</label><input type="text" name="t2_issuing_authority" class="form-control form-control-sm" value="{{ intro.t2.issuing_authority }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">رقم القرار وتاريخه</label><input type="text" name="t2_decree_ref" class="form-control form-control-sm" value="{{ intro.t2.decree_ref }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">البريد الإلكتروني</label><input type="email" name="t2_email" class="form-control form-control-sm" value="{{ intro.t2.email }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">الهاتف الشخصي</label><input type="text" name="t2_personal_phone" class="form-control form-control-sm" value="{{ intro.t2.personal_phone }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">هاتف المكتب والفاكس</label><input type="text" name="t2_office_phone_fax" class="form-control form-control-sm" value="{{ intro.t2.office_phone_fax }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-primary">صورة وثيقة المؤهل العلمي لرئيس الجامعة (PDF / صورة)</label>
+                                {% if can_edit_uni %}<input type="file" name="president_qualification_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">{% endif %}
+                                {% if req.president_qualification_file %}
+                                <div class="mt-1"><a href="{% url 'institutions:opening_core_doc' req.pk 'president_qualification_file' %}" target="_blank" class="badge bg-success text-decoration-none"><i class="fa-solid fa-file-pdf me-1"></i> عرض وثيقة مؤهل رئيس الجامعة المرفقة</a></div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% if intro.t2.committee_notes %}
+                        <div class="alert alert-info py-2 mt-2 mb-0"><strong>ملاحظات لجنة التقييم على رئيس الجامعة:</strong> {{ intro.t2.committee_notes }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: Tables 3 & 4 -->
+            <div class="tab-pane fade" id="tabIntro34">
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-success text-white fw-bold small">الجدول التمهيدي (3): بيانات البرنامج الأكاديمي المطلوب استحداثه وسوق العمل وموافقات المجالس</div>
+                    <div class="card-body small">
+                        <div class="row g-2">
+                            <div class="col-md-6"><label class="form-label fw-bold">اسم البرنامج والدرجة العلمية</label><input type="text" name="t3_program_name_and_degree" class="form-control form-control-sm" value="{{ intro.t3.program_name_and_degree }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">اسم الكلية التي سينتمي إليها البرنامج</label><input type="text" name="t3_college_name" class="form-control form-control-sm" value="{{ intro.t3.college_name }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">إجمالي الساعات المعتمدة</label><input type="text" name="t3_total_credit_hours" class="form-control form-control-sm" value="{{ intro.t3.total_credit_hours }}" placeholder="مثال: 132 ساعة" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">سنوات الدراسة</label><input type="text" name="t3_study_years" class="form-control form-control-sm" value="{{ intro.t3.study_years }}" placeholder="مثال: 4 سنوات" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">الجهة المانحة للدرجة</label><input type="text" name="t3_degree_granting_authority" class="form-control form-control-sm" value="{{ intro.t3.degree_granting_authority }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">الجهة المسؤولة عن البرنامج</label><input type="text" name="t3_program_owning_authority" class="form-control form-control-sm" value="{{ intro.t3.program_owning_authority }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">لغة الدراسة</label><input type="text" name="t3_study_language" class="form-control form-control-sm" value="{{ intro.t3.study_language }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">عام البدء المتوقع</label><input type="text" name="t3_expected_start_year" class="form-control form-control-sm" value="{{ intro.t3.expected_start_year }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">أسلوب الدراسة</label><input type="text" name="t3_delivery_mode" class="form-control form-control-sm" value="{{ intro.t3.delivery_mode }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">مكان التنفيذ</label><input type="text" name="t3_execution_location" class="form-control form-control-sm" value="{{ intro.t3.execution_location }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">نظام الدراسة</label><input type="text" name="t3_study_system" class="form-control form-control-sm" value="{{ intro.t3.study_system }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">الزمن الكلي للبرنامج</label><input type="text" name="t3_total_duration" class="form-control form-control-sm" value="{{ intro.t3.total_duration }}" placeholder="مثال: 8 فصول" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">المؤهل المطلوب للالتحاق</label><input type="text" name="t3_admission_prerequisite" class="form-control form-control-sm" value="{{ intro.t3.admission_prerequisite }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">التقدير/المعدل المطلوب</label><input type="text" name="t3_admission_grade" class="form-control form-control-sm" value="{{ intro.t3.admission_grade }}" placeholder="مثال: ≥ 75%" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">المهن التي يُعدّ البرنامج للالتحاق بها</label><textarea name="t3_target_professions" rows="2" class="form-control form-control-sm" {% if not can_edit_uni %}readonly{% endif %}>{{ intro.t3.target_professions }}</textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">مستويات التأهيل المستهدفة (NQF)</label><textarea name="t3_target_qualification_levels" rows="2" class="form-control form-control-sm" {% if not can_edit_uni %}readonly{% endif %}>{{ intro.t3.target_qualification_levels }}</textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold text-primary">تحليل السياقات المؤثرة واستطلاع رأي سوق العمل حول الحاجة للبرنامج</label><textarea name="t3_context_and_market_survey" rows="2" class="form-control form-control-sm" {% if not can_edit_uni %}readonly{% endif %}>{{ intro.t3.context_and_market_survey }}</textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold text-primary">موافقات المجالس المعنية بالجامعة لاستحداث البرنامج (القسم / الكلية / الشؤون الأكاديمية / الجامعة)</label><textarea name="t3_university_councils_approvals" rows="2" class="form-control form-control-sm" {% if not can_edit_uni %}readonly{% endif %}>{{ intro.t3.university_councils_approvals }}</textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">أسماء أعضاء مجلس الكلية (1–5)</label><textarea name="t3_college_council_members" rows="2" class="form-control form-control-sm" {% if not can_edit_uni %}readonly{% endif %}>{{ intro.t3.college_council_members }}</textarea></div>
+                            <div class="col-md-6"><label class="form-label fw-bold">الأقسام العلمية التي تخدم البرنامج (1–5)</label><textarea name="t3_servicing_departments" rows="2" class="form-control form-control-sm" {% if not can_edit_uni %}readonly{% endif %}>{{ intro.t3.servicing_departments }}</textarea></div>
+                        </div>
+                        {% if intro.t3.committee_notes %}
+                        <div class="alert alert-info py-2 mt-2 mb-0"><strong>ملاحظات لجنة التقييم على البرنامج:</strong> {{ intro.t3.committee_notes }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-secondary text-white fw-bold small">الجدول التمهيدي (4): بيانات رئيس القسم المشرف على البرنامج (+ صورة وثيقة المؤهل العلمي)</div>
+                    <div class="card-body small">
+                        <div class="row g-2">
+                            <div class="col-md-4"><label class="form-label fw-bold">اسم رئيس القسم</label><input type="text" name="t4_full_name" class="form-control form-control-sm" value="{{ intro.t4.full_name }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">المؤهل العلمي</label><input type="text" name="t4_qualification" class="form-control form-control-sm" value="{{ intro.t4.qualification }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">الرتبة العلمية</label><input type="text" name="t4_academic_rank" class="form-control form-control-sm" value="{{ intro.t4.academic_rank }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">التخصص الدقيق</label><input type="text" name="t4_exact_specialization" class="form-control form-control-sm" value="{{ intro.t4.exact_specialization }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">الجنسية</label><input type="text" name="t4_nationality" class="form-control form-control-sm" value="{{ intro.t4.nationality }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">تاريخ التعيين</label><input type="text" name="t4_appointment_date" class="form-control form-control-sm" value="{{ intro.t4.appointment_date }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">جهة إصدار القرار</label><input type="text" name="t4_issuing_authority" class="form-control form-control-sm" value="{{ intro.t4.issuing_authority }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">رقمه وتاريخه</label><input type="text" name="t4_decree_ref" class="form-control form-control-sm" value="{{ intro.t4.decree_ref }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">الهاتف الشخصي</label><input type="text" name="t4_personal_phone" class="form-control form-control-sm" value="{{ intro.t4.personal_phone }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">هاتف المكتب والفاكس</label><input type="text" name="t4_office_phone_fax" class="form-control form-control-sm" value="{{ intro.t4.office_phone_fax }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">البريد الإلكتروني</label><input type="email" name="t4_email" class="form-control form-control-sm" value="{{ intro.t4.email }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold text-primary">صورة وثيقة المؤهل العلمي لرئيس القسم (PDF / صورة)</label>
+                                {% if can_edit_uni %}<input type="file" name="dept_chair_qualification_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">{% endif %}
+                                {% if req.dept_chair_qualification_file %}
+                                <div class="mt-1"><a href="{% url 'institutions:opening_core_doc' req.pk 'dept_chair_qualification_file' %}" target="_blank" class="badge bg-success text-decoration-none"><i class="fa-solid fa-file-pdf me-1"></i> عرض وثيقة مؤهل رئيس القسم المرفقة</a></div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% if intro.t4.committee_notes %}
+                        <div class="alert alert-info py-2 mt-2 mb-0"><strong>ملاحظات لجنة التقييم على رئيس القسم:</strong> {{ intro.t4.committee_notes }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 3: Standard 3 Councils -->
+            <div class="tab-pane fade" id="tabCouncils">
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-light fw-bold small d-flex justify-content-between align-items-center">
+                        <span>كشف أعضاء مجلس الكلية (ملحق المعيار 3 — إدارة البرنامج)</span>
+                        {% if can_edit_uni %}<button type="button" class="btn btn-xs btn-outline-primary py-0" onclick="addRow('ccBody', ccTpl)"><i class="fa-solid fa-plus me-1"></i> إضافة عضو</button>{% endif %}
+                    </div>
+                    <div class="card-body p-2">
+                        <table class="table table-sm table-bordered mb-0 small">
+                            <thead class="table-light"><tr><th>الاسم</th><th>الصفة/المنصب</th><th>التخصص</th><th>الدرجة العلمية</th>{% if can_edit_uni %}<th style="width:50px;">حذف</th>{% endif %}</tr></thead>
+                            <tbody id="ccBody">
+                                {% for r in annex.councils.college_council_rows %}
+                                <tr>
+                                    <td><input type="text" name="cc_name" class="form-control form-control-sm" value="{{ r.name }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="text" name="cc_position" class="form-control form-control-sm" value="{{ r.position }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="text" name="cc_specialization" class="form-control form-control-sm" value="{{ r.specialization }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="text" name="cc_degree" class="form-control form-control-sm" value="{{ r.degree }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    {% if can_edit_uni %}<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>{% endif %}
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-light fw-bold small d-flex justify-content-between align-items-center">
+                        <span>مجالس الجامعة وقرارات الموافقة (ملحق المعيار 3)</span>
+                        {% if can_edit_uni %}<button type="button" class="btn btn-xs btn-outline-primary py-0" onclick="addRow('ucBody', ucTpl)"><i class="fa-solid fa-plus me-1"></i> إضافة مجلس/قرار</button>{% endif %}
+                    </div>
+                    <div class="card-body p-2">
+                        <table class="table table-sm table-bordered mb-0 small">
+                            <thead class="table-light"><tr><th>اسم المجلس</th><th>رقم القرار/المحضر</th><th>التاريخ</th><th>ملخص القرار</th>{% if can_edit_uni %}<th style="width:50px;">حذف</th>{% endif %}</tr></thead>
+                            <tbody id="ucBody">
+                                {% for r in annex.councils.university_councils_rows %}
+                                <tr>
+                                    <td><input type="text" name="uc_council_name" class="form-control form-control-sm" value="{{ r.council_name }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="text" name="uc_decision_ref" class="form-control form-control-sm" value="{{ r.decision_ref }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="text" name="uc_decision_date" class="form-control form-control-sm" value="{{ r.decision_date }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="text" name="uc_summary" class="form-control form-control-sm" value="{{ r.summary }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    {% if can_edit_uni %}<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>{% endif %}
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 4: Standard 4 Faculty & Teaching Load (CRITICAL HARD VETO) -->
+            <div class="tab-pane fade" id="tabFaculty">
+                <div class="card border-0 shadow-sm mb-3 border-top border-3 border-danger">
+                    <div class="card-header bg-danger bg-opacity-10 fw-bold small text-danger">
+                        <i class="fa-solid fa-user-tie me-1"></i> ملخص أعداد الكادر التدريسي والعبء (ضوابط الفيتو الحرج — المعيار 4 / 20%)
+                    </div>
+                    <div class="card-body small">
+                        <div class="row g-2">
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold text-danger">دكتوراه متفرغون (أستاذ مساعد فأعلى) *</label>
+                                <input type="number" min="0" name="fac_phd_full_time" class="form-control form-control-sm" value="{{ annex.faculty.phd_full_time }}" {% if not can_edit_uni %}readonly{% endif %}>
+                                <small class="text-muted">الحد الأدنى العام ≥ 2 (فيتو حرج)</small>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold">دكتوراه متعاقدون بالساعة</label>
+                                <input type="number" min="0" name="fac_phd_hourly_contract" class="form-control form-control-sm" value="{{ annex.faculty.phd_hourly_contract }}" {% if not can_edit_uni %}readonly{% endif %}>
+                                <small class="text-muted">يُحتسب 30% منهم في الطاقة الاستيعابية</small>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold">ماجستير متفرغون (السقف ≤ 20%)</label>
+                                <input type="number" min="0" name="fac_master_full_time" class="form-control form-control-sm" value="{{ annex.faculty.master_full_time }}" {% if not can_edit_uni %}readonly{% endif %}>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold">فنيو مختبرات (بكالوريوس فأعلى)</label>
+                                <input type="number" min="0" name="fac_technicians_bachelor_plus" class="form-control form-control-sm" value="{{ annex.faculty.technicians_bachelor_plus }}" {% if not can_edit_uni %}readonly{% endif %}>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold">المعيدون المثبتون بالبرنامج</label>
+                                <input type="number" min="0" name="fac_ta_full_time" class="form-control form-control-sm" value="{{ annex.faculty.ta_full_time }}" {% if not can_edit_uni %}readonly{% endif %}>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold">الاحتياج الفعلي للمعيدين (للعملي)</label>
+                                <input type="number" min="0" name="fac_ta_required_practical" class="form-control form-control-sm" value="{{ annex.faculty.ta_required_practical }}" {% if not can_edit_uni %}readonly{% endif %}>
+                                <small class="text-muted">الشرط: ≥ 30% (و ≥ 50% للطب)</small>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold">أقصى طلبة بالمختبر</label>
+                                <input type="number" min="0" name="fac_max_lab_students" class="form-control form-control-sm" value="{{ annex.faculty.max_lab_students }}" {% if not can_edit_uni %}readonly{% endif %}>
+                                <small class="text-muted">السقف ≤ 20</small>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold">أقصى عبء مشرف (ساعة)</label>
+                                <input type="number" min="0" name="fac_max_supervisor_weekly_hours" class="form-control form-control-sm" value="{{ annex.faculty.max_supervisor_weekly_hours }}" {% if not can_edit_uni %}readonly{% endif %}>
+                                <small class="text-muted">السقف ≤ 18 ساعة</small>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold">مدة العقود (سنوات)</label>
+                                <input type="number" min="0" name="fac_min_contract_years" class="form-control form-control-sm" value="{{ annex.faculty.min_contract_years }}" {% if not can_edit_uni %}readonly{% endif %}>
+                                <small class="text-muted">المعيار ≥ 3 سنوات</small>
+                            </div>
+
+                            {% if compliance.is_medicine_surgery %}
+                            <div class="col-12 mt-2">
+                                <div class="alert alert-danger py-2 mb-0">
+                                    <strong class="d-block mb-2"><i class="fa-solid fa-stethoscope me-1"></i> ضوابط الفيتو الحرج الخاصة ببرنامج الطب البشري والجراحة (قاعدة 10+10):</strong>
+                                    <div class="row g-2">
+                                        <div class="col-md-3"><label class="form-label fw-bold">دكتوراه أول 3 سنوات (≥ 10)</label><input type="number" min="0" name="fac_phd_full_time_med_first3" class="form-control form-control-sm" value="{{ annex.faculty.phd_full_time_med_first3 }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                                        <div class="col-md-3"><label class="form-label fw-bold">دكتوراه بعد 3 سنوات (≥ 10)</label><input type="number" min="0" name="fac_phd_full_time_med_post3" class="form-control form-control-sm" value="{{ annex.faculty.phd_full_time_med_post3 }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                                        <div class="col-md-3"><label class="form-label fw-bold">متفرغون جزئياً (≥ 3 أيام بجامعة واحدة)</label><input type="number" min="0" name="fac_phd_part_time_3days" class="form-control form-control-sm" value="{{ annex.faculty.phd_part_time_3days }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                                        <div class="col-md-3"><label class="form-label fw-bold">أعضاء هيئة التدريس السريريون</label><input type="number" min="0" name="fac_clinical_faculty_count" class="form-control form-control-sm" value="{{ annex.faculty.clinical_faculty_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                                        <div class="col-12 mt-1">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" name="fac_exclusive_university_verified" id="exclUni" {% if annex.faculty.exclusive_university_verified %}checked{% endif %} {% if not can_edit_uni %}disabled{% endif %}>
+                                                <label class="form-check-label fw-bold" for="exclUni">إقرار التفرغ الحصري: جميع أعضاء هيئة التدريس المذكورين معينون في الجامعة نفسها ولا يعملون في أي جامعة أخرى.</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-light fw-bold small d-flex justify-content-between align-items-center">
+                        <span>كشف أسماء وعبء أعضاء هيئة التدريس ومساعديهم والفنيين (الجداول الـ 3 بالمعيار 4)</span>
+                        {% if can_edit_uni %}<button type="button" class="btn btn-xs btn-outline-danger py-0" onclick="addRow('facBody', facTpl)"><i class="fa-solid fa-plus me-1"></i> إضافة عضو كادر</button>{% endif %}
+                    </div>
+                    <div class="card-body p-2 table-responsive">
+                        <table class="table table-sm table-bordered mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>الاسم</th><th>التخصص الدقيق</th><th>المؤهل</th><th>الرتبة</th><th>صفة التعيين</th><th>العبء/أسبوع</th><th>مدة العقد</th><th>مرحلة الطب</th>
+                                    {% if can_edit_uni %}<th style="width:45px;">حذف</th>{% endif %}
+                                </tr>
+                            </thead>
+                            <tbody id="facBody">
+                                {% for r in annex.faculty_roster %}
+                                <tr>
+                                    <td><input type="text" name="fac_name" class="form-control form-control-sm" value="{{ r.name }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="text" name="fac_specialization" class="form-control form-control-sm" value="{{ r.specialization }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td>
+                                        <select name="fac_qualification" class="form-select form-select-sm" {% if not can_edit_uni %}disabled{% endif %}>
+                                            <option value="PHD" {% if r.qualification == 'PHD' %}selected{% endif %}>دكتوراه</option>
+                                            <option value="MASTER" {% if r.qualification == 'MASTER' %}selected{% endif %}>ماجستير</option>
+                                            <option value="TA" {% if r.qualification == 'TA' %}selected{% endif %}>معيد</option>
+                                            <option value="TECHNICIAN" {% if r.qualification == 'TECHNICIAN' %}selected{% endif %}>فني مختبر</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select name="fac_academic_rank" class="form-select form-select-sm" {% if not can_edit_uni %}disabled{% endif %}>
+                                            <option value="PROF" {% if r.academic_rank == 'PROF' %}selected{% endif %}>أستاذ</option>
+                                            <option value="ASSOC_PROF" {% if r.academic_rank == 'ASSOC_PROF' %}selected{% endif %}>أستاذ مشارك</option>
+                                            <option value="ASST_PROF" {% if r.academic_rank == 'ASST_PROF' %}selected{% endif %}>أستاذ مساعد</option>
+                                            <option value="LECTURER" {% if r.academic_rank == 'LECTURER' %}selected{% endif %}>مدرس</option>
+                                            <option value="TA" {% if r.academic_rank == 'TA' %}selected{% endif %}>معيد</option>
+                                            <option value="TECH" {% if r.academic_rank == 'TECH' %}selected{% endif %}>فني</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select name="fac_appointment_type" class="form-select form-select-sm" {% if not can_edit_uni %}disabled{% endif %}>
+                                            <option value="FULL_TIME" {% if r.appointment_type == 'FULL_TIME' %}selected{% endif %}>أساسي/متفرغ</option>
+                                            <option value="CONTRACT" {% if r.appointment_type == 'CONTRACT' %}selected{% endif %}>متعاقد بالساعة</option>
+                                            <option value="PART_TIME_3DAYS" {% if r.appointment_type == 'PART_TIME_3DAYS' %}selected{% endif %}>متفرغ جزئي (≥3 أيام)</option>
+                                            <option value="VISITING" {% if r.appointment_type == 'VISITING' %}selected{% endif %}>معار/زائر</option>
+                                        </select>
+                                    </td>
+                                    <td><input type="number" name="fac_weekly_load_hours" class="form-control form-control-sm" value="{{ r.weekly_load_hours }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td><input type="number" name="fac_contract_years" class="form-control form-control-sm" value="{{ r.contract_years }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                    <td>
+                                        <select name="fac_medicine_phase" class="form-select form-select-sm" {% if not can_edit_uni %}disabled{% endif %}>
+                                            <option value="NA" {% if r.medicine_phase == 'NA' %}selected{% endif %}>—</option>
+                                            <option value="FIRST_3Y" {% if r.medicine_phase == 'FIRST_3Y' %}selected{% endif %}>أول 3 سنوات</option>
+                                            <option value="POST_3Y" {% if r.medicine_phase == 'POST_3Y' %}selected{% endif %}>بعد 3 سنوات</option>
+                                            <option value="CLINICAL" {% if r.medicine_phase == 'CLINICAL' %}selected{% endif %}>سريري</option>
+                                        </select>
+                                    </td>
+                                    {% if can_edit_uni %}<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>{% endif %}
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 5: Standard 6 Facilities -->
+            <div class="tab-pane fade" id="tabFacilities">
+                <div class="card border-0 shadow-sm mb-3">
+                    <div class="card-header bg-light fw-bold small">ملخص بيانات القاعات والمختبرات والمكتبة والمرافق الخدمية (المعيار 6 — 18%)</div>
+                    <div class="card-body small">
+                        <div class="row g-2">
+                            <div class="col-md-2"><label class="form-label fw-bold">عدد القاعات</label><input type="number" min="0" name="facil_total_classrooms" class="form-control form-control-sm" value="{{ annex.facilities.total_classrooms }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">أصغر قاعة (م² ≥ 40)</label><input type="number" step="0.5" min="0" name="facil_min_classroom_area_m2" class="form-control form-control-sm" value="{{ annex.facilities.min_classroom_area_m2 }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">إجمالي مقاعد القاعات</label><input type="number" min="0" name="facil_total_classroom_seats" class="form-control form-control-sm" value="{{ annex.facilities.total_classroom_seats }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">أقصى شعبة (≤ 40/60)</label><input type="number" min="0" name="facil_max_section_size" class="form-control form-control-sm" value="{{ annex.facilities.max_section_size }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">عدد المختبرات</label><input type="number" min="0" name="facil_total_labs" class="form-control form-control-sm" value="{{ annex.facilities.total_labs }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">أصغر مختبر (م² ≥ 45)</label><input type="number" step="0.5" min="0" name="facil_min_lab_area_m2" class="form-control form-control-sm" value="{{ annex.facilities.min_lab_area_m2 }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">سعة المختبرات الكلية</label><input type="number" min="0" name="facil_total_lab_capacity" class="form-control form-control-sm" value="{{ annex.facilities.total_lab_capacity }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">مكاتب التدريس</label><input type="number" min="0" name="facil_faculty_offices_count" class="form-control form-control-sm" value="{{ annex.facilities.faculty_offices_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">مكاتب إدارية</label><input type="number" min="0" name="facil_admin_offices_count" class="form-control form-control-sm" value="{{ annex.facilities.admin_offices_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">مقاعد المكتبة</label><input type="number" min="0" name="facil_library_seats" class="form-control form-control-sm" value="{{ annex.facilities.library_seats }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">حواسيب المكتبة</label><input type="number" min="0" name="facil_library_pcs" class="form-control form-control-sm" value="{{ annex.facilities.library_pcs }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">نسبة LMS (% ≥ 20)</label><input type="number" step="0.5" min="0" max="100" name="facil_lms_usage_percent" class="form-control form-control-sm" value="{{ annex.facilities.lms_usage_percent }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">موظفو المكتبة</label><input type="number" min="0" name="facil_library_staff_count" class="form-control form-control-sm" value="{{ annex.facilities.library_staff_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">متخصصو المكتبة (≥30%)</label><input type="number" min="0" name="facil_library_specialists_count" class="form-control form-control-sm" value="{{ annex.facilities.library_specialists_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-2"><label class="form-label fw-bold">مراحيض الطلبة (1/40)</label><input type="number" min="0" name="facil_student_toilets_count" class="form-control form-control-sm" value="{{ annex.facilities.student_toilets_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">مراحيض مستقلة للطالبات</label><input type="number" min="0" name="facil_female_separate_toilets_count" class="form-control form-control-sm" value="{{ annex.facilities.female_separate_toilets_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-3"><label class="form-label fw-bold">مراحيض الكادر (1/20)</label><input type="number" min="0" name="facil_faculty_toilets_count" class="form-control form-control-sm" value="{{ annex.facilities.faculty_toilets_count }}" {% if not can_edit_uni %}readonly{% endif %}></div>
+                            <div class="col-md-12 d-flex flex-wrap gap-4 mt-2">
+                                <div class="form-check"><input class="form-check-input" type="checkbox" name="facil_has_auditorium_200" id="aud200" {% if annex.facilities.has_auditorium_200 %}checked{% endif %} {% if not can_edit_uni %}disabled{% endif %}><label class="form-check-label fw-bold" for="aud200">توفر مدرج متعدد الوظائف (≥ 200 مقعد و ≥ 250 م²)</label></div>
+                                <div class="form-check"><input class="form-check-input" type="checkbox" name="facil_has_health_clinic" id="hClinic" {% if annex.facilities.has_health_clinic %}checked{% endif %} {% if not can_edit_uni %}disabled{% endif %}><label class="form-check-label fw-bold" for="hClinic">توفر وحدة/عيادة صحية مجهزة (6-8)</label></div>
+                                <div class="form-check"><input class="form-check-input" type="checkbox" name="facil_has_mosque_prayer_room" id="mPrayer" {% if annex.facilities.has_mosque_prayer_room %}checked{% endif %} {% if not can_edit_uni %}disabled{% endif %}><label class="form-check-label fw-bold" for="mPrayer">توفر مسجد / مصلى وشبكة صرف صحي (6-12)</label></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-header bg-light fw-bold small d-flex justify-content-between">
+                                <span>جدول القاعات الدراسية (6-2)</span>
+                                {% if can_edit_uni %}<button type="button" class="btn btn-xs btn-outline-primary py-0" onclick="addRow('clsBody', clsTpl)"><i class="fa-solid fa-plus"></i> قاعة</button>{% endif %}
+                            </div>
+                            <div class="card-body p-2">
+                                <table class="table table-sm table-bordered mb-0 small">
+                                    <thead class="table-light"><tr><th>اسم القاعة</th><th>المساحة (م²)</th><th>المقاعد</th><th>التجهيزات</th>{% if can_edit_uni %}<th></th>{% endif %}</tr></thead>
+                                    <tbody id="clsBody">
+                                        {% for r in annex.classrooms_rows %}
+                                        <tr>
+                                            <td><input type="text" name="cls_name" class="form-control form-control-sm" value="{{ r.name }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            <td><input type="number" step="0.5" name="cls_area_m2" class="form-control form-control-sm" value="{{ r.area_m2 }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            <td><input type="number" name="cls_seats" class="form-control form-control-sm" value="{{ r.seats }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            <td><input type="text" name="cls_equipment_notes" class="form-control form-control-sm" value="{{ r.equipment_notes }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            {% if can_edit_uni %}<td><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>{% endif %}
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card border-0 shadow-sm">
+                            <div class="card-header bg-light fw-bold small d-flex justify-content-between">
+                                <span>جدول المختبرات والمعامل (6-3)</span>
+                                {% if can_edit_uni %}<button type="button" class="btn btn-xs btn-outline-primary py-0" onclick="addRow('labBody', labTpl)"><i class="fa-solid fa-plus"></i> مختبر</button>{% endif %}
+                            </div>
+                            <div class="card-body p-2">
+                                <table class="table table-sm table-bordered mb-0 small">
+                                    <thead class="table-light"><tr><th>اسم المختبر</th><th>النوع</th><th>المساحة (م²)</th><th>السعة</th><th>الجاهزية</th>{% if can_edit_uni %}<th></th>{% endif %}</tr></thead>
+                                    <tbody id="labBody">
+                                        {% for r in annex.labs_rows %}
+                                        <tr>
+                                            <td><input type="text" name="lab_name" class="form-control form-control-sm" value="{{ r.name }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            <td><input type="text" name="lab_lab_type" class="form-control form-control-sm" value="{{ r.lab_type }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            <td><input type="number" step="0.5" name="lab_area_m2" class="form-control form-control-sm" value="{{ r.area_m2 }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            <td><input type="number" name="lab_capacity_students" class="form-control form-control-sm" value="{{ r.capacity_students }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            <td><input type="text" name="lab_equipment_status" class="form-control form-control-sm" value="{{ r.equipment_status }}" {% if not can_edit_uni %}readonly{% endif %}></td>
+                                            {% if can_edit_uni %}<td><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>{% endif %}
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if can_edit_uni %}
+        <div class="d-flex justify-content-end gap-2 mt-4">
+            <a href="{% url 'institutions:opening_detail' req.pk %}" class="btn btn-outline-secondary">رجوع لملف الطلب</a>
+            <button type="submit" class="btn btn-success fw-bold px-4 shadow-sm">
+                <i class="fa-solid fa-floppy-disk me-1"></i> حفظ الجداول التمهيدية والإحصائية وتحديث الامتثال الفوري
+            </button>
+        </div>
+        {% endif %}
+    </form>
+
+    {% if can_edit_committee_notes %}
+    <div class="card border-primary shadow-sm mt-4">
+        <div class="card-header bg-primary text-white fw-bold small">
+            <i class="fa-solid fa-clipboard-check me-1"></i> ملاحظات لجنة التقييم الميداني على الجداول التمهيدية (2، 3، 4)
+        </div>
+        <div class="card-body small">
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="save_mode" value="committee_notes">
+                <div class="row g-2">
+                    <div class="col-md-4"><label class="form-label fw-bold">ملاحظات اللجنة على رئيس الجامعة (جدول 2)</label><textarea name="t2_committee_notes" rows="2" class="form-control form-control-sm">{{ intro.t2.committee_notes }}</textarea></div>
+                    <div class="col-md-4"><label class="form-label fw-bold">ملاحظات اللجنة على البرنامج المستحدث (جدول 3)</label><textarea name="t3_committee_notes" rows="2" class="form-control form-control-sm">{{ intro.t3.committee_notes }}</textarea></div>
+                    <div class="col-md-4"><label class="form-label fw-bold">ملاحظات اللجنة على رئيس القسم المشرف (جدول 4)</label><textarea name="t4_committee_notes" rows="2" class="form-control form-control-sm">{{ intro.t4.committee_notes }}</textarea></div>
+                </div>
+                <div class="text-end mt-2">
+                    <button type="submit" class="btn btn-primary btn-sm fw-bold"><i class="fa-solid fa-save me-1"></i> حفظ ملاحظات اللجنة على الجداول</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+const ccTpl = `<tr>
+  <td><input type="text" name="cc_name" class="form-control form-control-sm"></td>
+  <td><input type="text" name="cc_position" class="form-control form-control-sm"></td>
+  <td><input type="text" name="cc_specialization" class="form-control form-control-sm"></td>
+  <td><input type="text" name="cc_degree" class="form-control form-control-sm"></td>
+  <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>
+</tr>`;
+const ucTpl = `<tr>
+  <td><input type="text" name="uc_council_name" class="form-control form-control-sm"></td>
+  <td><input type="text" name="uc_decision_ref" class="form-control form-control-sm"></td>
+  <td><input type="text" name="uc_decision_date" class="form-control form-control-sm"></td>
+  <td><input type="text" name="uc_summary" class="form-control form-control-sm"></td>
+  <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>
+</tr>`;
+const facTpl = `<tr>
+  <td><input type="text" name="fac_name" class="form-control form-control-sm"></td>
+  <td><input type="text" name="fac_specialization" class="form-control form-control-sm"></td>
+  <td><select name="fac_qualification" class="form-select form-select-sm"><option value="PHD">دكتوراه</option><option value="MASTER">ماجستير</option><option value="TA">معيد</option><option value="TECHNICIAN">فني مختبر</option></select></td>
+  <td><select name="fac_academic_rank" class="form-select form-select-sm"><option value="PROF">أستاذ</option><option value="ASSOC_PROF">أستاذ مشارك</option><option value="ASST_PROF" selected>أستاذ مساعد</option><option value="LECTURER">مدرس</option><option value="TA">معيد</option><option value="TECH">فني</option></select></td>
+  <td><select name="fac_appointment_type" class="form-select form-select-sm"><option value="FULL_TIME">أساسي/متفرغ</option><option value="CONTRACT">متعاقد بالساعة</option><option value="PART_TIME_3DAYS">متفرغ جزئي (≥3 أيام)</option><option value="VISITING">معار/زائر</option></select></td>
+  <td><input type="number" name="fac_weekly_load_hours" class="form-control form-control-sm" value="12"></td>
+  <td><input type="number" name="fac_contract_years" class="form-control form-control-sm" value="3"></td>
+  <td><select name="fac_medicine_phase" class="form-select form-select-sm"><option value="NA">—</option><option value="FIRST_3Y">أول 3 سنوات</option><option value="POST_3Y">بعد 3 سنوات</option><option value="CLINICAL">سريري</option></select></td>
+  <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>
+</tr>`;
+const clsTpl = `<tr>
+  <td><input type="text" name="cls_name" class="form-control form-control-sm"></td>
+  <td><input type="number" step="0.5" name="cls_area_m2" class="form-control form-control-sm"></td>
+  <td><input type="number" name="cls_seats" class="form-control form-control-sm"></td>
+  <td><input type="text" name="cls_equipment_notes" class="form-control form-control-sm"></td>
+  <td><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>
+</tr>`;
+const labTpl = `<tr>
+  <td><input type="text" name="lab_name" class="form-control form-control-sm"></td>
+  <td><input type="text" name="lab_lab_type" class="form-control form-control-sm"></td>
+  <td><input type="number" step="0.5" name="lab_area_m2" class="form-control form-control-sm"></td>
+  <td><input type="number" name="lab_capacity_students" class="form-control form-control-sm"></td>
+  <td><input type="text" name="lab_equipment_status" class="form-control form-control-sm"></td>
+  <td><button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="this.closest('tr').remove()">×</button></td>
+</tr>`;
+function addRow(tbodyId, html) {
+    const tb = document.getElementById(tbodyId);
+    if (tb) tb.insertAdjacentHTML('beforeend', html);
+}
+</script>
+{% endblock %}

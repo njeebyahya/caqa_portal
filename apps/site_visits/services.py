@@ -35,7 +35,7 @@ def notify_reviewer_team_assigned(review_team):
     # 1. Notify Secretariat users & DG_EVALUATION
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,
@@ -129,7 +129,7 @@ def notify_reviewer_accepted(reviewer, application):
     rev_name = reviewer.get_full_name() or reviewer.username
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,
@@ -168,7 +168,7 @@ def notify_reviewer_declined(reviewer, application, reason=""):
 
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,
@@ -208,7 +208,7 @@ def notify_conflict_of_interest_declared(reviewer, application, has_conflict=Tru
     rev_name = reviewer.get_full_name() or reviewer.username
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,
@@ -418,7 +418,7 @@ def notify_site_visit_cancelled(visit, reason=""):
     # 3. Notify Secretariat & DG_EVALUATION
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,
@@ -457,7 +457,7 @@ def notify_site_visit_completed(visit):
     # 1. Notify Secretariat & DG_EVALUATION
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,
@@ -512,7 +512,7 @@ def notify_assignment_or_visit_requires_correction(application, target_reviewer=
     # 1. Notify Secretariat & DG_EVALUATION
     secretariat_users = User.objects.filter(
         role__in=[
-            User.Roles.DG_EVALUATION,
+            User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY_GENERAL,
             User.Roles.DG_ACCREDITATION,
             User.Roles.COUNCIL_SECRETARY,

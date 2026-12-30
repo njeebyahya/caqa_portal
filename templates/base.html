@@ -396,17 +396,26 @@
                             {% if user.is_superuser or user|has_perm:'can_view_surveillance_dashboard' %}
                             <li><a class="dropdown-item py-2" href="{% url 'surveillance:dashboard' %}"><i class="fa-solid fa-clock-rotate-left me-2 text-secondary"></i> المتابعة والرقابة الدورية</a></li>
                             {% endif %}
+                            {% if user.is_authenticated and user.institution_id %}
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item py-2 fw-bold text-primary" href="{% url 'institutions:internal_qa_hub' user.institution_id %}"><i class="fa-solid fa-layer-group me-2 text-primary"></i> أدوات الجودة الداخلية (قرار 16/2020 و PILOs وخطة 7 أعمدة)</a></li>
+                            {% endif %}
                         </ul>
                     </li>
 
                     <!-- 4. التقييم واللجان والطعون -->
                     <li class="nav-item dropdown">
-                        <a class="nav-link dropdown-toggle {% if 'board-reviews' in request.path or 'grievances' in request.path or 'comparison' in request.path or 'external' in request.path %}active{% endif %}" href="#" id="reviewsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <a class="nav-link dropdown-toggle {% if 'board-reviews' in request.path or 'grievances' in request.path or 'comparison' in request.path or 'external' in request.path or 'official-visits' in request.path %}active{% endif %}" href="#" id="reviewsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="fa-solid fa-clipboard-check me-1"></i> التقييم والطعون
                         </a>
                         <ul class="dropdown-menu border-0 shadow" aria-labelledby="reviewsDropdown">
                             {% if user.is_superuser or user|has_perm:'can_view_comparison_reviews' %}
                             <li><a class="dropdown-item py-2" href="{% url 'accreditation:board_applications_list' %}"><i class="fa-solid fa-list-check me-2 text-primary"></i> مراجعة الطلبات وتقارير المقارنة</a></li>
+                            {% endif %}
+                            {% if user.is_authenticated %}
+                            <li><a class="dropdown-item py-2" href="{% url 'site_visits:official_visits_registry' %}"><i class="fa-solid fa-route me-2 text-primary"></i> سجل الزيارات السبع الرسمية والمفاجئة (ص66–68)</a></li>
+                            <li><a class="dropdown-item py-2 fw-bold text-danger" href="{% url 'grievances:complaints_list' %}"><i class="fa-solid fa-bullhorn me-2 text-danger"></i> نظام الشكاوى الرسمي ضد المؤسسات المعتمدة (ص64–65)</a></li>
+                            <li><hr class="dropdown-divider"></li>
                             {% endif %}
                             {% if user.is_superuser or user|has_perm:'can_view_grievances_committee' %}
                             {% if user.role != 'IT_DIRECTOR' %}
@@ -443,10 +452,10 @@
                             {% if user.is_superuser or user.role == 'MEDIA_DIRECTOR' or user.role == 'ADMIN' %}
                             <li><a class="dropdown-item py-2 fw-bold text-info" href="{% url 'decisions:media_hub' %}"><i class="fa-solid fa-bullhorn me-2 text-info"></i> بوابة الإعلام والبيانات الصحفية</a></li>
                             {% endif %}
-                            {% if user.is_superuser or user.is_institution_rep or user.is_board or user.is_ministry_stakeholder or user.role == 'PRIME_MINISTER' or user.role == 'COUNCIL_SECRETARY_GENERAL' or user.role == 'COUNCIL_SECRETARY' or user.role == 'DG_ACCREDITATION' or user.role == 'DG_EVALUATION' or user.role == 'DG_FINANCE_ADMIN' or user.role == 'EXTERNAL_REVIEWER' %}
+                            {% if user.is_superuser or user.is_institution_rep or user.is_board or user.is_ministry_stakeholder or user.role == 'PRIME_MINISTER' or user.role == 'COUNCIL_SECRETARY_GENERAL' or user.role == 'COUNCIL_SECRETARY' or user.role == 'DG_ACCREDITATION' or user.role == 'DG_ACCREDITATION' or user.role == 'DG_FINANCE_ADMIN' or user.role == 'EXTERNAL_REVIEWER' %}
                             <li><a class="dropdown-item py-2 fw-bold text-success" href="{% url 'institutions:opening_dashboard' %}"><i class="fa-solid fa-door-open me-2 text-success"></i> دورة طلبات افتتاح الكليات والأقسام والبرامج</a></li>
                             {% endif %}
-                            {% if user.is_superuser or user.is_institution_rep or user.is_board or user.is_ministry_stakeholder or user.role == 'PRIME_MINISTER' or user.role == 'COUNCIL_SECRETARY_GENERAL' or user.role == 'COUNCIL_SECRETARY' or user.role == 'DG_ACCREDITATION' or user.role == 'DG_EVALUATION' or user.role == 'DG_QUALITY' or user.role == 'DG_FINANCE_ADMIN' or user.role == 'LEGAL_DIRECTOR' or user.role == 'ADMIN' %}
+                            {% if user.is_superuser or user.is_institution_rep or user.is_board or user.is_ministry_stakeholder or user.role == 'PRIME_MINISTER' or user.role == 'COUNCIL_SECRETARY_GENERAL' or user.role == 'COUNCIL_SECRETARY' or user.role == 'DG_ACCREDITATION' or user.role == 'DG_ACCREDITATION' or user.role == 'DG_QUALITY' or user.role == 'DG_FINANCE_ADMIN' or user.role == 'LEGAL_DIRECTOR' or user.role == 'ADMIN' %}
                             <li><a class="dropdown-item py-2 fw-bold text-primary" href="{% url 'institutions:licenses_vault' %}"><i class="fa-solid fa-file-shield me-2 text-primary"></i> شهادات تراخيص التعليم العالي الأولية والنهائية</a></li>
                             {% endif %}
                             <li><a class="dropdown-item py-2" href="{% url 'decisions:public_press_releases' %}"><i class="fa-solid fa-newspaper me-2 text-primary"></i> المركز الإعلامي وأخبار الاعتماد</a></li>
@@ -502,6 +511,7 @@
                             {% endif %}
                             {% if user.role == 'ADMIN' or user.role == 'IT_DIRECTOR' or user.is_superuser %}
                             <li><a class="dropdown-item py-2 text-success fw-bold" href="{% url 'assistant:kb_manage' %}"><i class="fa-solid fa-robot me-2 text-success"></i> 15. إدارة معرفة المساعد الذكي (CAQA AI)</a></li>
+                            <li><a class="dropdown-item py-2 text-danger fw-bold" href="{% url 'accounts:sysadmin_sessions' %}"><i class="fa-solid fa-plug-circle-check me-2 text-danger"></i> 17. الجلسات النشطة والتحكم الطارئ</a></li>
                             {% endif %}
                             <li><a class="dropdown-item py-2" href="{% url 'accounts:sysadmin_system_health' %}"><i class="fa-solid fa-heart-pulse me-2 text-success"></i> 12. صحة النظام التقنية</a></li>
                             <li><a class="dropdown-item py-2" href="{% url 'accounts:admin_diagnostics' %}?diagnostic_reason=فحص_تقني"><i class="fa-solid fa-stethoscope me-2 text-warning"></i> 13. الصيانة والتشخيص الفني</a></li>
@@ -549,7 +559,11 @@
                     </li>
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle d-flex align-items-center bg-dark bg-opacity-25 px-3 py-1 rounded-pill user-profile-pill" href="#" role="button" data-bs-toggle="dropdown">
-                            <i class="fa-solid fa-user-circle fs-5 me-2 text-warning"></i>
+                            {% if user.has_profile_photo %}
+                                <img src="{{ user.profile_photo_url }}" alt="{{ user.get_full_name|default:user.username }}" class="rounded-circle me-2 border border-warning" style="width: 30px; height: 30px; object-fit: cover; flex-shrink: 0;">
+                            {% else %}
+                                <i class="fa-solid fa-user-circle fs-5 me-2 text-warning"></i>
+                            {% endif %}
                             <div class="text-start overflow-hidden">
                                 <div class="fw-bold lh-1 user-name-text" style="font-size: 0.84rem;">{{ user.get_full_name|default:user.username }}</div>
                                 <small class="text-white-50 user-role-text" style="font-size:0.7rem;">{{ user_role_label }}</small>
@@ -561,7 +575,9 @@
                             <li><span class="dropdown-item-text small text-muted"><i class="fa-solid fa-building-columns me-1"></i> {{ user.institution.name }}</span></li>
                             {% endif %}
                             <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="fa-solid fa-signature me-2 text-primary"></i> الملف الشخصي (التوقيع والختم)</a></li>
+                            <li><a class="dropdown-item" href="{% url 'accounts:profile' %}"><i class="fa-solid fa-id-card me-2 text-primary"></i> الملف الشخصي والبيانات</a></li>
+                            <li><a class="dropdown-item" href="{% url 'accounts:profile' %}?tab=cv"><i class="fa-solid fa-file-pdf me-2 text-danger"></i> السيرة الذاتية والوثائق (CV)</a></li>
+                            <li><a class="dropdown-item" href="{% url 'accounts:profile' %}?tab=signing"><i class="fa-solid fa-signature me-2 text-success"></i> التوقيع الإلكتروني والختم</a></li>
                             {% if can_manage_branding_logos %}
                             <li><a class="dropdown-item fw-bold text-success" href="{% url 'accounts:branding_logos_hub' %}"><i class="fa-solid fa-shield-halved me-2 text-success"></i> إدارة الشعارات الرسمية</a></li>
                             {% endif %}
@@ -671,6 +687,12 @@
     {% if user.is_authenticated %}
     {% include 'includes/smart_assistant_widget.html' %}
     {% include 'includes/bottom_news_ticker.html' %}
+    {% if smart_autofill_enabled %}
+    <script src="{% static 'js/smart_autofill.js' %}?v=4.1"></script>
+    <script src="{% static 'js/smart_autofill_phase2.js' %}?v=4.2"></script>
+    <script src="{% static 'js/smart_autofill_phase3.js' %}?v=4.1"></script>
+    <script src="{% static 'js/smart_autofill_phase4.js' %}?v=4.1"></script>
+    {% endif %}
     {% endif %}
     {% block extra_js %}{% endblock %}
 </body>
