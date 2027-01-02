@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.conf import settings
+import os
 import sys
 import platform
 from django.db import connection
@@ -237,29 +238,39 @@ def _build_dynamic_login_account_groups():
     }
 
 
-# Server-run-scoped lock for the Quick-Fill Demo Accounts panel on /accounts/login/.
-# Starts locked on every server boot; once unlocked with passcode "123", it stays
-# unlocked across logins, logouts, and page refreshes until the server restarts.
-DEMO_PANEL_PASSCODE = "123"
-_DEMO_PANEL_UNLOCKED_FOR_SERVER_RUN = False
+# Session-scoped & environment-configurable lock for the Quick-Fill Demo Accounts panel
+# on /accounts/login/. Works reliably across multi-worker Gunicorn servers (Render) and
+# prevents one user's unlock from exposing the demo list to other public visitors.
+DEMO_PANEL_SESSION_KEY = '_caqa_demo_panel_unlocked'
 
 
-def is_demo_panel_unlocked():
-    return _DEMO_PANEL_UNLOCKED_FOR_SERVER_RUN
+def get_demo_panel_passcode():
+    env_code = os.environ.get('DEMO_PANEL_PASSCODE', '').strip()
+    if env_code:
+        return env_code
+    return "123" if settings.DEBUG else "CAQA-2026#Admin"
 
 
-def unlock_demo_panel():
-    global _DEMO_PANEL_UNLOCKED_FOR_SERVER_RUN
-    _DEMO_PANEL_UNLOCKED_FOR_SERVER_RUN = True
+def is_demo_panel_unlocked(request=None):
+    if request is not None and hasattr(request, 'session'):
+        return bool(request.session.get(DEMO_PANEL_SESSION_KEY, False))
+    return False
 
 
-def lock_demo_panel():
-    global _DEMO_PANEL_UNLOCKED_FOR_SERVER_RUN
-    _DEMO_PANEL_UNLOCKED_FOR_SERVER_RUN = False
+def unlock_demo_panel(request=None):
+    if request is not None and hasattr(request, 'session'):
+        request.session[DEMO_PANEL_SESSION_KEY] = True
+        request.session.modified = True
 
 
-def _build_login_page_context(demo_unlock_error=None):
-    unlocked = is_demo_panel_unlocked()
+def lock_demo_panel(request=None):
+    if request is not None and hasattr(request, 'session'):
+        request.session.pop(DEMO_PANEL_SESSION_KEY, None)
+        request.session.modified = True
+
+
+def _build_login_page_context(request=None, demo_unlock_error=None):
+    unlocked = is_demo_panel_unlocked(request)
     if unlocked:
         ctx = _build_dynamic_login_account_groups()
         ctx['demo_panel_unlocked'] = True
@@ -279,19 +290,24 @@ def login_view(request):
         action = request.POST.get('action', '').strip()
 
         if action == 'unlock_demo_panel':
+            import hmac
             passcode = request.POST.get('demo_passcode', '').strip()
-            if passcode == DEMO_PANEL_PASSCODE:
-                unlock_demo_panel()
-                messages.success(request, "تم فتح قائمة الحسابات التجريبية بنجاح (تبقى مفتوحة طوال مدة تشغيل السيرفر الحالي).")
+            expected = get_demo_panel_passcode()
+            if passcode and hmac.compare_digest(passcode, expected):
+                unlock_demo_panel(request)
+                messages.success(request, "تم فتح قائمة الحسابات التجريبية لجلستك الحالية بنجاح.")
                 return redirect('accounts:login')
             return render(
                 request,
                 'accounts/login.html',
-                _build_login_page_context(demo_unlock_error="كلمة مرور فتح القائمة غير صحيحة. يرجى التحقق والمحاولة مجدداً."),
+                _build_login_page_context(
+                    request=request,
+                    demo_unlock_error="كلمة مرور فتح القائمة غير صحيحة. يرجى التحقق والمحاولة مجدداً.",
+                ),
             )
 
         if action == 'lock_demo_panel':
-            lock_demo_panel()
+            lock_demo_panel(request)
             messages.info(request, "تم قفل قائمة الحسابات التجريبية.")
             return redirect('accounts:login')
 
@@ -331,7 +347,7 @@ def login_view(request):
                     request=request
                 )
                 messages.error(request, f"هذا الحساب مقفل أمنياً ({existing_user.lock_reason or 'تجاوز محاولات الدخول'}). يرجى التواصل مع مدير النظام لفك القفل.")
-                return render(request, 'accounts/login.html', _build_login_page_context())
+                return render(request, 'accounts/login.html', _build_login_page_context(request))
 
         if existing_user and not existing_user.is_active:
             record_audit_log(
@@ -343,7 +359,7 @@ def login_view(request):
                 request=request
             )
             messages.error(request, "هذا الحساب غير مفعّل حالياً. يرجى التواصل مع مدير النظام لتفعيله.")
-            return render(request, 'accounts/login.html', _build_login_page_context())
+            return render(request, 'accounts/login.html', _build_login_page_context(request))
 
         user = authenticate(request, username=username, password=password)
         if user is not None:
@@ -383,9 +399,10 @@ def login_view(request):
             )
             messages.error(request, "خطأ في اسم المستخدم أو كلمة المرور. يرجى التحقق وإعادة المحاولة.")
 
-    return render(request, 'accounts/login.html', _build_login_page_context())
+    return render(request, 'accounts/login.html', _build_login_page_context(request))
 
 def logout_view(request):
+    keep_demo_unlocked = bool(request.session.get(DEMO_PANEL_SESSION_KEY, False))
     if request.user.is_authenticated:
         record_audit_log(
             user=request.user,
@@ -396,6 +413,9 @@ def logout_view(request):
             request=request
         )
     logout(request)
+    if keep_demo_unlocked:
+        request.session[DEMO_PANEL_SESSION_KEY] = True
+        request.session.modified = True
     messages.info(request, "تم تسجيل الخروج بنجاح.")
     return redirect('accounts:login')
 

@@ -424,6 +424,7 @@
                     </li>
 
                     <!-- 4. التقييم واللجان والطعون -->
+                    {% if user.is_authenticated %}
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle {% if 'board-reviews' in request.path or 'grievances' in request.path or 'comparison' in request.path or 'external' in request.path or 'official-visits' in request.path %}active{% endif %}" href="#" id="reviewsDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="fa-solid fa-clipboard-check me-1"></i> التقييم والطعون
@@ -446,6 +447,7 @@
                             {% endif %}
                         </ul>
                     </li>
+                    {% endif %}
 
                     <!-- 5. الحوكمة والقرارات السيادية -->
                     <li class="nav-item dropdown">

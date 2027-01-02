@@ -17,8 +17,15 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         inst = Institution.objects.filter(name__icontains='صنعاء').first()
         if not inst:
-            self.stderr.write("Institution 'جامعة صنعاء' not found!")
-            return
+            inst = Institution.objects.create(
+                name='جامعة صنعاء',
+                name_en="Sana'a University",
+                code='UNIV-SANAA',
+                institution_type=Institution.InstitutionType.PUBLIC_UNIVERSITY,
+                governorate='صنعاء',
+                establishment_year=1970,
+            )
+            self.stdout.write(self.style.SUCCESS("Created base institution 'جامعة صنعاء' automatically."))
 
         Deg = AcademicProgram.DegreeLevel
         Sys = AcademicProgram.StudySystem
