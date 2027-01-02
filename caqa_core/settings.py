@@ -1,5 +1,7 @@
+import importlib.util
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -12,6 +14,20 @@ if allowed_hosts_env:
     ALLOWED_HOSTS = [h.strip() for h in allowed_hosts_env.split(',') if h.strip()]
 else:
     ALLOWED_HOSTS = ['*'] if DEBUG else ['127.0.0.1', 'localhost']
+
+RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME', '').strip()
+if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
+]
+if RENDER_EXTERNAL_HOSTNAME:
+    _render_origin = f'https://{RENDER_EXTERNAL_HOSTNAME}'
+    if _render_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_render_origin)
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -34,8 +50,11 @@ INSTALLED_APPS = [
     'apps.assistant',
 ]
 
+_HAS_WHITENOISE = importlib.util.find_spec('whitenoise') is not None
+
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    *( ['whitenoise.middleware.WhiteNoiseMiddleware'] if _HAS_WHITENOISE else [] ),
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -69,12 +88,44 @@ TEMPLATES = [
 WSGI_APPLICATION = 'caqa_core.wsgi.application'
 
 # ==============================================================================
-# Database Configuration (PostgreSQL Production-Ready / SQLite Local Fallback)
+# Database Configuration (DATABASE_URL / Neon PostgreSQL / SQLite Local Fallback)
 # ==============================================================================
+_database_url = os.environ.get('DATABASE_URL', '').strip()
 _db_engine_env = os.environ.get('DB_ENGINE', '').strip().lower()
 _pg_name = os.environ.get('POSTGRES_DB', '').strip()
 
-if _db_engine_env in ('postgres', 'postgresql', 'pgsql') or _pg_name:
+if _database_url:
+    if importlib.util.find_spec('dj_database_url') is not None:
+        import dj_database_url
+        DATABASES = {
+            'default': dj_database_url.parse(
+                _database_url,
+                conn_max_age=int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+                conn_health_checks=True,
+                ssl_require=os.environ.get('DB_SSL_REQUIRE', 'True').lower() in ('true', '1'),
+            )
+        }
+    else:
+        _parsed = urlparse(_database_url)
+        _qs = parse_qs(_parsed.query)
+        _pg_opts = {
+            'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '10')),
+            'sslmode': (_qs.get('sslmode', ['require'])[0] or 'require'),
+        }
+        DATABASES = {
+            'default': {
+                'ENGINE': 'django.db.backends.postgresql',
+                'NAME': _parsed.path.lstrip('/'),
+                'USER': _parsed.username or '',
+                'PASSWORD': _parsed.password or '',
+                'HOST': _parsed.hostname or '127.0.0.1',
+                'PORT': str(_parsed.port or 5432),
+                'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+                'CONN_HEALTH_CHECKS': True,
+                'OPTIONS': _pg_opts,
+            }
+        }
+elif _db_engine_env in ('postgres', 'postgresql', 'pgsql') or _pg_name:
     _pg_options = {'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '10'))}
     _pg_sslmode = os.environ.get('DB_SSLMODE', '').strip()
     if _pg_sslmode:
@@ -151,6 +202,7 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_HTTPONLY = False  # Allows standard AJAX CSRF reading
 
 # SSL & HTTPS configurations (Driven by environment variables for production readiness)
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 ENABLE_SSL = os.environ.get('DJANGO_ENABLE_SSL', 'False').lower() in ('true', '1')
 if ENABLE_SSL and not DEBUG:
     SECURE_SSL_REDIRECT = True
@@ -174,6 +226,15 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+if _HAS_WHITENOISE and not DEBUG:
+    STORAGES = {
+        'default': {
+            'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        },
+        'staticfiles': {
+            'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage',
+        },
+    }
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'

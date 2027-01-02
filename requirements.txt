@@ -1,7 +1,15 @@
-Django>=4.2,<6.0
-qrcode[pil]>=7.4.2
+# Core Django & CAQA Portal Runtime Dependencies (Render + Neon PostgreSQL ready)
+Django==5.0.14
 Pillow>=10.0.0
-# Production Database, Cache & WSGI Server (install when deploying to PostgreSQL/Redis server)
+qrcode[pil]>=7.4.2
+fpdf2>=2.8.0
+fonttools>=4.50.0
+python-dateutil>=2.9.0
+tzdata>=2024.1
+
+# Production WSGI Server, Static Files & Cloud Database (Render + Neon PostgreSQL)
+gunicorn>=22.0.0
+whitenoise>=6.7.0
+dj-database-url>=2.2.0
 psycopg[binary]>=3.2.0
 redis>=5.0.0
-gunicorn>=22.0.0

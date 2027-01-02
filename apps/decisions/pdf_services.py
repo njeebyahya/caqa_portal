@@ -64,13 +64,27 @@ def generate_official_certificate_pdf(cert: AccreditationCertificate, request=No
     pdf = CertificatePDF()
     pdf.add_page()
 
-    # Fonts (Windows Arial Unicode + Georgia Italic for English elegance when present)
-    font_path = 'C:/Windows/Fonts/arial.ttf'
-    font_bold_path = 'C:/Windows/Fonts/arialbd.ttf'
+    # Cross-platform Arabic-capable Unicode fonts (Windows Arial -> Bundled DejaVuSans -> Linux System DejaVuSans)
+    from django.conf import settings as _dj_settings
+    bundled_regular = os.path.join(str(_dj_settings.BASE_DIR), 'static', 'fonts', 'DejaVuSans.ttf')
+    bundled_bold = os.path.join(str(_dj_settings.BASE_DIR), 'static', 'fonts', 'DejaVuSans-Bold.ttf')
+
+    regular_candidates = [
+        'C:/Windows/Fonts/arial.ttf',
+        bundled_regular,
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+    ]
+    bold_candidates = [
+        'C:/Windows/Fonts/arialbd.ttf',
+        bundled_bold,
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+    ]
+    font_path = next((p for p in regular_candidates if os.path.exists(p)), bundled_regular)
+    font_bold_path = next((p for p in bold_candidates if os.path.exists(p)), font_path)
     georgia_it_path = 'C:/Windows/Fonts/georgiai.ttf'
     georgia_bi_path = 'C:/Windows/Fonts/georgiaz.ttf'
-    if not os.path.exists(font_bold_path):
-        font_bold_path = font_path
 
     pdf.add_font('ArialUni', '', font_path)
     pdf.add_font('ArialUniBold', '', font_bold_path)

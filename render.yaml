@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: caqa-portal
+    runtime: python
+    plan: free
+    branch: main
+    autoDeploy: true
+    buildCommand: "bash build.sh"
+    startCommand: "gunicorn caqa_core.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 120"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.4"
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ENABLE_SSL
+        value: "True"
+      - key: AUTO_SEED_ON_EMPTY_DB
+        value: "True"
+      - key: DATABASE_URL
+        sync: false
