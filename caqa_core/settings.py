@@ -95,16 +95,19 @@ _db_engine_env = os.environ.get('DB_ENGINE', '').strip().lower()
 _pg_name = os.environ.get('POSTGRES_DB', '').strip()
 
 if _database_url:
+    _is_pooled_neon = '-pooler.' in _database_url
+    _default_conn_max_age = '0' if _is_pooled_neon else '60'
     if importlib.util.find_spec('dj_database_url') is not None:
         import dj_database_url
-        DATABASES = {
-            'default': dj_database_url.parse(
-                _database_url,
-                conn_max_age=int(os.environ.get('DB_CONN_MAX_AGE', '60')),
-                conn_health_checks=True,
-                ssl_require=os.environ.get('DB_SSL_REQUIRE', 'True').lower() in ('true', '1'),
-            )
-        }
+        _db_cfg = dj_database_url.parse(
+            _database_url,
+            conn_max_age=int(os.environ.get('DB_CONN_MAX_AGE', _default_conn_max_age)),
+            conn_health_checks=True,
+            ssl_require=os.environ.get('DB_SSL_REQUIRE', 'True').lower() in ('true', '1'),
+        )
+        if _is_pooled_neon:
+            _db_cfg['DISABLE_SERVER_SIDE_CURSORS'] = True
+        DATABASES = {'default': _db_cfg}
     else:
         _parsed = urlparse(_database_url)
         _qs = parse_qs(_parsed.query)
@@ -112,19 +115,20 @@ if _database_url:
             'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '10')),
             'sslmode': (_qs.get('sslmode', ['require'])[0] or 'require'),
         }
-        DATABASES = {
-            'default': {
-                'ENGINE': 'django.db.backends.postgresql',
-                'NAME': _parsed.path.lstrip('/'),
-                'USER': _parsed.username or '',
-                'PASSWORD': _parsed.password or '',
-                'HOST': _parsed.hostname or '127.0.0.1',
-                'PORT': str(_parsed.port or 5432),
-                'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
-                'CONN_HEALTH_CHECKS': True,
-                'OPTIONS': _pg_opts,
-            }
+        _db_cfg = {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': _parsed.path.lstrip('/'),
+            'USER': _parsed.username or '',
+            'PASSWORD': _parsed.password or '',
+            'HOST': _parsed.hostname or '127.0.0.1',
+            'PORT': str(_parsed.port or 5432),
+            'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', _default_conn_max_age)),
+            'CONN_HEALTH_CHECKS': True,
+            'OPTIONS': _pg_opts,
         }
+        if _is_pooled_neon:
+            _db_cfg['DISABLE_SERVER_SIDE_CURSORS'] = True
+        DATABASES = {'default': _db_cfg}
 elif _db_engine_env in ('postgres', 'postgresql', 'pgsql') or _pg_name:
     _pg_options = {'connect_timeout': int(os.environ.get('DB_CONNECT_TIMEOUT', '10'))}
     _pg_sslmode = os.environ.get('DB_SSLMODE', '').strip()

@@ -2,6 +2,7 @@ services:
   - type: web
     name: caqa-portal
     runtime: python
+    region: frankfurt
     plan: free
     branch: main
     autoDeploy: true
