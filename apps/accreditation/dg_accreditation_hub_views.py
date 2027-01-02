@@ -541,8 +541,13 @@ def dg_accreditation_hub_dashboard(request):
     )
 
     # =========================================================================
-    # القسم 3: اتفاقيات التقييم والاعتماد (المرحلة 1)
+    # القسم 3: طلبات الاعتماد المحالة للفحص والتوقيع + اتفاقيات الدعم الفني (المرحلة 1)
     # =========================================================================
+    dg_phase1_apps_to_review = list(
+        AccreditationApplication.objects.filter(
+            status=ApplicationStatus.PENDING_DG_APPLICATION_REVIEW
+        ).select_related('institution', 'college', 'program', 'chairman_referred_to_dg_by').order_by('-updated_at')
+    )
     dg_phase1_agreements_pending = list(
         AccreditationApplication.objects.filter(
             status=ApplicationStatus.PENDING_AGREEMENT_PREPARATION
@@ -656,7 +661,7 @@ def dg_accreditation_hub_dashboard(request):
         + len(dg_phase5_visit_plan_pending)
         + dg_panel_objected_count
     )
-    sec3_badge = len(dg_phase1_agreements_pending)
+    sec3_badge = len(dg_phase1_apps_to_review) + len(dg_phase1_agreements_pending)
     sec4_badge = len(pending_registry_certs) + len(sec4_opening_pending)
     sec5_badge = dg_active_complaints_count
 
@@ -763,6 +768,7 @@ def dg_accreditation_hub_dashboard(request):
         'dg_panel_objection_proposals': dg_panel_objection_proposals,
         'dg_official_visits': dg_official_visits,
         # Section 3
+        'dg_phase1_apps_to_review': dg_phase1_apps_to_review,
         'dg_phase1_agreements_pending': dg_phase1_agreements_pending,
         'dg_phase1_recent_agreements': dg_phase1_recent_agreements,
         # Section 4

@@ -151,13 +151,13 @@
             <div class="card-body p-4">
                 <ul class="nav nav-pills mb-4 gap-2" id="logoModeTabs" role="tablist">
                     <li class="nav-item" role="presentation">
-                        <button class="nav-link active fw-bold" data-bs-toggle="pill" data-bs-target="#pane-logo-preset" type="button">
-                            <i class="fa-solid fa-wand-magic-sparkles me-1"></i> إنشاء واختيار من المعرض (6 قوالب)
+                        <button class="nav-link {% if active_target.prefer_upload %}active{% endif %} fw-bold" data-bs-toggle="pill" data-bs-target="#pane-logo-upload" type="button">
+                            <i class="fa-solid fa-upload me-1"></i> رفع صورة (PNG شفافة) من الجهاز
                         </button>
                     </li>
                     <li class="nav-item" role="presentation">
-                        <button class="nav-link fw-bold" data-bs-toggle="pill" data-bs-target="#pane-logo-upload" type="button">
-                            <i class="fa-solid fa-upload me-1"></i> رفع صورة شعار من الجهاز
+                        <button class="nav-link {% if not active_target.prefer_upload %}active{% endif %} fw-bold" data-bs-toggle="pill" data-bs-target="#pane-logo-preset" type="button">
+                            <i class="fa-solid fa-wand-magic-sparkles me-1"></i> إنشاء واختيار من المعرض (6 قوالب)
                         </button>
                     </li>
                     <li class="nav-item" role="presentation">
@@ -169,7 +169,7 @@
 
                 <div class="tab-content">
                     <!-- 1. معرض ومولّد الشعارات (6 قوالب) -->
-                    <div class="tab-pane fade show active" id="pane-logo-preset">
+                    <div class="tab-pane fade {% if not active_target.prefer_upload %}show active{% endif %}" id="pane-logo-preset">
                         <form method="POST" action="{% url 'accounts:save_entity_logo' %}">
                             {% csrf_token %}
                             <input type="hidden" name="entity_scope" value="{{ active_target.scope }}">
@@ -227,7 +227,7 @@
                     </div>
 
                     <!-- 2. رفع شعار من الجهاز -->
-                    <div class="tab-pane fade" id="pane-logo-upload">
+                    <div class="tab-pane fade {% if active_target.prefer_upload %}show active{% endif %}" id="pane-logo-upload">
                         <form method="POST" action="{% url 'accounts:save_entity_logo' %}" enctype="multipart/form-data">
                             {% csrf_token %}
                             <input type="hidden" name="entity_scope" value="{{ active_target.scope }}">
@@ -235,18 +235,40 @@
                             <input type="hidden" name="logo_mode" value="UPLOAD">
 
                             <div class="mb-3">
-                                <label class="form-label fw-bold small">اختر ملف الشعار الرسمي من جهازك:</label>
+                                <label class="form-label fw-bold small">اختر ملف الصورة (PNG شفافة مفضّلة) من جهازك:</label>
                                 <input type="file" name="logo_file" class="form-control" accept=".png,.jpg,.jpeg,.webp,.svg" required>
                                 <div class="form-text">
-                                    يُفضل صورة مربعة بخلفية شفافة (PNG أو SVG) بدقة عالية للطباعة — الحد الأقصى 3 ميجابايت.
+                                    يُفضل صورة بخلفية شفافة (PNG أو SVG) بدقة عالية للطباعة على شهادات الاعتماد والدرع التذكاري — الحد الأقصى 3 ميجابايت.
                                 </div>
                             </div>
                             <div class="text-end">
                                 <button type="submit" class="btn btn-primary fw-bold px-4">
-                                    <i class="fa-solid fa-cloud-arrow-up me-1"></i> رفع واعتماد الشعار
+                                    <i class="fa-solid fa-cloud-arrow-up me-1"></i> رفع واعتماد الصورة الرسمية
                                 </button>
                             </div>
                         </form>
+
+                        {% if active_target.scope == 'CHAIRMAN_SIGNATURE' %}
+                        <hr class="my-4">
+                        <form method="POST" action="{% url 'accounts:save_entity_logo' %}" class="bg-light p-3 rounded border">
+                            {% csrf_token %}
+                            <input type="hidden" name="entity_scope" value="CHAIRMAN_SIGNATURE">
+                            <input type="hidden" name="entity_id" value="0">
+                            <input type="hidden" name="logo_mode" value="META_ONLY">
+                            <label class="form-label fw-bold small">
+                                <i class="fa-solid fa-language text-primary me-1"></i>
+                                اسم رئيس المجلس بالإنجليزية (يظهر في العمود الإنجليزي من شهادة الاعتماد):
+                            </label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" name="chairman_name_en" dir="ltr" class="form-control"
+                                       value="{{ active_target.chairman_name_en }}"
+                                       placeholder="e.g. Prof. Ahmed Ghaleb Al-Haboob">
+                                <button type="submit" class="btn btn-outline-primary fw-bold">
+                                    <i class="fa-solid fa-floppy-disk me-1"></i> حفظ الاسم الإنجليزي
+                                </button>
+                            </div>
+                        </form>
+                        {% endif %}
                     </div>
 
                     <!-- 3. تنزيل مباشر من رابط على الإنترنت -->

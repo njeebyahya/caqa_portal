@@ -6,13 +6,14 @@
 {% block extra_css %}
 <style>
     .registry-hero {
-        background: linear-gradient(135deg, #091a29 0%, #0b6848 60%, #148a60 100%);
+        background: linear-gradient(135deg, #0B1728 0%, #10243A 55%, #1D4ED8 100%);
         color: #ffffff;
-        border-radius: 18px;
+        border-radius: 20px;
+        border-bottom: 2.5px solid var(--caqa-gold);
         padding: 2.5rem 2rem;
         position: relative;
         overflow: hidden;
-        box-shadow: 0 10px 30px rgba(11, 104, 72, 0.25);
+        box-shadow: 0 14px 36px rgba(11, 23, 40, 0.28);
     }
     .registry-hero::after {
         content: "";
@@ -21,26 +22,28 @@
         left: -10%;
         width: 450px;
         height: 450px;
-        background: radial-gradient(circle, rgba(196, 154, 69, 0.18) 0%, transparent 70%);
+        background: radial-gradient(circle, rgba(214, 179, 106, 0.22) 0%, transparent 70%);
         pointer-events: none;
     }
     .stat-box {
-        background: rgba(255, 255, 255, 0.12);
-        backdrop-filter: blur(8px);
+        background: rgba(255, 255, 255, 0.11);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
         border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 12px;
+        border-radius: 14px;
         padding: 1rem 0.75rem;
         text-align: center;
-        transition: transform 0.2s, background 0.2s;
+        transition: transform 0.2s, background 0.2s, border-color 0.2s;
     }
     .stat-box:hover {
         transform: translateY(-3px);
-        background: rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.17);
+        border-color: rgba(214, 179, 106, 0.5);
     }
     .stat-number {
         font-size: 1.9rem;
         font-weight: 800;
-        color: #f7d070;
+        color: #F2D28B;
         line-height: 1;
         margin-bottom: 0.3rem;
     }
@@ -53,36 +56,37 @@
     .nav-pills-registry .nav-link {
         font-size: 0.98rem;
         font-weight: 700;
-        color: #334155 !important;
-        border: 2px solid #e2e8f0;
-        border-radius: 10px;
+        color: var(--caqa-text-primary) !important;
+        border: 1.5px solid var(--caqa-glass-border-outer);
+        border-radius: 12px;
         padding: 0.7rem 1.25rem;
         margin-inline-end: 0.6rem;
         margin-bottom: 0.5rem;
-        background: #ffffff;
+        background: var(--caqa-glass-bg-strong);
         transition: all 0.2s;
     }
     .nav-pills-registry .nav-link:hover {
-        border-color: var(--primary-emerald);
-        color: var(--primary-emerald) !important;
-        background: #f8fafc;
+        border-color: var(--caqa-royal);
+        color: var(--caqa-royal) !important;
     }
     .nav-pills-registry .nav-link.active {
-        background: linear-gradient(135deg, #0b6848 0%, #148a60 100%) !important;
+        background: linear-gradient(135deg, #10243A 0%, #2563EB 100%) !important;
         color: #ffffff !important;
-        border-color: #0b6848;
-        box-shadow: 0 4px 12px rgba(11, 104, 72, 0.25);
+        border-color: transparent;
+        box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
     }
     .inst-card {
-        border: 1px solid #e2e8f0;
-        border-radius: 14px;
-        transition: transform 0.25s, box-shadow 0.25s;
-        background: #ffffff;
+        border: 1px solid var(--caqa-glass-border-outer);
+        border-radius: 16px;
+        transition: transform 0.25s, box-shadow 0.25s, border-color 0.25s;
+        background: var(--caqa-glass-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
     }
     .inst-card:hover {
         transform: translateY(-4px);
-        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08);
-        border-color: #cbd5e1;
+        box-shadow: var(--caqa-shadow-lg);
+        border-color: rgba(37, 99, 235, 0.35);
     }
     .verified-badge {
         background: linear-gradient(135deg, #059669 0%, #10b981 100%);
@@ -128,9 +132,9 @@
         font-weight: 600;
     }
     .cert-verify-box {
-        background: #ffffff;
-        border-radius: 16px;
-        border: 2px dashed #0b6848;
+        background: var(--caqa-glass-bg-strong);
+        border-radius: 18px;
+        border: 2px dashed rgba(37, 99, 235, 0.45);
         padding: 2.25rem 2rem;
     }
     @media print {
@@ -150,8 +154,8 @@
             <div class="col-lg-7">
                 <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
                     {% if council_logo_url %}
-                    <div class="bg-white rounded-3 p-2 shadow-sm d-flex align-items-center justify-content-center" style="width: 64px; height: 64px;">
-                        <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد الأكاديمي" style="max-width: 54px; max-height: 54px; object-fit: contain;">
+                    <div class="d-flex align-items-center justify-content-center">
+                        <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد الأكاديمي" style="height: 76px; width: auto; object-fit: contain; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.35));">
                     </div>
                     {% endif %}
                     {% if mohe_logo_url %}

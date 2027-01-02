@@ -143,6 +143,8 @@ def chairman_hub_dashboard(request):
     ch_phase1_apps = list(
         AccreditationApplication.objects.filter(
             status__in=[
+                ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG,
+                ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN,
                 ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
                 ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
                 ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,

@@ -19,6 +19,8 @@ from django.utils import timezone
 
 from apps.accounts.models import record_audit_log
 from apps.institutions.models import (
+    College,
+    CollegeQAUnitProfile,
     InstitutionQACenterProfile,
     ProgramLearningOutcome,
     InternalImprovementPlanItem,
@@ -140,11 +142,56 @@ def build_internal_qa_snapshot(institution, program=None, application=None):
         or improvement_count > 0
     )
 
+    # Scope-aware College QA Unit awareness (معيار 8-2 / 9-1)
+    scoped_college = None
+    if program is not None:
+        scoped_college = getattr(program, 'college', None)
+    elif application is not None and getattr(application, 'college_id', None):
+        scoped_college = application.college
+
+    college_unit_profile = (
+        CollegeQAUnitProfile.objects.filter(college=scoped_college).first()
+        if scoped_college is not None else None
+    )
+    total_colleges_count = College.objects.filter(institution=institution).count()
+    approved_college_units_count = CollegeQAUnitProfile.objects.filter(
+        college__institution=institution,
+        center_review_status=CollegeQAUnitProfile.CenterReviewStatus.APPROVED_BY_CENTER,
+    ).count()
+
+    if scoped_college is not None and program is None:
+        # اعتماد مؤسسي على مستوى كلية مستقلة
+        pilos_scoped_qs = pilos_all_qs.filter(program__college=scoped_college)
+        pilos_list = list(pilos_scoped_qs[:12])
+        pilos_count = pilos_scoped_qs.count()
+        pilo_domain_counts = {
+            code: pilos_scoped_qs.filter(domain=code).count()
+            for code, _ in ProgramLearningOutcome.OutcomeDomain.choices
+        }
+        from django.db.models import Q as _Q
+        imp_scoped_qs = imp_all_qs.filter(
+            _Q(college=scoped_college) | _Q(program__college=scoped_college) | _Q(scope_level=InternalImprovementPlanItem.ScopeLevel.INSTITUTIONAL)
+        )
+        improvement_list = list(imp_scoped_qs[:10])
+        improvement_count = imp_scoped_qs.count()
+        improvement_completed = imp_scoped_qs.filter(status=InternalImprovementPlanItem.ItemStatus.COMPLETED).count()
+        improvement_in_progress = imp_scoped_qs.filter(status=InternalImprovementPlanItem.ItemStatus.IN_PROGRESS).count()
+
+    target_hub_url = (
+        reverse('institutions:college_internal_qa_hub', args=[institution.pk, scoped_college.pk])
+        if scoped_college is not None
+        else reverse('institutions:internal_qa_hub', args=[institution.pk])
+    )
+
     return {
         'institution': institution,
+        'college': scoped_college,
         'program': program,
         'profile_saved': profile_saved,
         'qa_profile': qa_profile,
+        'college_unit_profile': college_unit_profile,
+        'total_colleges_count': total_colleges_count,
+        'approved_college_units_count': approved_college_units_count,
         'units_list': qa_profile.units_list,
         'active_units_count': qa_profile.active_units_count if profile_saved else 0,
         'units_compliance_pct': qa_profile.compliance_percent if profile_saved else 0,
@@ -162,7 +209,8 @@ def build_internal_qa_snapshot(institution, program=None, application=None):
         'readiness_badge_class': readiness_badge_class,
         'has_any_syncable_data': has_any_syncable_data,
         'synced_checklist_count': synced_checklist_count,
-        'hub_url': reverse('institutions:internal_qa_hub', args=[institution.pk]),
+        'hub_url': target_hub_url,
+        'university_hub_url': reverse('institutions:internal_qa_hub', args=[institution.pk]),
     }
 
 

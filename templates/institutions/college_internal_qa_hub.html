@@ -1,0 +1,445 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}وحدة ضمان الجودة — {{ college.name }} ({{ institution.name }}){% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <!-- College QA Executive Banner -->
+    <div class="card border-0 shadow-sm mb-3 text-white" style="background: linear-gradient(135deg, #0B1728 0%, #10243A 55%, #0E7490 100%);">
+        <div class="card-body py-3 px-4 d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <div class="small text-white-50 fw-semibold mb-1">
+                    <i class="fa-solid fa-landmark text-warning me-1"></i>
+                    نظام ضمان الجودة الداخلي على مستوى الكلية (معيار 8-2 البرامجي ص19 • معيار 9-1 المؤسسي ص22)
+                </div>
+                <h4 class="fw-bold mb-1">
+                    <i class="fa-solid fa-award text-warning me-2"></i>
+                    {{ unit_profile.unit_name }} — {{ college.name }}
+                </h4>
+                <p class="mb-0 small text-white-75">
+                    تابعة لـ <strong>{{ institution.name }}</strong> • نطاق معزول لبرامج وأقسام وخطط تحسين هذه الكلية فقط تحت إشراف مركز التطوير وضمان الجودة بالجامعة.
+                </p>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <div class="bg-white bg-opacity-10 rounded px-3 py-2 text-center border border-white border-opacity-25">
+                    <div class="small text-white-75">جاهزية الكلية</div>
+                    <div class="fs-5 fw-bold text-warning">{{ college_readiness_pct }}%</div>
+                </div>
+                <div class="bg-white bg-opacity-10 rounded px-3 py-2 text-center border border-white border-opacity-25">
+                    <div class="small text-white-75">اعتماد مركز الجامعة</div>
+                    <div class="small fw-bold text-white">{{ unit_profile.get_center_review_status_display }}</div>
+                </div>
+                <div class="d-flex flex-column gap-1">
+                    <a href="{% url 'institutions:internal_qa_report_print' institution.pk %}?college_id={{ college.pk }}" target="_blank" class="btn btn-warning btn-sm text-dark fw-bold">
+                        <i class="fa-solid fa-print me-1"></i> طباعة ملف جودة الكلية A4
+                    </a>
+                    {% if is_univ_mgr %}
+                    <a href="{% url 'institutions:internal_qa_hub' institution.pk %}?tab=colleges" class="btn btn-light btn-sm fw-bold">
+                        <i class="fa-solid fa-building-columns me-1"></i> العودة لمركز جودة الجامعة
+                    </a>
+                    {% else %}
+                    <a href="{% url 'institutions:internal_qa_hub' institution.pk %}?view=center" class="btn btn-outline-light btn-sm fw-bold">
+                        <i class="fa-solid fa-eye me-1"></i> الاطلاع على مركز الجامعة (قراءة)
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reference Umbrella Card: University QA Center (Read-Only for College Users) -->
+    <div class="card border-0 shadow-sm mb-3 border-start border-4 border-primary">
+        <div class="card-body py-2 px-3 small d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <span class="badge bg-primary me-1">المظلة الجامعية (قرار 16/2020 — للقراءة فقط)</span>
+                <strong>{{ qa_profile.center_name|default:"مركز التطوير وضمان الجودة بالجامعة" }}</strong>
+                — الوحدات الـ 5 المفعّلة: <strong>{% if qa_profile %}{{ qa_profile.active_units_count }}/5 ({{ qa_profile.compliance_percent }}%){% else %}0/5{% endif %}</strong>
+                {% if qa_profile and qa_profile.establishment_decree_number %} | رقم القرار: <span class="font-monospace">{{ qa_profile.establishment_decree_number }}</span>{% endif %}
+            </div>
+            <div class="text-muted">تُدار وتُعدّل حصراً من عميد مركز ضمان الجودة بالجامعة</div>
+        </div>
+    </div>
+
+    <!-- Navigation Tabs (Bootstrap instant tabs + server active_tab sync) -->
+    <ul class="nav nav-pills gap-2 mb-3" id="iqaCollegeTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link {% if active_tab != 'pilos' and active_tab != 'plan' %}active{% endif %}" id="btn-col-unit" data-bs-toggle="pill" data-bs-target="#pane-col-unit" type="button" role="tab">
+                <i class="fa-solid fa-id-card me-1"></i> 1. ملف وحدة الجودة بالكلية والمصادقة
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link {% if active_tab == 'pilos' %}active{% endif %}" id="btn-col-pilos" data-bs-toggle="pill" data-bs-target="#pane-col-pilos" type="button" role="tab">
+                <i class="fa-solid fa-graduation-cap me-1"></i> 2. مصفوفة PILOs لبرامج الكلية (ص41)
+                <span class="badge bg-light text-dark ms-1">{{ pilos|length }}</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link {% if active_tab == 'plan' %}active{% endif %}" id="btn-col-plan" data-bs-toggle="pill" data-bs-target="#pane-col-plan" type="button" role="tab">
+                <i class="fa-solid fa-list-check me-1"></i> 3. خطة التحسين للكلية والبرامج (7 أعمدة ص51)
+                <span class="badge bg-light text-dark ms-1">{{ improvement_items|length }}</span>
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="iqaCollegeTabContent">
+    <!-- ====================================================================== -->
+    <!-- TAB 1: College QA Unit Profile + Dean Endorsement + Center Review      -->
+    <!-- ====================================================================== -->
+    <div class="tab-pane fade {% if active_tab != 'pilos' and active_tab != 'plan' %}show active{% endif %}" id="pane-col-unit" role="tabpanel">
+    <div class="row g-3">
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span><i class="fa-solid fa-school-flag me-2 text-warning"></i> بيانات وحدة ضمان الجودة بالكلية ولجان الأقسام العلمية</span>
+                    <span class="badge bg-warning text-dark">الاستيفاء: {{ unit_profile.compliance_percent }}%</span>
+                </div>
+                <div class="card-body small">
+                    <form method="post" action="{% url 'institutions:save_college_qa_unit' institution.pk college.pk %}" enctype="multipart/form-data">
+                        {% csrf_token %}
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-5">
+                                <label class="form-label fw-bold mb-1">مسمى وحدة الجودة بالكلية</label>
+                                <input type="text" name="unit_name" class="form-control form-control-sm" value="{{ unit_profile.unit_name }}" {% if not can_edit_college %}disabled{% endif %}>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold mb-1">رئيس / مسؤول وحدة الجودة بالكلية</label>
+                                <input type="text" name="coordinator_name" class="form-control form-control-sm" value="{{ unit_profile.coordinator_name }}" {% if not can_edit_college %}disabled{% endif %}>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">رقم قرار التشكيل</label>
+                                <input type="text" name="establishment_decree_number" class="form-control form-control-sm" value="{{ unit_profile.establishment_decree_number }}" {% if not can_edit_college %}disabled{% endif %}>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold mb-1">تاريخ تشكيل الوحدة</label>
+                                <input type="date" name="establishment_date" class="form-control form-control-sm" value="{{ unit_profile.establishment_date|date:'Y-m-d' }}" {% if not can_edit_college %}disabled{% endif %}>
+                            </div>
+                            <div class="col-md-8">
+                                <label class="form-label fw-bold mb-1">مرفق قرار تشكيل وحدة الجودة بالكلية (PDF/صورة)</label>
+                                <div class="d-flex gap-2 align-items-center">
+                                    {% if can_edit_college %}<input type="file" name="decree_document_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg">{% endif %}
+                                    {% if unit_profile.decree_document_file %}
+                                    <a href="{{ unit_profile.decree_document_file.url }}" target="_blank" class="btn btn-outline-primary btn-sm text-nowrap">عرض القرار</a>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="border rounded p-2 mb-3">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" name="department_committees_active" value="1" id="chkDeptComm" {% if unit_profile.department_committees_active %}checked{% endif %} {% if not can_edit_college %}disabled{% endif %}>
+                                <label class="form-check-label fw-bold" for="chkDeptComm">تفعيل لجان ومنسقي ضمان الجودة في الأقسام العلمية بالكلية (معيار 8-2)</label>
+                            </div>
+                            <textarea name="department_committees_summary" rows="2" class="form-control form-control-sm" placeholder="أسماء منسقي الجودة ولجان التقويم الذاتي في الأقسام العلمية بالكلية..." {% if not can_edit_college %}disabled{% endif %}>{{ unit_profile.department_committees_summary }}</textarea>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label fw-bold mb-1">الخطة السنوية والفصلية لأنشطة وحدة الجودة بالكلية</label>
+                            <textarea name="annual_plan_summary" rows="2" class="form-control form-control-sm" placeholder="ورش العمل، تقييم المقررات، استطلاعات الطلبة، المراجعة الداخلية..." {% if not can_edit_college %}disabled{% endif %}>{{ unit_profile.annual_plan_summary }}</textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold mb-1">ملخص تقارير التقويم الذاتي الدوري وتقييم المقررات بالكلية (معيار 8-2-4)</label>
+                            <textarea name="self_eval_reports_summary" rows="2" class="form-control form-control-sm" placeholder="تحليل نتائج الطلبة، مواطن القوة والضعف في المقررات..." {% if not can_edit_college %}disabled{% endif %}>{{ unit_profile.self_eval_reports_summary }}</textarea>
+                        </div>
+
+                        {% if can_edit_college %}
+                        <button type="submit" class="btn btn-primary fw-bold px-4">
+                            <i class="fa-solid fa-floppy-disk me-1"></i> حفظ بيانات وحدة الجودة بالكلية
+                        </button>
+                        {% endif %}
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <!-- College Dean Endorsement Card -->
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-dark text-white fw-bold">
+                    <i class="fa-solid fa-stamp text-warning me-1"></i> مصادقة عميد الكلية والرفع للمركز
+                </div>
+                <div class="card-body small">
+                    {% if unit_profile.dean_endorsed %}
+                    <div class="alert alert-success py-2 mb-2">
+                        <strong>مصادق من عميد الكلية ✓</strong>
+                        <div>{{ unit_profile.dean_endorsed_by.get_full_name|default:unit_profile.dean_endorsed_by.username }} — {{ unit_profile.dean_endorsed_at|date:"Y-m-d H:i" }}</div>
+                        {% if unit_profile.dean_notes %}<div class="mt-1">{{ unit_profile.dean_notes }}</div>{% endif %}
+                    </div>
+                    {% else %}
+                    <div class="text-muted mb-2">بانتظار مصادقة عميد كلية ({{ college.name }}) على ملف الوحدة ورفعه لمركز ضمان الجودة بالجامعة.</div>
+                    {% endif %}
+                    {% if can_dean_endorse %}
+                    <form method="post" action="{% url 'institutions:dean_endorse_college_qa_unit' institution.pk college.pk %}">
+                        {% csrf_token %}
+                        <textarea name="dean_notes" rows="2" class="form-control form-control-sm mb-2" placeholder="توجيهات عميد الكلية عند المصادقة والرفع...">{{ unit_profile.dean_notes }}</textarea>
+                        <button type="submit" class="btn btn-success btn-sm w-100 fw-bold">
+                            <i class="fa-solid fa-signature me-1"></i> مصادقة عميد الكلية والرفع لمركز جودة الجامعة
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- University QA Center Approval Card -->
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-primary text-white fw-bold">
+                    <i class="fa-solid fa-check-double text-warning me-1"></i> اعتماد مركز جودة الجامعة
+                </div>
+                <div class="card-body small">
+                    <div class="mb-2">
+                        الحالة الحالية:
+                        <span class="badge {% if unit_profile.center_review_status == 'APPROVED_BY_CENTER' %}bg-success{% elif unit_profile.center_review_status == 'RETURNED_FOR_REVISION' %}bg-danger{% elif unit_profile.center_review_status == 'SUBMITTED_TO_CENTER' %}bg-primary{% else %}bg-secondary{% endif %}">
+                            {{ unit_profile.get_center_review_status_display }}
+                        </span>
+                    </div>
+                    {% if unit_profile.center_review_notes %}
+                    <div class="alert alert-light border py-2 mb-2">
+                        <strong>ملاحظات مركز جودة الجامعة:</strong> {{ unit_profile.center_review_notes }}
+                    </div>
+                    {% endif %}
+                    {% if can_center_review %}
+                    <form method="post" action="{% url 'institutions:center_review_college_qa_unit' institution.pk college.pk %}">
+                        {% csrf_token %}
+                        <textarea name="center_review_notes" rows="2" class="form-control form-control-sm mb-2" placeholder="توجيهات مركز التطوير وضمان الجودة بالجامعة...">{{ unit_profile.center_review_notes }}</textarea>
+                        <div class="d-flex gap-2">
+                            <button type="submit" name="decision" value="APPROVE" class="btn btn-success btn-sm flex-fill fw-bold">اعتماد الوحدة</button>
+                            <button type="submit" name="decision" value="RETURN" class="btn btn-outline-danger btn-sm flex-fill fw-bold">إرجاع بملاحظات</button>
+                        </div>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 2: College-Only PILOs Matrix (ص41)                                 -->
+    <!-- ====================================================================== -->
+    <div class="tab-pane fade {% if active_tab == 'pilos' %}show active{% endif %}" id="pane-col-pilos" role="tabpanel">
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-dark text-white fw-bold">
+            <i class="fa-solid fa-graduation-cap text-warning me-2"></i> 2. مصفوفة نواتج التعلم (PILOs — ص41) لبرامج {{ college.name }} فقط
+        </div>
+        <div class="card-body small">
+            {% if program_pilo_matrix %}
+            <div class="row g-2 mb-3">
+                {% for pm in program_pilo_matrix %}
+                <div class="col-md-4">
+                    <div class="border rounded p-2 h-100">
+                        <div class="fw-bold">{{ pm.program.name }} <span class="badge bg-primary float-end">{{ pm.covered_domains }}/4 مجالات</span></div>
+                        <div class="d-flex flex-wrap gap-1 mt-1">
+                            <span class="badge {% if pm.counts.KNOWLEDGE %}bg-success-subtle text-success border{% else %}bg-danger-subtle text-danger border{% endif %}">معرفة: {{ pm.counts.KNOWLEDGE }}</span>
+                            <span class="badge {% if pm.counts.COGNITIVE %}bg-success-subtle text-success border{% else %}bg-danger-subtle text-danger border{% endif %}">ذهنية: {{ pm.counts.COGNITIVE }}</span>
+                            <span class="badge {% if pm.counts.PROFESSIONAL %}bg-success-subtle text-success border{% else %}bg-danger-subtle text-danger border{% endif %}">مهنية: {{ pm.counts.PROFESSIONAL }}</span>
+                            <span class="badge {% if pm.counts.GENERAL %}bg-success-subtle text-success border{% else %}bg-danger-subtle text-danger border{% endif %}">عامة: {{ pm.counts.GENERAL }}</span>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if can_edit_college %}
+            <form method="post" action="{% url 'institutions:add_program_pilo' institution.pk %}" class="border rounded p-3 bg-light mb-3">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'institutions:college_internal_qa_hub' institution.pk college.pk %}?tab=pilos">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                        <select name="program_id" class="form-select form-select-sm" required>
+                            <option value="">— اختر برنامجاً من {{ college.name }} —</option>
+                            {% for p in programs %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <select name="domain" class="form-select form-select-sm" required>
+                            {% for v, l in pilo_domains %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2"><input type="text" name="code" class="form-control form-control-sm" placeholder="الرمز (K1/C1/P1/G1)" required></div>
+                    <div class="col-md-4"><input type="text" name="statement" class="form-control form-control-sm" placeholder="صياغة ناتج التعلم المستهدف *" required></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-3"><input type="text" name="teaching_strategies" class="form-control form-control-sm" placeholder="استراتيجيات التعليم والتعلم"></div>
+                    <div class="col-md-3"><input type="text" name="assessment_methods" class="form-control form-control-sm" placeholder="أساليب القياس والتقويم"></div>
+                    <div class="col-md-2"><input type="text" name="mapped_courses" class="form-control form-control-sm" placeholder="المقررات المحققة"></div>
+                    <div class="col-md-2"><input type="text" name="nars_alignment_ref" class="form-control form-control-sm" placeholder="مرجع NARS"></div>
+                    <div class="col-md-2"><button type="submit" class="btn btn-primary btn-sm w-100 fw-bold">حفظ PILO</button></div>
+                </div>
+            </form>
+            {% endif %}
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr><th>البرنامج</th><th>المجال (ص41)</th><th>الرمز</th><th>ناتج التعلم</th><th>التدريس والتقويم والمقررات</th><th>حالة الاعتماد</th>{% if can_edit_college %}<th>حذف</th>{% endif %}</tr>
+                    </thead>
+                    <tbody>
+                        {% for item in pilos %}
+                        <tr>
+                            <td class="fw-bold">{{ item.program.name }}</td>
+                            <td>{{ item.get_domain_display }}</td>
+                            <td class="font-monospace fw-bold">{{ item.code }}</td>
+                            <td>{{ item.statement }}</td>
+                            <td>{{ item.teaching_strategies|default:"—" }} / {{ item.assessment_methods|default:"—" }}{% if item.mapped_courses %}<div class="text-muted" style="font-size:.75rem;">{{ item.mapped_courses }}</div>{% endif %}</td>
+                            <td><span class="badge {% if item.review_status == 'APPROVED' %}bg-success{% elif item.review_status == 'NEEDS_REVISION' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ item.get_review_status_display }}</span></td>
+                            {% if can_edit_college %}
+                            <td class="text-center">
+                                <form method="post" action="{% url 'institutions:delete_program_pilo' institution.pk item.pk %}" onsubmit="return confirm('حذف هذا الناتج؟');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{% url 'institutions:college_internal_qa_hub' institution.pk college.pk %}?tab=pilos">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1"><i class="fa-solid fa-trash"></i></button>
+                                </form>
+                            </td>
+                            {% endif %}
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="7" class="text-center text-muted">لم تُضف نواتج تعلم لبرامج هذه الكلية بعد.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- TAB 3: College & Program 7-Column Improvement Plan (ص51)               -->
+    <!-- ====================================================================== -->
+    <div class="tab-pane fade {% if active_tab == 'plan' %}show active{% endif %}" id="pane-col-plan" role="tabpanel">
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-header bg-success text-white fw-bold">
+            <i class="fa-solid fa-list-check me-2"></i> 3. خطة التحسين الذاتية (7 أعمدة — ص51) الخاصة بـ {{ college.name }} وبرامجها
+        </div>
+        <div class="card-body small">
+            {% if can_edit_college %}
+            <form method="post" action="{% url 'institutions:add_internal_improvement_item' institution.pk %}" enctype="multipart/form-data" class="border rounded p-3 bg-light mb-3">
+                {% csrf_token %}
+                <input type="hidden" name="college_id" value="{{ college.pk }}">
+                <input type="hidden" name="next" value="{% url 'institutions:college_internal_qa_hub' institution.pk college.pk %}?tab=plan">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3"><input type="text" name="standard_field" class="form-control form-control-sm" placeholder="1. جوانب التحسين (المعيار / المجال) *" required></div>
+                    <div class="col-md-3"><input type="text" name="weakness_point" class="form-control form-control-sm" placeholder="تفاصيل الفجوة / نقطة الضعف"></div>
+                    <div class="col-md-3"><input type="text" name="required_improvement" class="form-control form-control-sm" placeholder="2. مقترحات التحسين المطلوب *" required></div>
+                    <div class="col-md-3"><input type="text" name="implementation_activities" class="form-control form-control-sm" placeholder="3. آليات وأنشطة التنفيذ *" required></div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3"><input type="text" name="performance_indicator" class="form-control form-control-sm" placeholder="4. مؤشرات التنفيذ والأداء *" required></div>
+                    <div class="col-md-2"><input type="date" name="start_date" class="form-control form-control-sm" title="5أ. بداية فترة التنفيذ"></div>
+                    <div class="col-md-2"><input type="date" name="end_date" class="form-control form-control-sm" title="5ب. نهاية فترة التنفيذ"></div>
+                    <div class="col-md-2"><input type="text" name="target_timeframe" class="form-control form-control-sm" placeholder="5. الفترة (نص)"></div>
+                    <div class="col-md-3"><input type="text" name="responsible_party" class="form-control form-control-sm" placeholder="6. الجهة المسؤولة *" required></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-3"><input type="text" name="required_resources" class="form-control form-control-sm" placeholder="7. الموارد المطلوبة (ص51)"></div>
+                    <div class="col-md-3">
+                        <select name="program_id" class="form-select form-select-sm">
+                            <option value="">نطاق عام على مستوى {{ college.name }}</option>
+                            {% for p in programs %}<option value="{{ p.pk }}">برنامج: {{ p.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <select name="status" class="form-select form-select-sm">
+                            {% for sv, sl in item_statuses %}<option value="{{ sv }}">{{ sl }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2"><input type="file" name="completion_evidence_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg" title="شاهد إثبات تنفيذ"></div>
+                    <div class="col-md-2"><button type="submit" class="btn btn-success btn-sm w-100 fw-bold">إضافة بند</button></div>
+                </div>
+            </form>
+            {% endif %}
+
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>1. جوانب التحسين</th>
+                            <th>2. مقترحات التحسين</th>
+                            <th>3. آليات التنفيذ</th>
+                            <th>4. مؤشرات التنفيذ</th>
+                            <th>5. فترة التنفيذ</th>
+                            <th>6. الجهة المسؤولة</th>
+                            <th>7. الموارد وتحديث التنفيذ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in improvement_items %}
+                        <tr>
+                            <td>
+                                <div class="fw-bold">{{ row.standard_field }}</div>
+                                {% if row.weakness_point %}<div class="text-muted">{{ row.weakness_point }}</div>{% endif %}
+                                <span class="badge bg-info-subtle text-dark">{% if row.program %}{{ row.program.name }}{% else %}{{ college.name }}{% endif %}</span>
+                            </td>
+                            <td>{{ row.required_improvement }}</td>
+                            <td>{{ row.implementation_activities }}</td>
+                            <td>{{ row.performance_indicator }}</td>
+                            <td class="text-nowrap">{{ row.timeframe_display }}</td>
+                            <td>{{ row.responsible_party }}</td>
+                            <td style="min-width: 220px;">
+                                <div class="mb-1">{{ row.required_resources|default:"—" }}</div>
+                                <div class="d-flex flex-wrap gap-1 mb-1">
+                                    <span class="badge {% if row.status == 'COMPLETED' %}bg-success{% elif row.status == 'IN_PROGRESS' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                                        {{ row.get_status_display }} ({{ row.progress_percent }}%)
+                                    </span>
+                                    <span class="badge bg-light text-dark border">{{ row.get_review_status_display }}</span>
+                                </div>
+                                {% if row.completion_evidence_file %}
+                                <a href="{{ row.completion_evidence_file.url }}" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2 mb-1">
+                                    <i class="fa-solid fa-paperclip me-1"></i> شاهد الإنجاز
+                                </a>
+                                {% endif %}
+                                {% if can_edit_college %}
+                                <form method="post" action="{% url 'institutions:update_internal_improvement_item' institution.pk row.pk %}" enctype="multipart/form-data" class="mt-1 d-flex flex-wrap gap-1 align-items-center">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{% url 'institutions:college_internal_qa_hub' institution.pk college.pk %}?tab=plan">
+                                    <select name="status" class="form-select form-select-sm py-0" style="width:auto;font-size:.74rem;">
+                                        {% for sv, sl in item_statuses %}<option value="{{ sv }}" {% if row.status == sv %}selected{% endif %}>{{ sl }}</option>{% endfor %}
+                                    </select>
+                                    <input type="number" name="progress_percent" min="0" max="100" value="{{ row.progress_percent }}" class="form-control form-control-sm py-0" style="width:58px;font-size:.74rem;" title="نسبة الإنجاز %">
+                                    <input type="file" name="completion_evidence_file" class="form-control form-control-sm py-0" style="width:120px;font-size:.72rem;" accept=".pdf,.png,.jpg,.jpeg">
+                                    <button type="submit" class="btn btn-primary btn-sm py-0 px-2">تحديث</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="7" class="text-center text-muted">لم تُضف بنود خطة تحسين لهذه الكلية بعد.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    {% if institutional_support_items %}
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-light fw-bold text-dark">
+            <i class="fa-solid fa-building-columns text-primary me-1"></i>
+            بنود خطة التحسين المؤسسية الداعمة على مستوى الجامعة (للاطلاع والقراءة فقط)
+        </div>
+        <div class="card-body small p-2">
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light"><tr><th>المجال</th><th>التحسين المطلوب</th><th>الفترة</th><th>الجهة المسؤولة</th><th>الحالة</th></tr></thead>
+                    <tbody>
+                        {% for imp in institutional_support_items %}
+                        <tr>
+                            <td class="fw-bold">{{ imp.standard_field }}</td>
+                            <td>{{ imp.required_improvement }}</td>
+                            <td class="text-nowrap">{{ imp.timeframe_display }}</td>
+                            <td>{{ imp.responsible_party }}</td>
+                            <td><span class="badge bg-secondary">{{ imp.get_status_display }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    </div>
+    </div>
+</div>
+{% endblock %}

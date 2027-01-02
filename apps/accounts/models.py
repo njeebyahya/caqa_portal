@@ -1468,6 +1468,47 @@ class SystemConfiguration(models.Model):
         verbose_name='تاريخ تحديث شعار الوزارة'
     )
 
+    # Sovereign Certificate Visual Assets (Transparent PNGs: Yemeni Eagle, Official Council Stamp, Chairman Signature)
+    republic_emblem = models.FileField(
+        upload_to='branding/emblem/',
+        null=True,
+        blank=True,
+        verbose_name='شعار الجمهورية اليمنية — النسر الذهبي (PNG شفاف للشهادات)'
+    )
+    republic_emblem_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ تحديث شعار الجمهورية (النسر)'
+    )
+    official_council_stamp = models.FileField(
+        upload_to='branding/stamp/',
+        null=True,
+        blank=True,
+        verbose_name='الختم الدائري الرسمي لمجلس الاعتماد الأكاديمي (PNG شفاف)'
+    )
+    official_council_stamp_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ تحديث الختم الرسمي للمجلس'
+    )
+    official_chairman_signature = models.FileField(
+        upload_to='branding/signature/',
+        null=True,
+        blank=True,
+        verbose_name='التوقيع الرسمي المعتمد لرئيس المجلس (PNG شفاف للشهادات)'
+    )
+    official_chairman_signature_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ تحديث التوقيع الرسمي لرئيس المجلس'
+    )
+    chairman_name_en = models.CharField(
+        max_length=160,
+        blank=True,
+        default='',
+        verbose_name='اسم رئيس المجلس بالإنجليزية (للشهادات ثنائية اللغة)'
+    )
+
     updated_by = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
@@ -1499,6 +1540,27 @@ class SystemConfiguration(models.Model):
     def mohe_logo_url(self):
         try:
             return self.mohe_logo.url if (self.mohe_logo and self.mohe_logo.name) else ''
+        except Exception:
+            return ''
+
+    @property
+    def republic_emblem_url(self):
+        try:
+            return self.republic_emblem.url if (self.republic_emblem and self.republic_emblem.name) else ''
+        except Exception:
+            return ''
+
+    @property
+    def official_council_stamp_url(self):
+        try:
+            return self.official_council_stamp.url if (self.official_council_stamp and self.official_council_stamp.name) else ''
+        except Exception:
+            return ''
+
+    @property
+    def official_chairman_signature_url(self):
+        try:
+            return self.official_chairman_signature.url if (self.official_chairman_signature and self.official_chairman_signature.name) else ''
         except Exception:
             return ''
 

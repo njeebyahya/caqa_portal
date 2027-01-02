@@ -4,16 +4,16 @@
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-lg-9">
+    <div class="col-lg-10">
         <div class="card card-custom p-4 shadow-sm border-0">
             <div class="border-bottom pb-3 mb-4">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
                         <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-3 py-1 mb-2 fw-bold">
-                            <i class="fa-solid fa-layer-group me-1"></i> المرحلة الأولى: إنشاء وتقديم تقرير طلب الاعتماد
+                            <i class="fa-solid fa-layer-group me-1"></i> المرحلة الأولى (أ): إنشاء وتقديم تقرير طلب الاعتماد الرسمي
                         </span>
                         <h4 class="fw-bold text-dark mb-1">
-                            <i class="fa-solid fa-file-signature text-success me-2"></i> إنشاء طلب اعتماد أكاديمي وتحديد نوعه
+                            <i class="fa-solid fa-file-signature text-success me-2"></i> إنشاء طلب اعتماد أكاديمي وتعبئة البروفايل / الجداول التمهيدية والملاحق
                         </h4>
                         <p class="text-muted mb-0 small">
                             مخصص حصراً لمسؤول الجودة ({{ request.user.get_role_display }}) في <strong>{{ institution.name }}</strong>
@@ -23,39 +23,47 @@
                     <div class="text-end">
                         {% if is_single_college %}
                         <span class="badge bg-info text-dark px-3 py-2">
-                            <i class="fa-solid fa-bolt me-1"></i> جامعة ذات كلية واحدة (يُرسل مباشرة إلى رئيس الجامعة)
+                            <i class="fa-solid fa-bolt me-1"></i> جامعة ذات كلية واحدة (يُرسل مباشرة لرئيس الجامعة)
                         </span>
                         {% else %}
                         <span class="badge bg-primary px-3 py-2">
-                            <i class="fa-solid fa-sitemap me-1"></i> جامعة متعددة الكليات (يُرسل أولاً لعميد الكلية ثم رئيس الجامعة)
+                            <i class="fa-solid fa-sitemap me-1"></i> جامعة متعددة الكليات (عميد الكلية ← رئيس الجامعة)
                         </span>
                         {% endif %}
                     </div>
                 </div>
             </div>
 
-            <!-- Visual Routing Notice -->
+            <!-- Updated Official Routing Notice (Stage أ) -->
             <div class="alert {% if is_single_college %}alert-info{% else %}alert-primary{% endif %} border-0 d-flex align-items-start gap-3 mb-4">
                 <i class="fa-solid fa-route fs-4 mt-1"></i>
                 <div class="small">
-                    <strong>مسار اعتماد وإرسال تقرير الطلب في المرحلة الأولى:</strong>
-                    {% if is_single_college %}
+                    <strong>المسار التنظيمي الرسمي للطلب في المرحلة الأولى (أ):</strong>
                     <div class="mt-1">
-                        1. مسؤول الجودة (إنشاء وتحديد نوع الطلب) ← 2. <strong>رئيس الجامعة مباشرة</strong> (توقيع وإرسال رسمي) ← 3. <strong>مدير عام الاعتماد والتراخيص</strong> (التحقق والإحالة للمالية) ← 4. <strong>مدير عام الشؤون المالية والإدارية</strong> (تحديد التكلفة) ← 5. <strong>مدير عام الاعتماد والتراخيص</strong> (الموافقة أو الرفض وإبلاغ الجامعة).
+                        1. <strong>مسؤول الجودة</strong> (تعبئة البيانات والبروفايل/الجداول التمهيدية ← رفع المرفقات والأدلة والضمانات ← التوقيع والإرسال)
+                        {% if not is_single_college %}← 2. <strong>عميد الكلية</strong> (توقيع وإحالة){% endif %}
+                        ← <strong>رئيس الجامعة</strong> (التوقيع والإرسال الرسمي)
+                        ← <strong>رئيس المجلس (أولاً)</strong> (الاستقبال والإحالة لمدير عام الاعتماد)
+                        ← <strong>مدير عام الاعتماد والتراخيص</strong> (فحص التقرير والملاحق + <u>الموافقة والتوقيع على الطلب</u>)
+                        ← <strong>رئيس المجلس (أخيراً)</strong> (التوقيع والاعتماد النهائي على الطلب)
+                        ← <strong>اتفاقية الدعم الفني والاستشاري والدفعة الأولى (30%)</strong> ← بدء المرحلة (ب).
                     </div>
-                    {% else %}
-                    <div class="mt-1">
-                        1. مسؤول الجودة (إنشاء وتحديد نوع الطلب) ← 2. <strong>عميد الكلية</strong> (توقيع وإرسال لرئيس الجامعة) ← 3. <strong>رئيس الجامعة</strong> (توقيع وإرسال رسمي) ← 4. <strong>مدير عام الاعتماد والتراخيص</strong> (التحقق والإحالة للمالية) ← 5. <strong>مدير عام الشؤون المالية والإدارية</strong> (تحديد التكلفة) ← 6. <strong>مدير عام الاعتماد والتراخيص</strong> (الموافقة أو الرفض وإبلاغ رئيس الجامعة وعميد الكلية ومسؤول الجودة).
-                    </div>
-                    {% endif %}
                 </div>
             </div>
 
-            <!-- Pre-Submission Internal QA Readiness Indicator (Decree 16/2020 + PILOs p.41 + 7-Col Plan p.51) -->
-            {% include 'accreditation/_internal_qa_snapshot_card.html' with compact_mode=True %}
-
             <form method="POST" enctype="multipart/form-data">
                 {% csrf_token %}
+
+                <!-- =============================================================== -->
+                <!-- القسم الأول: بيانات الطلب والحقول الأساسية والبروفايل / الجداول  -->
+                <!-- =============================================================== -->
+                <div class="d-flex align-items-center gap-2 pb-2 mb-3 border-bottom border-2 border-primary">
+                    <span class="badge bg-primary rounded-pill px-3 py-2 fs-6">أولاً</span>
+                    <div>
+                        <h5 class="fw-bold text-dark mb-0">بيانات طلب الاعتماد والحقول الأساسية والبروفايل / الجداول التمهيدية</h5>
+                        <small class="text-muted">تحديد مسار الاعتماد وبيانات المؤسسة والبرنامج وحقول البروفايل أو الجداول التمهيدية ومعلومات الاتصال</small>
+                    </div>
+                </div>
 
                 <!-- 1. Track Selection -->
                 <div class="mb-4">
@@ -63,35 +71,35 @@
                     <div class="row g-3">
                         <div class="col-md-4">
                             <div class="form-check p-3 border rounded h-100 bg-light">
-                                <input class="form-check-input ms-2" type="radio" name="track" id="track_inst" value="INSTITUTIONAL" {% if default_track == 'INSTITUTIONAL' %}checked{% endif %} onchange="toggleProgramField()">
+                                <input class="form-check-input ms-2" type="radio" name="track" id="track_inst" value="INSTITUTIONAL" {% if default_track == 'INSTITUTIONAL' %}checked{% endif %} onchange="toggleTrackSections()">
                                 <label class="form-check-label fw-bold d-block" for="track_inst">
                                     <i class="fa-solid fa-university text-success me-1"></i> اعتماد مؤسسي
-                                    <small class="d-block text-muted fw-normal mt-1">تقييم واعتماد الجامعة أو الكلية ككيان مؤسسي متكامل.</small>
+                                    <small class="d-block text-muted fw-normal mt-1">يتضمن الجداول التمهيدية للدراسة الذاتية المؤسسية (دليل مارس 2022م ص10–15).</small>
                                 </label>
                             </div>
                         </div>
                         <div class="col-md-4">
                             <div class="form-check p-3 border rounded h-100 bg-light">
-                                <input class="form-check-input ms-2" type="radio" name="track" id="track_prog" value="PROGRAMMATIC" {% if default_track == 'PROGRAMMATIC' %}checked{% endif %} onchange="toggleProgramField()">
+                                <input class="form-check-input ms-2" type="radio" name="track" id="track_prog" value="PROGRAMMATIC" {% if default_track == 'PROGRAMMATIC' %}checked{% endif %} onchange="toggleTrackSections()">
                                 <label class="form-check-label fw-bold d-block" for="track_prog">
                                     <i class="fa-solid fa-graduation-cap text-primary me-1"></i> اعتماد برامجي
-                                    <small class="d-block text-muted fw-normal mt-1">اعتماد برنامج أكاديمي تخصصي محدد تابع للكلية.</small>
+                                    <small class="d-block text-muted fw-normal mt-1">يتضمن بروفايل البرنامج الأكاديمي الرسمي (15 حقلاً) وملاحق الأهلية.</small>
                                 </label>
                             </div>
                         </div>
                         <div class="col-md-4">
                             <div class="form-check p-3 border rounded h-100 bg-light">
-                                <input class="form-check-input ms-2" type="radio" name="track" id="track_med" value="MEDICAL_PROGRAMMATIC" {% if default_track == 'MEDICAL_PROGRAMMATIC' %}checked{% endif %} onchange="toggleProgramField()">
+                                <input class="form-check-input ms-2" type="radio" name="track" id="track_med" value="MEDICAL_PROGRAMMATIC" {% if default_track == 'MEDICAL_PROGRAMMATIC' %}checked{% endif %} onchange="toggleTrackSections()">
                                 <label class="form-check-label fw-bold d-block" for="track_med">
                                     <i class="fa-solid fa-stethoscope text-danger me-1"></i> اعتماد برامجي طبي (WFME)
-                                    <small class="d-block text-muted fw-normal mt-1">خاص ببرامج الطب البشري والعلوم الصحية وفق معايير WFME.</small>
+                                    <small class="d-block text-muted fw-normal mt-1">لبرامج الطب البشري والعلوم الصحية مع بروفايل البرنامج الكامل.</small>
                                 </label>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- 2. Institution (locked to user's institution) -->
+                <!-- 2. Institution & Academic Year -->
                 <div class="row g-3 mb-3">
                     <div class="col-md-6">
                         <label class="form-label fw-bold">2. المؤسسة التعليمية (الجامعة):</label>
@@ -99,17 +107,15 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label fw-bold">العام الأكاديمي للتقديم: <span class="text-danger">*</span></label>
-                        <input type="text" name="academic_year" class="form-control" value="2025/2026" required>
+                        <input type="text" name="academic_year" class="form-control" value="2026/2027" required>
                     </div>
                 </div>
 
-                <!-- Institutional Accreditation Scope (Whole University OR Specific College — 2024 Readiness Guide) -->
+                <!-- Institutional Scope Selector -->
                 <div class="alert alert-success border mb-3" id="inst_comprehensive_banner">
                     <i class="fa-solid fa-university me-1"></i>
-                    <strong>اعتماد مؤسسي (على مستوى الجامعة ككل أو كلية مستقلة — نموذج 2024م):</strong>
-                    يمكن التقدم للاعتماد المؤسسي الشامل لمؤسسة <strong>{{ institution.name }}</strong> أو اختيار كلية محددة منها:
+                    <strong>نطاق الاعتماد المؤسسي (الجامعة ككل أو كلية مستقلة — نموذج 2024م):</strong>
                     <div class="mt-2">
-                        <label class="form-label small fw-bold mb-1">نطاق الاعتماد المؤسسي:</label>
                         <select name="college" id="inst_college_select" class="form-select form-select-sm">
                             <option value="">الجامعة ككل — اعتماد مؤسسي شامل ({{ colleges|length }} كلية / {{ programs|length }} برنامج)</option>
                             {% for col in colleges %}
@@ -119,10 +125,10 @@
                     </div>
                 </div>
 
-                <!-- 4. Program selector (for programmatic & medical tracks) -->
+                <!-- Program Selector (Programmatic & Medical) -->
                 <div class="mb-3" id="program_group" style="{% if default_track == 'INSTITUTIONAL' %}display: none;{% endif %}">
                     <label class="form-label fw-bold">البرنامج الأكاديمي المستهدف بالاعتماد: <span class="text-danger">*</span></label>
-                    <select name="program" id="program_select" class="form-select form-select-lg">
+                    <select name="program" id="program_select" class="form-select form-select-lg" onchange="autofillProfileFromProgram()">
                         <option value="">-- اختر البرنامج الأكاديمي التخصصي --</option>
                         {% for prog in programs %}
                         <option value="{{ prog.id }}" {% if preselected_program_id == prog.id|stringformat:"s" %}selected{% endif %}>
@@ -132,10 +138,231 @@
                     </select>
                 </div>
 
-                <!-- 5. Contact & Attachments -->
+                <!-- =============================================================== -->
+                <!-- 3A. ACADEMIC PROGRAM PROFILE (Word Template — 15 Fields)        -->
+                <!-- =============================================================== -->
+                <div class="card border-primary shadow-sm mb-4" id="program_profile_section" style="{% if default_track == 'INSTITUTIONAL' %}display: none;{% endif %}">
+                    <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+                        <span><i class="fa-solid fa-id-card-clip me-2"></i> 3. بروفايل البرنامج الأكاديمي الرسمي (الإدارة العامة للاعتماد والتراخيص)</span>
+                        <span class="badge bg-white text-primary">15 حقلاً أساسياً — يُدرج في التقرير الرسمي</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3 small">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">اسم البرنامج الأكاديمي:</label>
+                                <input type="text" name="profile_program_name" id="pf_program_name" class="form-control form-control-sm" placeholder="مثال: بكالوريوس الطب والجراحة">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">اسم القسم / الأقسام العلمية المشرفة على البرنامج:</label>
+                                <input type="text" name="profile_department_name" id="pf_department_name" class="form-control form-control-sm" placeholder="اسم القسم أو الأقسام العلمية المشرفة">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">اسم الكلية المشرفة على البرنامج:</label>
+                                <input type="text" name="profile_college_name" id="pf_college_name" class="form-control form-control-sm" placeholder="اسم الكلية">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">اسم الجامعة:</label>
+                                <input type="text" name="profile_university_name" id="pf_university_name" class="form-control form-control-sm" value="{{ institution.name }}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">رقم وتاريخ الترخيص الأولي / النهائي:</label>
+                                <input type="text" name="profile_initial_license_ref_date" id="pf_license" class="form-control form-control-sm" value="{{ institution.decree_number }}" placeholder="رقم وتاريخ القرار الوزاري بالترخيص">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">تاريخ بدء تنفيذ البرنامج:</label>
+                                <input type="text" name="profile_program_start_date" class="form-control form-control-sm" placeholder="مثال: 2018/2019م">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">مدة الدراسة بالبرنامج:</label>
+                                <input type="text" name="profile_study_duration" id="pf_duration" class="form-control form-control-sm" placeholder="مثال: 4 سنوات / 6 سنوات">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">نظام الدراسة بالبرنامج:</label>
+                                <input type="text" name="profile_study_system" id="pf_system" class="form-control form-control-sm" placeholder="نظام الساعات المعتمدة / الفصلي / السنوي">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">إجمالي الساعات المعتمدة لمنح المؤهل:</label>
+                                <input type="text" name="profile_total_credit_hours" id="pf_credits" class="form-control form-control-sm" placeholder="مثال: 132 ساعة معتمدة">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">لغة الدراسة في البرنامج:</label>
+                                <input type="text" name="profile_study_language" class="form-control form-control-sm" value="العربية / الإنجليزية">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">مسمى الشهادة التي يمنحها البرنامج:</label>
+                                <input type="text" name="profile_certificate_title" id="pf_degree" class="form-control form-control-sm" placeholder="مثال: بكالوريوس في الصيدلة">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">عدد الدفع المتخرجة من البرنامج:</label>
+                                <input type="text" name="profile_graduated_cohorts_count" class="form-control form-control-sm" placeholder="مثال: 5 دفع متخرجة">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">الطاقة الاستيعابية:</label>
+                                <input type="text" name="profile_seat_capacity" id="pf_capacity" class="form-control form-control-sm" placeholder="مثال: 120 طالب سنوياً">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">تاريخ التقييم الذاتي للبرنامج (إن وُجد):</label>
+                                <input type="text" name="profile_self_eval_date" class="form-control form-control-sm" placeholder="مثال: مارس 2026م">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold">العنوان:</label>
+                                <input type="text" name="profile_address" class="form-control form-control-sm" value="{{ institution.governorate }}{% if institution.city %} — {{ institution.city }}{% endif %}{% if institution.address %} — {{ institution.address }}{% endif %}">
+                            </div>
+                        </div>
+                        <div class="alert alert-light border small text-muted mt-3 mb-0 py-2">
+                            <i class="fa-solid fa-circle-info text-primary me-1"></i>
+                            بقية حقول البروفايل (بيانات لجنة المراجعة الخارجية ذات الـ 8 أعمدة وتواريخ المراحل الـ 14 حتى قرار الاعتماد والإشهار) تُحدّث تلقائياً في تقرير البروفايل مع تقدم مراحل الدورة.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- =============================================================== -->
+                <!-- 3B. INSTITUTIONAL PRELIMINARY TABLES (March 2022 Guide p.10-15) -->
+                <!-- =============================================================== -->
+                <div class="card border-success shadow-sm mb-4" id="institutional_preliminary_section" style="{% if default_track != 'INSTITUTIONAL' %}display: none;{% endif %}">
+                    <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center">
+                        <span><i class="fa-solid fa-table-list me-2"></i> 3. الجداول التمهيدية الرسمية للدراسة الذاتية المؤسسية (دليل مارس 2022م — ص10–15)</span>
+                        <span class="badge bg-white text-success">تتزامن تلقائياً مع المرحلة (ب)</span>
+                    </div>
+                    <div class="card-body small">
+                        <h6 class="fw-bold text-success border-bottom pb-1 mb-2">أ) البيانات الأساسية للمؤسسة التعليمية (ص10–11):</h6>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold mb-1">اسم المالك / الجهة المالكة:</label>
+                                <input type="text" name="owner_name" class="form-control form-control-sm" placeholder="الحكومة اليمنية / اسم الجهة المالكة">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold mb-1">الجنسية:</label>
+                                <input type="text" name="owner_nationality" class="form-control form-control-sm" value="يمنية">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">رقم وتاريخ الترخيص الأولي:</label>
+                                <input type="text" name="initial_license_ref" class="form-control form-control-sm" placeholder="رقم وتاريخ الترخيص الأولي">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">رقم قرار الإنشاء / التأسيس:</label>
+                                <input type="text" name="founding_decree_ref" class="form-control form-control-sm" value="{{ institution.decree_number }}">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold mb-1">سنة التأسيس:</label>
+                                <input type="text" name="establishment_year" class="form-control form-control-sm" value="{{ institution.establishment_year|default:'' }}">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold mb-1">عدد الكليات:</label>
+                                <input type="text" name="colleges_count" class="form-control form-control-sm" value="{{ colleges|length }}">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold mb-1">عدد الأقسام:</label>
+                                <input type="text" name="departments_count" class="form-control form-control-sm" placeholder="مثال: 45">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">البرامج الموصّفة / غير الموصّفة:</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="described_programs_count" class="form-control" placeholder="موصّفة" value="{{ programs|length }}">
+                                    <input type="text" name="undescribed_programs_count" class="form-control" placeholder="غير موصّفة" value="0">
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">المراكز التابعة / الفروع:</label>
+                                <input type="text" name="affiliated_centers" class="form-control form-control-sm" placeholder="مراكز بحثية وتدريبية">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">مجلس الأمناء / قيادة الجامعة:</label>
+                                <input type="text" name="board_of_trustees" class="form-control form-control-sm" placeholder="ملخص تشكيل مجلس الأمناء أو مجلس الجامعة">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">العنوان والموقع الإلكتروني:</label>
+                                <input type="text" name="address" class="form-control form-control-sm" value="{{ institution.governorate }} — {{ institution.address|default:'' }}">
+                                <input type="hidden" name="website" value="{{ institution.website }}">
+                                <input type="hidden" name="email" value="{{ institution.official_email }}">
+                                <input type="hidden" name="phone" value="{{ institution.official_phone }}">
+                            </div>
+                        </div>
+
+                        <h6 class="fw-bold text-success border-bottom pb-1 mb-2">ب) بيانات رئيس الجامعة / المؤسسة (ص11):</h6>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold mb-1">الاسم الرباعي:</label>
+                                <input type="text" name="president_full_name" class="form-control form-control-sm" value="{{ institution.president_name }}">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold mb-1">الرتبة العلمية:</label>
+                                <input type="text" name="president_rank" class="form-control form-control-sm" placeholder="أستاذ دكتور">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">المؤهل والتخصص الدقيق:</label>
+                                <input type="text" name="president_specialization" class="form-control form-control-sm" placeholder="دكتوراه — التخصص">
+                                <input type="hidden" name="president_qualification" value="دكتوراه">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold mb-1">تاريخ التعيين / الهاتف:</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="president_appointment_date" class="form-control" placeholder="سنة التعيين">
+                                    <input type="text" name="president_mobile" class="form-control" placeholder="الهاتف">
+                                </div>
+                            </div>
+                        </div>
+
+                        <h6 class="fw-bold text-success border-bottom pb-1 mb-2">ج) التوجهات الاستراتيجية للمؤسسة (ص12):</h6>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">الرؤية:</label>
+                                <textarea name="strategic_vision" rows="2" class="form-control form-control-sm" placeholder="نص رؤية الجامعة المعتمدة..."></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">الرسالة:</label>
+                                <textarea name="strategic_mission" rows="2" class="form-control form-control-sm" placeholder="نص رسالة الجامعة المعتمدة..."></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">القيم الجوهرية:</label>
+                                <textarea name="strategic_values" rows="2" class="form-control form-control-sm" placeholder="الجودة، النزاهة، الشفافية، التميز الأكاديمي..."></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">الأهداف الاستراتيجية:</label>
+                                <textarea name="strategic_goals" rows="2" class="form-control form-control-sm" placeholder="أبرز الأهداف الاستراتيجية للمؤسسة..."></textarea>
+                            </div>
+                        </div>
+
+                        <h6 class="fw-bold text-success border-bottom pb-1 mb-2 d-flex justify-content-between align-items-center">
+                            <span>د) أعضاء فريق إعداد التقييم الذاتي المؤسسي (ص13–15):</span>
+                            <button type="button" class="btn btn-xs btn-outline-success py-0 px-2" onclick="addInstTeamRow()">
+                                <i class="fa-solid fa-plus me-1"></i> إضافة عضو
+                            </button>
+                        </h6>
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm align-middle mb-0" id="instTeamTable">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>الاسم</th>
+                                        <th>المؤهل</th>
+                                        <th>التخصص</th>
+                                        <th>الصفة</th>
+                                        <th>المعايير المكلف بها</th>
+                                        <th>الهاتف / البريد</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td><input type="text" name="team_full_name" class="form-control form-control-sm" value="{{ request.user.get_full_name|default:'' }}" placeholder="اسم العضو"></td>
+                                        <td><input type="text" name="team_qualification" class="form-control form-control-sm" placeholder="دكتوراه"></td>
+                                        <td><input type="text" name="team_specialization" class="form-control form-control-sm" placeholder="التخصص"></td>
+                                        <td><input type="text" name="team_role" class="form-control form-control-sm" value="رئيس الفريق"></td>
+                                        <td><input type="text" name="team_assigned_standards" class="form-control form-control-sm" placeholder="المعايير 1–9"></td>
+                                        <td>
+                                            <input type="text" name="team_phone" class="form-control form-control-sm" value="{{ request.user.phone }}" placeholder="الهاتف">
+                                            <input type="hidden" name="team_email" value="{{ request.user.email }}">
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Contact Details -->
                 <div class="row g-3 mb-3">
                     <div class="col-md-4">
-                        <label class="form-label fw-bold">اسم مسؤول الجودة / ضابط الاتصال:</label>
+                        <label class="form-label fw-bold">4. اسم مسؤول الجودة / ضابط الاتصال:</label>
                         <input type="text" name="contact_person_name" class="form-control" value="{{ request.user.get_full_name|default:request.user.username }}">
                     </div>
                     <div class="col-md-4">
@@ -148,11 +375,29 @@
                     </div>
                 </div>
 
+                <!-- 5. Notes & Justifications (Part of Application Data — BEFORE Attachments) -->
+                <div class="mb-4">
+                    <label class="form-label fw-bold">5. ملاحظات ومبررات تقديم طلب الاعتماد:</label>
+                    <textarea name="notes" class="form-control" rows="3" placeholder="أية تفاصيل إضافية حول جاهزية المؤسسة أو البرنامج للتقييم والاعتماد..."></textarea>
+                </div>
+
+                <!-- =============================================================== -->
+                <!-- القسم الثاني: المرفقات والأدلة والضمانات والإقرارات النظامية    -->
+                <!-- =============================================================== -->
+                <div class="d-flex align-items-center gap-2 pb-2 mt-4 mb-3 border-bottom border-2 border-success">
+                    <span class="badge bg-success rounded-pill px-3 py-2 fs-6">ثانياً</span>
+                    <div>
+                        <h5 class="fw-bold text-dark mb-0">المرفقات والأدلة الرسمية والضمانات والإقرارات النظامية</h5>
+                        <small class="text-muted">ربط شهادة الترخيص النهائي الساري، رفع ملاحق شروط الأهلية، التحقق من مخرجات الجودة الداخلية، وتأكيد الضمانات النظامية</small>
+                    </div>
+                </div>
+
+                <!-- 6. Final License Vault + Multi-Condition Attachments from Device -->
                 <div class="card border-success bg-success bg-opacity-10 p-3 mb-3">
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                         <label class="form-label fw-bold text-success mb-0">
                             <i class="fa-solid fa-file-shield me-1"></i>
-                            ربط شهادة الترخيص الوزاري النهائي (من خزنة التراخيص المعتمدة):
+                            6. ربط الترخيص النهائي الساري ورفع ملاحق وأدلة شروط التأهل من الجهاز:
                         </label>
                         <a href="{% url 'institutions:licenses_vault' %}" target="_blank" class="btn btn-sm btn-outline-success">
                             <i class="fa-solid fa-folder-open me-1"></i> فتح خزنة التراخيص
@@ -166,30 +411,65 @@
                         </option>
                         {% endfor %}
                     </select>
-                    <small class="text-muted d-block mb-2">
+                    <small class="text-muted d-block mb-3">
                         <i class="fa-solid fa-circle-info me-1"></i>
-                        تُعرض هنا التراخيص <strong>النهائية السارية</strong> فقط؛ يُحظر قانوناً ربط «الترخيص الأولي» بطلبات الاعتماد الأكاديمي.
+                        تُعرض هنا التراخيص <strong>النهائية السارية</strong> فقط؛ كما يمكنك رفع كافة ملاحق شروط التأهل المطلوبة مباشرةً من جهازك أدناه:
                     </small>
-                    <label class="form-label fw-bold small mb-1">أو إرفاق وثيقة قرار الإنشاء / الترخيص الوزاري يدوياً (اختياري PDF/صورة):</label>
-                    <input type="file" name="initial_license_document" class="form-control form-control-sm mb-3" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
 
-                    <div class="border-top pt-2 mt-1">
-                        <label class="form-label fw-bold small text-primary mb-1">
-                            <i class="fa-solid fa-landmark me-1"></i>
-                            أو مرجع «القرار الوزاري الخاص» بالتقدم للاعتماد (وفق دليل 2022م ص56 — اختياري):
-                        </label>
-                        <div class="row g-2">
+                    <div class="bg-white rounded border p-3 mb-3">
+                        <h6 class="fw-bold text-dark small mb-3">
+                            <i class="fa-solid fa-paperclip text-primary me-1"></i>
+                            ملاحق شروط الأهلية النظامية (ارفع الملفات من جهازك — PDF / Word / صور):
+                        </h6>
+                        <div class="row g-2 small">
                             <div class="col-md-6">
-                                <input type="text" name="ministerial_eligibility_decree_ref" class="form-control form-control-sm" placeholder="رقم وتاريخ القرار الوزاري الخاص (إن وجد)...">
+                                <label class="form-label fw-bold mb-1">1) وثيقة قرار الإنشاء / التأسيس (PDF/صورة):</label>
+                                <input type="file" name="initial_license_document" class="form-control form-control-sm mb-1" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                <input type="text" name="att_establishment_decree_ref" class="form-control form-control-sm" placeholder="رقم وتاريخ قرار الإنشاء (اختياري)">
                             </div>
                             <div class="col-md-6">
-                                <input type="file" name="ministerial_eligibility_decree_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                <label class="form-label fw-bold mb-1">2) وثيقة الترخيص الوزاري النهائي الساري للجامعة/البرنامج:</label>
+                                <input type="file" name="att_final_license" class="form-control form-control-sm mb-1" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                <input type="text" name="att_final_license_ref" class="form-control form-control-sm" placeholder="رقم وتاريخ الترخيص النهائي (اختياري)">
                             </div>
+                            <div class="col-md-6" id="att_first_cohort_col">
+                                <label class="form-label fw-bold mb-1">3) إثبات تخريج الدفعة الأولى على الأقل (كشف/قرار تخريج):</label>
+                                <input type="file" name="att_first_cohort_proof" class="form-control form-control-sm mb-1" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                <input type="text" name="att_first_cohort_proof_ref" class="form-control form-control-sm" placeholder="رقم قرار التخرج / الدفعة الأولى">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">4) دليل نظام الجودة الداخلي للمؤسسة (البند 6 من الاتفاقية):</label>
+                                <input type="file" name="att_internal_qa_manual" class="form-control form-control-sm mb-1" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                <input type="text" name="att_internal_qa_manual_ref" class="form-control form-control-sm" placeholder="إصدار دليل الجودة الداخلي">
+                            </div>
+                            <div class="col-md-6" id="att_prog_opening_col">
+                                <label class="form-label fw-bold mb-1">5) قرار فتح / استحداث البرنامج ومسمى الشهادة:</label>
+                                <input type="file" name="att_program_opening_decree" class="form-control form-control-sm mb-1" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                <input type="text" name="att_program_opening_decree_ref" class="form-control form-control-sm" placeholder="رقم قرار فتح البرنامج">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold mb-1">6) القرار الوزاري الخاص بالتقدم للاعتماد (دليل 2022م ص56 — اختياري):</label>
+                                <input type="file" name="ministerial_eligibility_decree_file" class="form-control form-control-sm mb-1" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+                                <input type="text" name="ministerial_eligibility_decree_ref" class="form-control form-control-sm" placeholder="رقم وتاريخ القرار الوزاري الخاص">
+                            </div>
+                        </div>
+
+                        <!-- Dynamic Unlimited Extra Attachments -->
+                        <div class="border-top mt-3 pt-2">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-bold small text-primary">
+                                    <i class="fa-solid fa-folder-plus me-1"></i> ملاحق ووثائق داعمة إضافية من جهازك (اختياري):
+                                </span>
+                                <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 fw-bold" onclick="addExtraAttachmentRow()">
+                                    <i class="fa-solid fa-plus me-1"></i> إضافة ملحق جديد
+                                </button>
+                            </div>
+                            <div id="extraAttachmentsContainer"></div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Official Guide 2022 (p. 66): Accreditation Renewal Cycle Option -->
+                <!-- Renewal Cycle Evidence Option -->
                 {% if active_institution_certificates %}
                 <div class="card border-info bg-info bg-opacity-10 p-3 mb-3">
                     <div class="form-check mb-2">
@@ -217,25 +497,20 @@
                                 <input type="file" name="last_accreditation_report_file" class="form-control form-control-sm" accept=".pdf,.doc,.docx">
                             </div>
                         </div>
-                        <small class="text-muted d-block mt-1">
-                            تُطبّق أحدث نسخة معايير معتمدة تلقائياً عند التجديد، وتُحدّث الشهادة السابقة إلى حالة «مجددة / مستبدلة» فور صدور الشهادة الجديدة.
-                        </small>
                     </div>
                 </div>
                 {% endif %}
 
-                <div class="mb-4">
-                    <label class="form-label fw-bold">ملاحظات ومبررات تقديم طلب الاعتماد:</label>
-                    <textarea name="notes" class="form-control" rows="3" placeholder="أية تفاصيل إضافية حول جاهزية المؤسسة أو البرنامج للتقييم والاعتماد..."></textarea>
-                </div>
+                <!-- Internal QA Readiness Indicator (Evidence & Assurance Section) -->
+                {% include 'accreditation/_internal_qa_snapshot_card.html' with compact_mode=True %}
 
-                <!-- ضوابط الأهلية التنظيمية قبل التقديم (الترخيص النهائي وتخريج الدفعة الأولى) -->
+                <!-- 7. Statutory Eligibility Declarations & Guarantees -->
                 <input type="hidden" name="eligibility_gate_present" value="1">
-                <div class="card border-primary-subtle bg-light-subtle mt-3 mb-3">
+                <div class="card border-primary-subtle bg-light-subtle mt-3 mb-4">
                     <div class="card-body py-3">
                         <h6 class="fw-bold text-primary mb-2">
                             <i class="fa-solid fa-shield-check me-1"></i>
-                            إقرار شروط الأهلية النظامية قبل تقديم طلب الاعتماد (مجلس الاعتماد اليمني)
+                            7. الضمانات وإقرار شروط الأهلية النظامية قبل تقديم طلب الاعتماد (مجلس الاعتماد الأكاديمي اليمني)
                         </h6>
                         <div class="form-check mb-2">
                             <input class="form-check-input" type="checkbox" name="has_valid_final_license_confirmed" id="elig_final_license" value="1" required>
@@ -257,7 +532,45 @@
                     </div>
                 </div>
 
-                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-4 pt-3 border-top">
+                <!-- =============================================================== -->
+                <!-- القسم الثالث: التوقيع والاعتماد الإلكتروني وإرسال الطلب         -->
+                <!-- =============================================================== -->
+                <div class="d-flex align-items-center gap-2 pb-2 mt-4 mb-3 border-bottom border-2 border-warning">
+                    <span class="badge bg-warning text-dark rounded-pill px-3 py-2 fs-6">ثالثاً</span>
+                    <div>
+                        <h5 class="fw-bold text-dark mb-0">التوقيع والاعتماد الإلكتروني وسلسلة التواقيع الرسمية</h5>
+                        <small class="text-muted">توقيع مسؤول الجودة منشئ الطلب وتأكيد الإرسال لسلسلة التواقيع المعتمدة أسفل تقرير الطلب</small>
+                    </div>
+                </div>
+
+                <div class="card border shadow-sm mb-4">
+                    <div class="card-body py-3">
+                        <div class="row g-3 align-items-center">
+                            <div class="col-md-4">
+                                {% include 'includes/user_signature_stamp.html' with signer=request.user role_label="مسؤول الجودة (منشئ الطلب)" compact=True %}
+                            </div>
+                            <div class="col-md-8 small text-muted">
+                                <div class="fw-bold text-dark mb-1">
+                                    <i class="fa-solid fa-pen-nib text-primary me-1"></i>
+                                    اعتماد منشئ الطلب ومسار التواقيع اللاحقة في التقرير الرسمي:
+                                </div>
+                                <p class="mb-2">
+                                    عند النقر على زر الإرسال أدناه، يُثبّت توقيعك الإلكتروني بصفتك <strong>{{ request.user.get_role_display }}</strong> في ذيل تقرير طلب الاعتماد الرسمي، ثم يُستكمل التوقيع تباعاً من:
+                                </p>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <span class="badge bg-primary">1. مسؤول الجودة ✓</span>
+                                    {% if not is_single_college %}<span class="badge bg-light text-dark border">2. عميد الكلية</span>{% endif %}
+                                    <span class="badge bg-light text-dark border">رئيس الجامعة</span>
+                                    <span class="badge bg-light text-dark border">رئيس المجلس (إحالة)</span>
+                                    <span class="badge bg-light text-dark border">مدير عام الاعتماد (فحص وتوقيع)</span>
+                                    <span class="badge bg-light text-dark border">رئيس المجلس (التوقيع النهائي)</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3 border-top">
                     <a href="{% url 'core_dashboard' %}" class="btn btn-outline-secondary">
                         <i class="fa-solid fa-arrow-right me-1"></i> إلغاء والعودة
                     </a>
@@ -265,12 +578,12 @@
                         <button type="submit" name="save_draft" value="1" class="btn btn-outline-primary fw-bold px-3">
                             <i class="fa-solid fa-floppy-disk me-1"></i> حفظ كمسودة
                         </button>
-                        <button type="submit" name="submit_official" value="1" class="btn btn-success fw-bold px-4 shadow-sm">
+                        <button type="submit" name="submit_official" value="1" class="btn btn-primary fw-bold px-4 shadow-sm">
                             <i class="fa-solid fa-paper-plane me-1"></i>
                             {% if is_single_college %}
-                            إنشاء وإرسال تقرير الطلب إلى رئيس الجامعة
+                            توقيع وإنشاء وإرسال تقرير الطلب إلى رئيس الجامعة
                             {% else %}
-                            إنشاء وإرسال تقرير الطلب لعميد الكلية / رئيس الجامعة
+                            توقيع وإنشاء وإرسال تقرير الطلب لعميد الكلية / رئيس الجامعة
                             {% endif %}
                         </button>
                     </div>
@@ -283,29 +596,108 @@
 
 {% block extra_js %}
 <script>
-function toggleProgramField() {
+const PROGRAMS_META = {{ programs_meta_json|safe }};
+
+function toggleTrackSections() {
     const isProg = document.getElementById('track_prog').checked || document.getElementById('track_med').checked;
     const progGroup = document.getElementById('program_group');
     const progSelect = document.getElementById('program_select');
     const instBanner = document.getElementById('inst_comprehensive_banner');
+    const progProfileSec = document.getElementById('program_profile_section');
+    const instPrelimSec = document.getElementById('institutional_preliminary_section');
     const cohortBox = document.getElementById('elig_cohort_box');
     const cohortCheck = document.getElementById('elig_first_cohort');
+    const attCohortCol = document.getElementById('att_first_cohort_col');
+    const attOpeningCol = document.getElementById('att_prog_opening_col');
 
     if (isProg) {
         progGroup.style.display = 'block';
         progSelect.required = true;
         if (instBanner) instBanner.style.display = 'none';
+        if (progProfileSec) progProfileSec.style.display = 'block';
+        if (instPrelimSec) instPrelimSec.style.display = 'none';
         if (cohortBox) cohortBox.style.display = 'block';
         if (cohortCheck) cohortCheck.required = true;
+        if (attCohortCol) attCohortCol.style.display = 'block';
+        if (attOpeningCol) attOpeningCol.style.display = 'block';
+        autofillProfileFromProgram();
     } else {
         progGroup.style.display = 'none';
         progSelect.required = false;
         progSelect.value = '';
         if (instBanner) instBanner.style.display = 'block';
+        if (progProfileSec) progProfileSec.style.display = 'none';
+        if (instPrelimSec) instPrelimSec.style.display = 'block';
         if (cohortBox) cohortBox.style.display = 'none';
         if (cohortCheck) cohortCheck.required = false;
+        if (attCohortCol) attCohortCol.style.display = 'none';
+        if (attOpeningCol) attOpeningCol.style.display = 'none';
     }
 }
-document.addEventListener('DOMContentLoaded', toggleProgramField);
+
+function autofillProfileFromProgram() {
+    const sel = document.getElementById('program_select');
+    if (!sel || !sel.value || !PROGRAMS_META[sel.value]) return;
+    const m = PROGRAMS_META[sel.value];
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el && val) el.value = val; };
+    setVal('pf_program_name', m.name);
+    setVal('pf_department_name', m.department);
+    setVal('pf_college_name', m.college);
+    setVal('pf_university_name', m.university);
+    setVal('pf_license', m.license);
+    setVal('pf_duration', m.duration);
+    setVal('pf_system', m.system);
+    setVal('pf_credits', m.credits);
+    setVal('pf_degree', m.degree);
+    setVal('pf_capacity', m.capacity);
+}
+
+function addInstTeamRow() {
+    const tbody = document.querySelector('#instTeamTable tbody');
+    if (!tbody) return;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td><input type="text" name="team_full_name" class="form-control form-control-sm" placeholder="الاسم"></td>
+        <td><input type="text" name="team_qualification" class="form-control form-control-sm" placeholder="المؤهل"></td>
+        <td><input type="text" name="team_specialization" class="form-control form-control-sm" placeholder="التخصص"></td>
+        <td><input type="text" name="team_role" class="form-control form-control-sm" value="عضو"></td>
+        <td><input type="text" name="team_assigned_standards" class="form-control form-control-sm" placeholder="المعيار"></td>
+        <td><input type="text" name="team_phone" class="form-control form-control-sm" placeholder="الهاتف"><input type="hidden" name="team_email" value=""></td>
+    `;
+    tbody.appendChild(tr);
+}
+
+function addExtraAttachmentRow() {
+    const wrap = document.getElementById('extraAttachmentsContainer');
+    if (!wrap) return;
+    const row = document.createElement('div');
+    row.className = 'row g-2 align-items-center mb-2 bg-light p-2 rounded border';
+    row.innerHTML = `
+        <div class="col-md-3">
+            <select name="extra_att_type" class="form-select form-select-sm">
+                {% for code, lbl in attachment_types %}
+                <option value="{{ code }}">{{ lbl }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <input type="text" name="extra_att_title" class="form-control form-control-sm" placeholder="عنوان الوثيقة / الملحق" required>
+        </div>
+        <div class="col-md-2">
+            <input type="text" name="extra_att_ref" class="form-control form-control-sm" placeholder="الرقم المرجعي">
+        </div>
+        <div class="col-md-3">
+            <input type="file" name="extra_att_file" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" required>
+        </div>
+        <div class="col-md-1 text-end">
+            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="this.closest('.row').remove()" title="حذف">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+    `;
+    wrap.appendChild(row);
+}
+
+document.addEventListener('DOMContentLoaded', toggleTrackSections);
 </script>
 {% endblock %}

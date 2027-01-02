@@ -34,6 +34,9 @@
                 <span class="badge bg-success ms-1">{{ vault_licenses_count|default:0 }}</span>
             </a>
             {% if institution %}
+            <a href="{% url 'institutions:internal_qa_hub' institution.pk %}" class="btn btn-outline-primary fw-bold py-2 px-3 shadow-sm" title="مركز التطوير وضمان الجودة الجامعي (قرار 16/2020 + وحدات الكليات + PILOs + خطة 7 أعمدة)">
+                <i class="fa-solid fa-shield-halved me-1"></i> مركز الجودة الداخلي
+            </a>
             <a href="{% url 'institutions:detail' institution.pk %}" class="btn btn-outline-secondary py-2 px-3 shadow-sm">
                 <i class="fa-solid fa-sitemap me-1"></i> هيكل الكليات والقيادات
             </a>

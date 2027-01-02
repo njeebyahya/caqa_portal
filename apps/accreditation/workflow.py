@@ -114,6 +114,14 @@ class WorkflowEngine:
         agr = getattr(app, 'agreement', None)
         if not agr or not agr.president_signed_at:
             return False, "يجب توقيع رئيس الجامعة على اتفاقية التقييم والاعتماد أولاً قبل التوقيع النهائي لرئيس المجلس."
+        if not app.installment_1_cleared:
+            return False, "حظر مالي (البند 5 من الاتفاقية): يجب سداد الدفعة الأولى (30%) ومطابقتها وإصدار سند الاستلام الإلكتروني من الشؤون المالية عند توقيع الاتفاقية قبل التوقيع النهائي لرئيس المجلس."
+        return True, ""
+
+    @staticmethod
+    def _guard_dg_app_signed(app):
+        if not app.dg_app_approved or not app.dg_app_signed_by_id:
+            return False, "لا يمكن التوقيع النهائي لرئيس المجلس على الطلب قبل فحص وموافقة وتوقيع مدير عام الاعتماد والتراخيص أولاً."
         return True, ""
 
     @staticmethod
@@ -166,6 +174,9 @@ class WorkflowEngine:
             ApplicationStatus.DRAFT: 1,
             ApplicationStatus.PENDING_DEAN_APPROVAL: 1,
             ApplicationStatus.PENDING_PRESIDENT_APPROVAL: 1,
+            ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG: 1,
+            ApplicationStatus.PENDING_DG_APPLICATION_REVIEW: 1,
+            ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN: 1,
             ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT: 1,
             ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION: 1,
             ApplicationStatus.PENDING_AGREEMENT_PREPARATION: 1,
@@ -277,8 +288,59 @@ class WorkflowEngine:
                 'label': 'توقيع عميد الكلية وإرسال تقرير الطلب إلى رئيس الجامعة'
             },
             # =====================================================================
-            # NEW CAQA YEMEN OFFICIAL PHASE 1 (تقديم الطلب -> دفعة 1 (30%) -> قرار رئيس المجلس -> الاتفاقية)
+            # NEW ORGANIZED STAGE 1 (رئيس الجامعة -> رئيس المجلس أولاً -> إحالة لمدير عام الاعتماد
+            # -> فحص وموافقة وتوقيع مدير عام الاعتماد -> التوقيع النهائي لرئيس المجلس -> الاتفاقية + الدفعة 1 30%)
             # =====================================================================
+            (ApplicationStatus.PENDING_PRESIDENT_APPROVAL, ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG): {
+                'allowed_roles': [User.Roles.UNIVERSITY_PRESIDENT],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_dean_signed_if_required,
+                'label': 'توقيع رئيس الجامعة وإرسال طلب الاعتماد إلى رئيس المجلس أولاً'
+            },
+            (ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG, ApplicationStatus.PENDING_DG_APPLICATION_REVIEW): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_all_uni_signatures,
+                'label': 'إحالة رئيس المجلس لطلب الاعتماد إلى مدير عام الاعتماد والتراخيص للفحص والموافقة والتوقيع'
+            },
+            (ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG, ApplicationStatus.REJECTED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': None,
+                'label': 'رفض/إعادة طلب الاعتماد من رئيس المجلس مع توضيح السبب'
+            },
+            (ApplicationStatus.PENDING_DG_APPLICATION_REVIEW, ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_all_uni_signatures,
+                'label': 'فحص وموافقة وتوقيع مدير عام الاعتماد والتراخيص على تقرير الطلب ورفعه للتوقيع النهائي لرئيس المجلس'
+            },
+            (ApplicationStatus.PENDING_DG_APPLICATION_REVIEW, ApplicationStatus.REJECTED): {
+                'allowed_roles': [User.Roles.DG_ACCREDITATION],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': None,
+                'label': 'رفض/إعادة طلب الاعتماد من مدير عام الاعتماد والتراخيص للجامعة لاستكمال النواقص'
+            },
+            (ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN, ApplicationStatus.PENDING_AGREEMENT_PREPARATION): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': cls._guard_dg_app_signed,
+                'label': 'التوقيع النهائي لرئيس المجلس على الطلب وتفعيل إعداد اتفاقية الدعم الفني والدفعة الأولى (30%)'
+            },
+            (ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN, ApplicationStatus.REJECTED): {
+                'allowed_roles': [User.Roles.COUNCIL_CHAIRMAN],
+                'strict_role': True,
+                'target_stage': StageChoices.STAGE_1,
+                'guard': None,
+                'label': 'رفض الطلب وإعادته للجامعة مع الملاحظات'
+            },
+            # Legacy Phase 1 Transitions (kept for backward compatibility with older records/tests)
             (ApplicationStatus.PENDING_PRESIDENT_APPROVAL, ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT): {
                 'allowed_roles': [User.Roles.UNIVERSITY_PRESIDENT],
                 'strict_role': True,

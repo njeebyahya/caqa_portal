@@ -119,9 +119,11 @@ urlpatterns = [
     path('list/', views.council_meetings_list, name='decision_list'),
     path('issue/<int:app_pk>/', views.issue_decision_for_application, name='issue_decision'),
     path('certificate/<int:pk>/', views.certificate_detail, name='certificate_detail'),
+    path('certificate/<int:pk>/shield/', views.certificate_shield, name='certificate_shield'),
     path('certificate/<int:pk>/pdf/', pdf_services.export_certificate_pdf_view, name='certificate_pdf_export'),
     path('certificate/<int:pk>/manage-status/', views.certificate_status_manage, name='certificate_status_manage'),
     path('verify/<uuid:uuid>/', views.verify_certificate_public, name='verify_certificate_public'),
+    path('verify/<uuid:uuid>/shield/', views.verify_certificate_shield_public, name='verify_certificate_shield_public'),
     path('verify/<uuid:uuid>/pdf/', pdf_services.export_certificate_pdf_by_uuid_view, name='verify_certificate_pdf_public'),
 
     # H.E. Minister of Higher Education and Scientific Research Endpoints

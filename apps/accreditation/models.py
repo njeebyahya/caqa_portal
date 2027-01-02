@@ -23,6 +23,9 @@ class ApplicationStatus(models.TextChoices):
     DRAFT = 'DRAFT', 'مسودة قيد الإعداد'
     PENDING_DEAN_APPROVAL = 'PENDING_DEAN_APPROVAL', 'بانتظار توقيع واعتماد عميد الكلية'
     PENDING_PRESIDENT_APPROVAL = 'PENDING_PRESIDENT_APPROVAL', 'بانتظار توقيع واعتماد رئيس الجامعة'
+    PENDING_CHAIRMAN_REFERRAL_TO_DG = 'PENDING_CHAIRMAN_REFERRAL_TO_DG', 'وصل إلى رئيس المجلس — بانتظار الإحالة إلى مدير عام الاعتماد والتراخيص'
+    PENDING_DG_APPLICATION_REVIEW = 'PENDING_DG_APPLICATION_REVIEW', 'محال لمدير عام الاعتماد والتراخيص — قيد الفحص والموافقة والتوقيع على الطلب'
+    PENDING_CHAIRMAN_FINAL_APP_SIGN = 'PENDING_CHAIRMAN_FINAL_APP_SIGN', 'وافق ووقّع عليه مدير عام الاعتماد — بانتظار التوقيع النهائي لرئيس المجلس'
     PENDING_INSTALLMENT_1_PAYMENT = 'PENDING_INSTALLMENT_1_PAYMENT', 'بانتظار سداد الدفعة الأولى (30%) ومطابقة الشؤون المالية'
     PENDING_CHAIRMAN_INITIAL_DECISION = 'PENDING_CHAIRMAN_INITIAL_DECISION', 'تم سداد الدفعة الأولى - بانتظار قرار رئيس المجلس المبدئي'
     PENDING_AGREEMENT_PREPARATION = 'PENDING_AGREEMENT_PREPARATION', 'بانتظار إعداد اتفاقية الدعم الفني للتأهل للاعتماد (مدير عام الاعتماد والترخيص)'
@@ -317,7 +320,54 @@ class AccreditationApplication(models.Model):
     )
     chairman_initial_notes = models.TextField(
         blank=True,
-        verbose_name='ملاحظات وتوجيهات رئيس المجلس عند القبول/الرفض المبدئي'
+        verbose_name='ملاحظات وتوجيهات رئيس المجلس عند القبول/الرفض أو التوقيع النهائي على الطلب'
+    )
+
+    # --- مسار المرحلة الأولى المنظّم: إحالة رئيس المجلس -> فحص وموافقة وتوقيع مدير عام الاعتماد -> توقيع رئيس المجلس النهائي ---
+    chairman_referred_to_dg_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='chairman_referred_apps_to_dg',
+        verbose_name='رئيس المجلس المحيل للطلب إلى مدير عام الاعتماد'
+    )
+    chairman_referred_to_dg_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ إحالة رئيس المجلس للطلب إلى مدير عام الاعتماد'
+    )
+    chairman_referral_notes = models.TextField(
+        blank=True,
+        verbose_name='توجيه وملاحظات رئيس المجلس عند الإحالة لمدير عام الاعتماد'
+    )
+    dg_app_approved = models.BooleanField(
+        default=False,
+        verbose_name='موافقة وتوقيع مدير عام الاعتماد والتراخيص على تقرير الطلب'
+    )
+    dg_app_signed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='dg_signed_applications',
+        verbose_name='مدير عام الاعتماد والتراخيص الموقّع على الطلب'
+    )
+    dg_app_signed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='تاريخ موافقة وتوقيع مدير عام الاعتماد والتراخيص على الطلب'
+    )
+    dg_app_review_notes = models.TextField(
+        blank=True,
+        verbose_name='نتائج فحص وملاحظات مدير عام الاعتماد والتراخيص على تقرير الطلب'
+    )
+
+    # --- بيانات «بروفايل البرنامج الأكاديمي» (ملف Word الرسمي) المعبأة ضمن طلب الاعتماد ---
+    program_profile_data = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name='بيانات بروفايل البرنامج الأكاديمي (15 حقلاً أساسياً + تواريخ الدورة)'
     )
 
     # --- مهلة استكمال الجامعة بعد التقرير الأولي للمراجعة المكتبية (المرحلة الرابعة) ---
@@ -491,6 +541,9 @@ class AccreditationApplication(models.Model):
             ApplicationStatus.DRAFT,
             ApplicationStatus.PENDING_DEAN_APPROVAL,
             ApplicationStatus.PENDING_PRESIDENT_APPROVAL,
+            ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG,
+            ApplicationStatus.PENDING_DG_APPLICATION_REVIEW,
+            ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN,
             ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
             ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
             ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
@@ -2081,6 +2134,39 @@ class AccreditationAgreement(models.Model):
     extended_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ اعتماد التمديد')
     expires_at = models.DateField(null=True, blank=True, verbose_name='تاريخ انتهاء سريان الاتفاقية')
     secgen_notes = models.TextField(blank=True, verbose_name='ملاحظات المتابعة التنفيذية للأمين العام')
+
+    # خيار مصدر الاتفاقية (قالب المجلس الرسمي المطابق للـ PDF أو ملف اتفاقية مرفوع من الجهاز)
+    class AgreementSource(models.TextChoices):
+        TEMPLATE = 'TEMPLATE', 'اتفاقية رسمية مولّدة من قالب المجلس (مطابقة للنموذج المعتمد)'
+        UPLOADED = 'UPLOADED', 'ملف اتفاقية مرفوع من جهاز مدير عام الاعتماد (PDF / DOCX / صورة)'
+
+    agreement_source = models.CharField(
+        max_length=20,
+        choices=AgreementSource.choices,
+        default=AgreementSource.TEMPLATE,
+        verbose_name='مصدر وثيقة الاتفاقية'
+    )
+    uploaded_agreement_file = models.FileField(
+        upload_to='accreditation/agreements/%Y/',
+        blank=True,
+        null=True,
+        verbose_name='ملف الاتفاقية المرفوع من الجهاز (اختياري — يُعتمد كنسخة الاتفاقية عند اختيار الرفع)'
+    )
+    hijri_date_label = models.CharField(
+        max_length=120,
+        blank=True,
+        verbose_name='التاريخ الهجري للاتفاقية (اختياري)'
+    )
+    covered_programs_label = models.CharField(
+        max_length=500,
+        blank=True,
+        verbose_name='البرامج / التخصصات المشمولة في الاتفاقية'
+    )
+    total_fee_words_ar = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name='إجمالي رسوم الدعم الفني بالحروف العربية'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -2093,12 +2179,76 @@ class AccreditationAgreement(models.Model):
         return f"اتفاقية [{self.agreement_number}] - {self.application.application_number}"
 
     @property
+    def has_uploaded_file(self):
+        try:
+            return bool(self.uploaded_agreement_file and self.uploaded_agreement_file.name)
+        except Exception:
+            return False
+
+    @property
+    def is_uploaded_mode(self):
+        return self.agreement_source == self.AgreementSource.UPLOADED and self.has_uploaded_file
+
+    @property
     def is_expired_now(self):
         if self.status == self.AgreementStatus.EXPIRED_CANCELLED:
             return True
         if self.expires_at and self.status == self.AgreementStatus.FULLY_EXECUTED:
             return timezone.localdate() > self.expires_at
         return False
+
+
+class ApplicationEligibilityAttachment(models.Model):
+    """
+    ملاحق ووثائق شروط التأهل المرفوعة من جهاز المؤسسة ضمن تقرير طلب الاعتماد في المرحلة الأولى
+    (قرار الإنشاء، الترخيص النهائي الساري، إثبات تخريج الدفعة الأولى، دليل نظام الجودة الداخلي، قرار فتح البرنامج، إلخ).
+    """
+    class RequirementType(models.TextChoices):
+        ESTABLISHMENT_DECREE = 'ESTABLISHMENT_DECREE', 'وثيقة قرار الإنشاء / التأسيس الجمهوري أو الوزاري'
+        FINAL_LICENSE = 'FINAL_LICENSE', 'وثيقة الترخيص الوزاري النهائي الساري للجامعة / البرنامج'
+        FIRST_COHORT_PROOF = 'FIRST_COHORT_PROOF', 'إثبات تخريج الدفعة الأولى على الأقل (قرار/كشف الخريجين)'
+        INTERNAL_QA_MANUAL = 'INTERNAL_QA_MANUAL', 'دليل نظام الجودة الداخلي للمؤسسة'
+        MINISTERIAL_DECREE = 'MINISTERIAL_DECREE', 'القرار الوزاري الخاص بالتقدم للاعتماد'
+        PROGRAM_OPENING_DECREE = 'PROGRAM_OPENING_DECREE', 'قرار فتح واستحداث البرنامج الأكاديمي ومسمى الشهادة'
+        ACADEMIC_STRUCTURE = 'ACADEMIC_STRUCTURE', 'الهيكل التنظيمي وبيانات الكليات والأقسام والهيئة التدريسية'
+        OTHER = 'OTHER', 'ملحق / وثيقة داعمة إضافية'
+
+    application = models.ForeignKey(
+        AccreditationApplication,
+        on_delete=models.CASCADE,
+        related_name='eligibility_attachments',
+        verbose_name='طلب الاعتماد'
+    )
+    requirement_type = models.CharField(
+        max_length=35,
+        choices=RequirementType.choices,
+        default=RequirementType.OTHER,
+        verbose_name='تصنيف الشرط / الملحق'
+    )
+    title = models.CharField(max_length=255, verbose_name='عنوان الملحق / الوثيقة')
+    reference_number = models.CharField(max_length=120, blank=True, verbose_name='رقم وتاريخ الوثيقة (اختياري)')
+    file = models.FileField(
+        upload_to='applications/eligibility_attachments/%Y/',
+        verbose_name='ملف الملحق المرفوع من الجهاز'
+    )
+    notes = models.CharField(max_length=300, blank=True, verbose_name='ملاحظة مختصرة')
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uploaded_eligibility_attachments',
+        verbose_name='رافع الملحق'
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'ملحق شرط أهلية لطلب اعتماد'
+        verbose_name_plural = 'ملاحق شروط الأهلية لطلبات الاعتماد'
+        ordering = ['requirement_type', 'uploaded_at']
+
+    def __str__(self):
+        return f"{self.get_requirement_type_display()} — {self.title}"
 
 
 class TechnicalSupportEngagement(models.Model):

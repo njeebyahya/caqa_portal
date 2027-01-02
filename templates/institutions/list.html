@@ -6,14 +6,14 @@
 <div class="container-fluid px-lg-4 py-3">
 
     <!-- Hero Header with Official Logos & Quick Actions -->
-    <div class="card border-0 shadow-sm mb-4 overflow-hidden" style="background: linear-gradient(135deg, #0f172a 0%, #0b6848 65%, #15803d 100%); color: #fff; border-radius: 18px;">
+    <div class="card border-0 shadow-sm mb-4 overflow-hidden" style="background: linear-gradient(135deg, #0B1728 0%, #10243A 55%, #1D4ED8 100%); color: #fff; border-radius: 20px; border-bottom: 2.5px solid #D6B36A !important;">
         <div class="card-body p-4">
             <div class="row align-items-center g-3">
                 <div class="col-lg-8">
                     <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
                         {% if council_logo_url %}
-                        <div class="bg-white rounded-3 p-1 shadow-sm d-flex align-items-center justify-content-center" style="width: 56px; height: 56px;">
-                            <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد" style="max-width: 48px; max-height: 48px; object-fit: contain;">
+                        <div class="d-flex align-items-center justify-content-center">
+                            <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد" style="height: 72px; width: auto; object-fit: contain; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.32));">
                         </div>
                         {% endif %}
                         {% if mohe_logo_url %}

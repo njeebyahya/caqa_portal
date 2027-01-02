@@ -55,13 +55,22 @@ def branding_context(request):
     try:
         from apps.accounts.models import SystemConfiguration
         cfg = SystemConfiguration.objects.only(
-            'council_logo', 'mohe_logo', 'portal_name_ar', 'portal_name_en',
+            'council_logo', 'mohe_logo',
+            'republic_emblem', 'official_council_stamp', 'official_chairman_signature',
+            'chairman_name_en',
+            'portal_name_ar', 'portal_name_en',
             'ministry_name_ar', 'ministry_name_en', 'enable_smart_autofill',
         ).first()
         if cfg:
+            default_logo = '/static/img/caqa_official_logo.png'
             return {
-                'council_logo_url': cfg.council_logo_url,
+                'council_logo_url': cfg.council_logo_url or default_logo,
+                'custom_council_logo_url': cfg.council_logo_url,
+                'effective_council_logo_url': cfg.council_logo_url or default_logo,
                 'mohe_logo_url': cfg.mohe_logo_url,
+                'republic_emblem_url': cfg.republic_emblem_url,
+                'official_council_stamp_url': cfg.official_council_stamp_url,
+                'official_chairman_signature_url': cfg.official_chairman_signature_url,
                 'portal_branding_config': cfg,
                 'official_ministry_name_ar': cfg.ministry_name_ar,
                 'official_council_name_ar': cfg.portal_name_ar,
@@ -71,8 +80,13 @@ def branding_context(request):
     except Exception:
         pass
     return {
-        'council_logo_url': '',
+        'council_logo_url': '/static/img/caqa_official_logo.png',
+        'custom_council_logo_url': '',
+        'effective_council_logo_url': '/static/img/caqa_official_logo.png',
         'mohe_logo_url': '',
+        'republic_emblem_url': '',
+        'official_council_stamp_url': '',
+        'official_chairman_signature_url': '',
         'portal_branding_config': None,
         'can_manage_branding_logos': can_manage_logos,
         'smart_autofill_enabled': True,

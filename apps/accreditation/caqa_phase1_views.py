@@ -215,6 +215,37 @@ def build_agreement_document_context(application, agreement=None, duration_month
         )
     )
 
+    # حقول مطابقة ملف الـ PDF الرسمي للاتفاقية
+    covered_programs_display = (
+        (agreement.covered_programs_label if agreement else '') or ''
+    ).strip()
+    if not covered_programs_display:
+        if application.program:
+            deg = application.program.get_degree_level_display()
+            pname = application.program.name or ''
+            covered_programs_display = f"{deg} ({pname})" if deg not in pname else pname
+        else:
+            covered_programs_display = f"الاعتماد المؤسسي الشامل — {inst.name}"
+
+    total_amt = breakdown['total_amount']
+    fee_words = ((agreement.total_fee_words_ar if agreement else '') or '').strip()
+    if fee_words:
+        total_fee_display = f"{fee_words} — {total_amt:,.0f} ريال يمني"
+    else:
+        total_fee_display = f"{total_amt:,.0f} ريال يمني"
+
+    from apps.decisions.certificate_helpers import ARABIC_MONTHS
+    greg_str = f"{agreement_date.day} {ARABIC_MONTHS.get(agreement_date.month, agreement_date.month)} {agreement_date.year}م"
+    hijri_lbl = ((agreement.hijri_date_label if agreement else '') or '').strip()
+    agreement_date_hijri_gregorian = f"{hijri_lbl}، الموافق {greg_str}" if hijri_lbl else greg_str
+
+    # إذا عدّل مدير عام الاعتماد نصاً مخصصاً غير الافتراضي، نعرضه بدلاً من البنود الافتراضية
+    use_custom_text = False
+    if agreement and agreement.agreement_text:
+        txt = agreement.agreement_text.strip()
+        if txt and not txt.startswith('الجمهورية اليمنية\nمجلس الاعتماد') and 'أولاً: أطراف الاتفاقية' not in txt and 'اتفاقية تقديم الدعم الفني والاستشاري' not in txt:
+            use_custom_text = True
+
     return {
         'app': application,
         'agreement': agreement,
@@ -222,6 +253,10 @@ def build_agreement_document_context(application, agreement=None, duration_month
         'breakdown': breakdown,
         'agreement_number': agreement_number,
         'agreement_date': agreement_date,
+        'agreement_date_hijri_gregorian': agreement_date_hijri_gregorian,
+        'covered_programs_display': covered_programs_display,
+        'total_fee_display': total_fee_display,
+        'use_custom_text': use_custom_text,
         'party1_rep_name': party1_rep_name,
         'party1_rep_title': party1_rep_title,
         'party1_user': chairman_user,
@@ -407,14 +442,36 @@ def caqa_phase1_console(request, pk):
     default_agreement_text = agreement.agreement_text if agreement else build_default_agreement_text(application)
 
     user = request.user
+    inst1_payable_statuses = {
+        ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+        ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+        ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
+        ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN,
+        ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,
+    }
+    can_chairman_refer_to_dg = (
+        application.status == ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG
+        and is_authorized_chairman(user)
+    )
+    can_dg_review_sign_app = (
+        application.status == ApplicationStatus.PENDING_DG_APPLICATION_REVIEW
+        and is_authorized_dg_accreditation(user)
+    )
+    can_chairman_final_sign_app = (
+        application.status == ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN
+        and application.dg_app_approved
+        and is_authorized_chairman(user)
+    )
     can_uni_upload_inst1 = (
-        application.status == ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT
+        application.status in inst1_payable_statuses
+        and not application.installment_1_cleared
         and bool(inst1_invoice)
         and inst1_invoice.status != Invoice.PaymentStatus.PAID
         and (is_authorized_quality_officer(user, application) or is_authorized_university_president(user, application) or user.is_superuser)
     )
     can_finance_verify_inst1 = (
-        application.status == ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT
+        application.status in inst1_payable_statuses
+        and not application.installment_1_cleared
         and bool(inst1_invoice)
         and inst1_invoice.status != Invoice.PaymentStatus.PAID
         and is_authorized_dg_finance(user)
@@ -468,6 +525,9 @@ def caqa_phase1_console(request, pk):
         'agreement': agreement,
         'agreement_doc': agreement_doc,
         'default_agreement_text': default_agreement_text,
+        'can_chairman_refer_to_dg': can_chairman_refer_to_dg,
+        'can_dg_review_sign_app': can_dg_review_sign_app,
+        'can_chairman_final_sign_app': can_chairman_final_sign_app,
         'can_uni_upload_inst1': can_uni_upload_inst1,
         'can_finance_verify_inst1': can_finance_verify_inst1,
         'can_chairman_initial_decide': can_chairman_initial_decide,
@@ -495,7 +555,14 @@ def upload_installment_1_receipt(request, pk):
     ):
         return HttpResponseForbidden("غير مصرح لك: رفع سند سداد الدفعة الأولى مخصص لممثلي الجامعة المعنية.")
 
-    if application.status != ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT:
+    inst1_payable_statuses = {
+        ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+        ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+        ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
+        ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN,
+        ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,
+    }
+    if application.status not in inst1_payable_statuses or application.installment_1_cleared:
         messages.warning(request, "هذا الطلب ليس في مرحلة انتظار سداد الدفعة الأولى حالياً.")
         return redirect('accreditation:caqa_phase1_console', pk=pk)
 
@@ -554,7 +621,14 @@ def finance_verify_installment_1(request, pk):
         return HttpResponseForbidden("غير مصرح لك: التحقق المالي وإصدار سند الاستلام مخصص حصراً لمدير عام الشؤون المالية.")
 
     application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
-    if application.status != ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT:
+    inst1_payable_statuses = {
+        ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+        ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+        ApplicationStatus.PENDING_AGREEMENT_CHAIRMAN_DISPATCH,
+        ApplicationStatus.PENDING_AGREEMENT_UNIVERSITY_SIGN,
+        ApplicationStatus.PENDING_AGREEMENT_FINAL_SIGN,
+    }
+    if application.status not in inst1_payable_statuses or application.installment_1_cleared:
         messages.warning(request, "هذا الطلب ليس في مرحلة انتظار التحقق من الدفعة الأولى.")
         return redirect('accreditation:caqa_phase1_console', pk=pk)
 
@@ -594,13 +668,14 @@ def finance_verify_installment_1(request, pk):
         with transaction.atomic():
             confirm_invoice_payment(inv, request.user, notes=notes or 'تمت المطابقة المالية للدفعة الأولى وإصدار سند الاستلام الإلكتروني.')
             application.refresh_from_db()
-            WorkflowEngine.execute_transition(
-                application=application,
-                target_status=ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
-                user=request.user,
-                reason=f"تأكيد سداد الدفعة الأولى (30%) وإصدار سند الاستلام الإلكتروني ({inv.receipt_voucher_number})",
-                request=request,
-            )
+            if application.status == ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT:
+                WorkflowEngine.execute_transition(
+                    application=application,
+                    target_status=ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
+                    user=request.user,
+                    reason=f"تأكيد سداد الدفعة الأولى (30%) وإصدار سند الاستلام الإلكتروني ({inv.receipt_voucher_number})",
+                    request=request,
+                )
 
             record_audit_log(
                 user=request.user,
@@ -647,6 +722,316 @@ def finance_verify_installment_1(request, pk):
         messages.error(request, f"تعذر تأكيد الدفعة الأولى: {e.message}")
 
     return redirect('accreditation:caqa_phase1_console', pk=pk)
+
+
+@login_required
+def chairman_refer_application_to_dg(request, pk):
+    """
+    الخطوة المنظّمة (1): يصل تقرير طلب الاعتماد إلى رئيس المجلس أولاً،
+    فيقوم رئيس المجلس بإحالته رسمياً إلى مدير عام الاعتماد والتراخيص للفحص والموافقة والتوقيع.
+    """
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    if not is_authorized_chairman(request.user):
+        return HttpResponseForbidden("غير مصرح لك: إحالة طلب الاعتماد الوارد من الجامعة مخصصة حصراً لرئيس المجلس.")
+
+    application = get_object_or_404(AccreditationApplication.objects.select_related('institution', 'program'), pk=pk)
+    if application.status != ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG:
+        messages.warning(request, "هذا الطلب ليس في مرحلة انتظار إحالة رئيس المجلس إلى مدير عام الاعتماد حالياً.")
+        return redirect('accreditation:application_report', pk=pk)
+
+    notes = request.POST.get('chairman_referral_notes', '').strip()
+    try:
+        with transaction.atomic():
+            now = timezone.now()
+            application.chairman_referred_to_dg_by = request.user
+            application.chairman_referred_to_dg_at = now
+            application.chairman_referral_notes = notes or 'يُحال إلى مدير عام الاعتماد والتراخيص للفحص والتدقيق والموافقة والتوقيع والرفع.'
+            application.save(update_fields=[
+                'chairman_referred_to_dg_by', 'chairman_referred_to_dg_at', 'chairman_referral_notes', 'updated_at',
+            ])
+            WorkflowEngine.execute_transition(
+                application=application,
+                target_status=ApplicationStatus.PENDING_DG_APPLICATION_REVIEW,
+                user=request.user,
+                reason=f"إحالة رئيس المجلس لطلب الاعتماد ({application.application_number}) إلى مدير عام الاعتماد والتراخيص للفحص والتوقيع",
+                request=request,
+            )
+            for dg in get_dg_accreditation_users():
+                send_notification(
+                    user=dg,
+                    title=f"إحالة طلب اعتماد من رئيس المجلس للفحص والموافقة والتوقيع — {application.application_number}",
+                    message=(
+                        f"أحال رئيس المجلس طلب الاعتماد رقم ({application.application_number}) لجامعة ({application.institution.name}) "
+                        f"إليكم لفحص التقرير والملاحق واتخاذ قرار الموافقة والتوقيع عليه ثم رفعه للتوقيع النهائي."
+                    ),
+                    url=f"/accreditation/{application.pk}/report/",
+                )
+            record_audit_log(
+                user=request.user,
+                action='CHAIRMAN_REFERRED_APP_TO_DG',
+                target_model='AccreditationApplication',
+                target_id=application.pk,
+                details=f"إحالة رئيس المجلس للطلب ({application.application_number}) إلى مدير عام الاعتماد والتراخيص: {application.chairman_referral_notes}",
+                request=request,
+            )
+        messages.success(request, f"تمت إحالة طلب الاعتماد ({application.application_number}) بنجاح إلى مدير عام الاعتماد والتراخيص للفحص والموافقة والتوقيع.")
+    except ValidationError as e:
+        messages.error(request, f"تعذر إحالة الطلب: {e.message}")
+
+    next_url = request.POST.get('next', '').strip()
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
+    return redirect('accreditation:application_report', pk=pk)
+
+
+@login_required
+def dg_accreditation_review_and_sign_app(request, pk):
+    """
+    الخطوة المنظّمة (2): مدير عام الاعتماد والتراخيص يفحص تقرير طلب الاعتماد والبروفايل/الجداول التمهيدية والملاحق،
+    وتكون بيده صلاحية قبول وتوقيع الطلب (ثم رفعه لرئيس المجلس للتوقيع النهائي) أو رفضه وإرجاعه للجامعة.
+    """
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    if not is_authorized_dg_accreditation(request.user):
+        return HttpResponseForbidden("غير مصرح لك: فحص والموافقة والتوقيع على تقرير طلب الاعتماد مخصص حصراً لمدير عام الاعتماد والتراخيص.")
+
+    application = get_object_or_404(AccreditationApplication.objects.select_related('institution', 'program'), pk=pk)
+    if application.status != ApplicationStatus.PENDING_DG_APPLICATION_REVIEW:
+        messages.warning(request, "هذا الطلب ليس في مرحلة الفحص والموافقة والتوقيع لدى مدير عام الاعتماد حالياً.")
+        return redirect('accreditation:application_report', pk=pk)
+
+    decision = request.POST.get('dg_decision', '').strip().upper()
+    notes = request.POST.get('dg_review_notes', '').strip()
+    if decision not in ('APPROVE', 'REJECT'):
+        messages.error(request, "يرجى تحديد قرار صحيح (الموافقة والتوقيع على الطلب | أو الرفض وإعادة للجامعة).")
+        return redirect('accreditation:application_report', pk=pk)
+
+    if decision == 'REJECT' and not notes:
+        messages.error(request, "يجب توضيح أسباب وملاحظات الرفض أو النواقص لإرسالها للجامعة.")
+        return redirect('accreditation:application_report', pk=pk)
+
+    if decision == 'APPROVE' and not request.POST.get('confirm_dg_signature'):
+        messages.error(request, "يرجى تأكيد التوقيع الإلكتروني لمدير عام الاعتماد والتراخيص على تقرير الطلب.")
+        return redirect('accreditation:application_report', pk=pk)
+
+    try:
+        with transaction.atomic():
+            now = timezone.now()
+            application.reviewed_by = request.user
+            application.reviewed_at = now
+            application.dg_verified_signatures = True
+            application.dg_app_review_notes = notes
+
+            if decision == 'APPROVE':
+                application.dg_app_approved = True
+                application.dg_app_signed_by = request.user
+                application.dg_app_signed_at = now
+                application.council_approval_notes = notes or 'تم فحص التقرير واستيفاء شروط الأهلية والملاحق، أوافق وأوقّع على الطلب ويُرفع لرئيس المجلس للتوقيع النهائي.'
+                application.save(update_fields=[
+                    'reviewed_by', 'reviewed_at', 'dg_verified_signatures',
+                    'dg_app_approved', 'dg_app_signed_by', 'dg_app_signed_at',
+                    'dg_app_review_notes', 'council_approval_notes', 'updated_at',
+                ])
+                WorkflowEngine.execute_transition(
+                    application=application,
+                    target_status=ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN,
+                    user=request.user,
+                    reason="موافقة وتوقيع مدير عام الاعتماد والتراخيص على تقرير الطلب ورفعه لرئيس المجلس للتوقيع النهائي",
+                    request=request,
+                )
+                for chair in get_council_chairman_users():
+                    send_notification(
+                        user=chair,
+                        title=f"طلب اعتماد موافَق وموقّع من مدير عام الاعتماد — بانتظار توقيعكم النهائي ({application.application_number})",
+                        message=(
+                            f"أتمّ مدير عام الاعتماد والتراخيص فحص تقرير طلب الاعتماد ({application.application_number}) "
+                            f"لجامعة ({application.institution.name}) ووافق ووقّع عليه. يرجى الاعتماد والتوقيع النهائي لفتح مرحلة الاتفاقية والدفعة الأولى (30%)."
+                        ),
+                        url=f"/accreditation/{application.pk}/report/",
+                    )
+                messages.success(request, f"تمت الموافقة والتوقيع على طلب الاعتماد ({application.application_number}) ورفعه إلى رئيس المجلس للتوقيع النهائي.")
+            else:
+                application.dg_app_approved = False
+                application.rejection_reason = notes
+                application.save(update_fields=[
+                    'reviewed_by', 'reviewed_at', 'dg_app_approved',
+                    'dg_app_review_notes', 'rejection_reason', 'updated_at',
+                ])
+                WorkflowEngine.execute_transition(
+                    application=application,
+                    target_status=ApplicationStatus.REJECTED,
+                    user=request.user,
+                    reason=f"رفض/إعادة الطلب من مدير عام الاعتماد والتراخيص: {notes}",
+                    request=request,
+                )
+                for rec in _dedupe(list(get_university_presidents_for_app(application)) + list(get_quality_officers_for_app(application))):
+                    send_notification(
+                        user=rec,
+                        title=f"إعادة/رفض طلب الاعتماد لاستكمال النواقص — {application.application_number}",
+                        message=f"أعاد مدير عام الاعتماد والتراخيص طلب الاعتماد رقم ({application.application_number}) للسبب التالي: {notes}",
+                        url=f"/accreditation/{application.pk}/report/",
+                    )
+                messages.warning(request, "تم رفض وإعادة الطلب إلى الجامعة مع توضيح الأسباب والنواقص.")
+
+            record_audit_log(
+                user=request.user,
+                action=f'DG_APP_REVIEW_{decision}',
+                target_model='AccreditationApplication',
+                target_id=application.pk,
+                details=f"قرار مدير عام الاعتماد ({decision}) على تقرير الطلب ({application.application_number}): {notes}",
+                request=request,
+            )
+    except ValidationError as e:
+        messages.error(request, f"تعذر تنفيذ القرار: {e.message}")
+
+    next_url = request.POST.get('next', '').strip()
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
+    return redirect('accreditation:application_report', pk=pk)
+
+
+@login_required
+def chairman_final_sign_application(request, pk):
+    """
+    الخطوة المنظّمة (3): التوقيع والاعتماد النهائي لرئيس المجلس على تقرير الطلب (بعد موافقة وتوقيع مدير عام الاعتماد)
+    -> ينتقل الطلب إلى مرحلة إعداد اتفاقية الدعم الفني والاستشاري وتُصدر مطالبة الدفعة الأولى (30%) آلياً وفق البند (5) من الاتفاقية!
+    """
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    if not is_authorized_chairman(request.user):
+        return HttpResponseForbidden("غير مصرح لك: التوقيع النهائي على طلب الاعتماد مخصص حصراً لرئيس المجلس.")
+
+    application = get_object_or_404(AccreditationApplication.objects.select_related('institution', 'program'), pk=pk)
+    if application.status != ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN:
+        messages.warning(request, "هذا الطلب ليس في مرحلة انتظار التوقيع النهائي لرئيس المجلس على الطلب حالياً.")
+        return redirect('accreditation:application_report', pk=pk)
+
+    decision = request.POST.get('chairman_decision', 'APPROVE').strip().upper()
+    notes = request.POST.get('chairman_notes', '').strip()
+
+    if decision == 'REJECT':
+        if not notes:
+            messages.error(request, "يرجى ذكر سبب الرفض أو الملاحظات لإرسالها للجامعة.")
+            return redirect('accreditation:application_report', pk=pk)
+        try:
+            with transaction.atomic():
+                now = timezone.now()
+                application.chairman_initial_decision_by = request.user
+                application.chairman_initial_decision_at = now
+                application.chairman_initial_notes = notes
+                application.rejection_reason = notes
+                application.save(update_fields=[
+                    'chairman_initial_decision_by', 'chairman_initial_decision_at',
+                    'chairman_initial_notes', 'rejection_reason', 'updated_at',
+                ])
+                WorkflowEngine.execute_transition(
+                    application=application,
+                    target_status=ApplicationStatus.REJECTED,
+                    user=request.user,
+                    reason=f"رفض الطلب من رئيس المجلس: {notes}",
+                    request=request,
+                )
+            messages.warning(request, "تم رفض الطلب وإعادته للجامعة مع الملاحظات.")
+        except ValidationError as e:
+            messages.error(request, f"تعذر تنفيذ الرفض: {e.message}")
+        return redirect('accreditation:application_report', pk=pk)
+
+    if not request.POST.get('confirm_chairman_app_signature'):
+        messages.error(request, "يرجى تأكيد التوقيع النهائي لرئيس المجلس على طلب الاعتماد.")
+        return redirect('accreditation:application_report', pk=pk)
+
+    try:
+        with transaction.atomic():
+            now = timezone.now()
+            application.chairman_initial_decision_by = request.user
+            application.chairman_initial_decision_at = now
+            application.chairman_initial_notes = notes or 'معتمد وموقّع نهائياً من رئيس المجلس — يُفعّل إعداد اتفاقية الدعم الفني والدفعة الأولى (30%).'
+            application.save(update_fields=[
+                'chairman_initial_decision_by', 'chairman_initial_decision_at',
+                'chairman_initial_notes', 'updated_at',
+            ])
+
+            # إصدار مطالبة الدفعة الأولى الآلية (30%) عند مرحلة الاتفاقية وفق البند (5) من اتفاقية الـ PDF
+            inst1_invoice = issue_installment_invoice(
+                application,
+                Invoice.InstallmentStage.INSTALLMENT_1_APPLICATION,
+            )
+
+            WorkflowEngine.execute_transition(
+                application=application,
+                target_status=ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
+                user=request.user,
+                reason=(
+                    f"التوقيع النهائي لرئيس المجلس على الطلب بعد موافقة مدير عام الاعتماد، "
+                    f"وتفعيل إعداد الاتفاقية ومطالبة الدفعة الأولى (30%) ({inst1_invoice.invoice_number})"
+                ),
+                request=request,
+            )
+
+            for dg in get_dg_accreditation_users():
+                send_notification(
+                    user=dg,
+                    title=f"وقّع رئيس المجلس الطلب نهائياً — إعداد اتفاقية الدعم الفني ({application.application_number})",
+                    message=(
+                        f"اعتمد ووقّع رئيس المجلس نهائياً على طلب الاعتماد ({application.application_number}) "
+                        f"لجامعة ({application.institution.name}). يرجى إعداد اتفاقية الدعم الفني والاستشاري "
+                        f"(من القالب الرسمي أو برفع ملف الاتفاقية من جهازك) وإرسالها لرئيس المجلس."
+                    ),
+                    url=f"/accreditation/{application.pk}/phase1/",
+                )
+            for rec in _dedupe(list(get_university_presidents_for_app(application)) + list(get_quality_officers_for_app(application))):
+                send_notification(
+                    user=rec,
+                    title=f"اعتماد طلب الاعتماد وصدور مطالبة الدفعة الأولى (30%) — {inst1_invoice.invoice_number}",
+                    message=(
+                        f"تم اعتماد وتوقيع طلبكم ({application.application_number}) من مدير عام الاعتماد ورئيس المجلس بنجاح. "
+                        f"صدرت مطالبة الدفعة الأولى (30%) بمبلغ ({inst1_invoice.total_amount:,.0f} ر.ي) للسداد عند توقيع الاتفاقية."
+                    ),
+                    url=f"/accreditation/{application.pk}/phase1/",
+                )
+            record_audit_log(
+                user=request.user,
+                action='CHAIRMAN_FINAL_SIGNED_APP',
+                target_model='AccreditationApplication',
+                target_id=application.pk,
+                details=(
+                    f"التوقيع النهائي لرئيس المجلس على الطلب ({application.application_number}) "
+                    f"وإصدار مطالبة الدفعة الأولى ({inst1_invoice.invoice_number}) وفتح مرحلة إعداد الاتفاقية."
+                ),
+                request=request,
+            )
+        messages.success(
+            request,
+            f"تم التوقيع والاعتماد النهائي على الطلب ({application.application_number}) بنجاح، "
+            f"وأصدر النظام آلياً مطالبة الدفعة الأولى (30%) وفتح مرحلة إعداد اتفاقية الدعم الفني لمدير عام الاعتماد."
+        )
+    except ValidationError as e:
+        messages.error(request, f"تعذر إتمام التوقيع النهائي: {e.message}")
+
+    return redirect('accreditation:caqa_phase1_console', pk=pk)
+
+
+@login_required
+def application_upload_eligibility_attachment(request, pk):
+    """يتيح لمسؤول الجودة رفع ملاحق إضافية لشروط الأهلية على تقرير الطلب في المرحلة الأولى."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+
+    application = get_object_or_404(AccreditationApplication.objects.select_related('institution'), pk=pk)
+    if not (is_authorized_quality_officer(request.user, application) or is_authorized_university_president(request.user, application) or request.user.is_superuser):
+        return HttpResponseForbidden("غير مصرح لك برفع ملاحق على هذا الطلب.")
+
+    from .stage1_profile_helpers import save_eligibility_attachments_from_request
+    added = save_eligibility_attachments_from_request(request, application, user=request.user)
+    if added > 0:
+        messages.success(request, f"تم رفع وإرفاق ({added}) ملحق/وثيقة إضافية بنجاح في تقرير طلب الاعتماد.")
+    else:
+        messages.warning(request, "لم يتم تحديد أي ملف لرفعه.")
+    return redirect('accreditation:application_report', pk=pk)
 
 
 @login_required
@@ -764,13 +1149,29 @@ def dg_accreditation_prepare_agreement(request, pk):
 
     # مدة الاتفاقية النظامية وفق دليل أبريل 2022 (ص56): من 6 إلى 9 أشهر
     try:
-        duration_months = int(request.POST.get('duration_months', 6))
+        duration_months = int(request.POST.get('duration_months', 9))
     except (ValueError, TypeError):
-        duration_months = 6
+        duration_months = 9
     if duration_months < 6 or duration_months > 9:
         messages.error(request, "يجب أن تكون مدة اتفاقية الاعتماد بين 6 و9 أشهر وفق دليل نظام الجودة والاعتماد الأكاديمي (ص56).")
         return redirect('accreditation:caqa_phase1_console', pk=pk)
 
+    agreement_source = request.POST.get('agreement_source', AccreditationAgreement.AgreementSource.TEMPLATE).strip().upper()
+    if agreement_source not in (
+        AccreditationAgreement.AgreementSource.TEMPLATE,
+        AccreditationAgreement.AgreementSource.UPLOADED,
+    ):
+        agreement_source = AccreditationAgreement.AgreementSource.TEMPLATE
+
+    uploaded_file = request.FILES.get('uploaded_agreement_file')
+    existing_agr = getattr(application, 'agreement', None)
+    if agreement_source == AccreditationAgreement.AgreementSource.UPLOADED and not uploaded_file and not (existing_agr and existing_agr.has_uploaded_file):
+        messages.error(request, "عند اختيار «رفع اتفاقية من الجهاز» يجب اختيار ملف الاتفاقية (PDF / Word / صورة) من جهازك.")
+        return redirect('accreditation:caqa_phase1_console', pk=pk)
+
+    hijri_date_label = request.POST.get('hijri_date_label', '').strip()[:120]
+    covered_programs_label = request.POST.get('covered_programs_label', '').strip()[:500]
+    total_fee_words_ar = request.POST.get('total_fee_words_ar', '').strip()[:255]
     agreement_text = request.POST.get('agreement_text', '').strip() or build_default_agreement_text(application, duration_months=duration_months)
 
     try:
@@ -782,18 +1183,30 @@ def dg_accreditation_prepare_agreement(request, pk):
                     'agreement_number': f"CAQA-AGR-{now.year}-{application.pk:04d}",
                     'agreement_text': agreement_text,
                     'duration_months': duration_months,
+                    'agreement_source': agreement_source,
+                    'hijri_date_label': hijri_date_label,
+                    'covered_programs_label': covered_programs_label,
+                    'total_fee_words_ar': total_fee_words_ar,
                     'status': AccreditationAgreement.AgreementStatus.SENT_TO_CHAIRMAN,
                     'prepared_by': request.user,
                     'prepared_at': now,
                 },
             )
+            if uploaded_file:
+                agr.uploaded_agreement_file = uploaded_file
             if not created:
                 agr.agreement_text = agreement_text
                 agr.duration_months = duration_months
+                agr.agreement_source = agreement_source
+                agr.hijri_date_label = hijri_date_label
+                agr.covered_programs_label = covered_programs_label
+                agr.total_fee_words_ar = total_fee_words_ar
                 agr.status = AccreditationAgreement.AgreementStatus.SENT_TO_CHAIRMAN
                 agr.prepared_by = request.user
                 agr.prepared_at = now
-                agr.save(update_fields=['agreement_text', 'duration_months', 'status', 'prepared_by', 'prepared_at', 'updated_at'])
+                agr.save()
+            elif uploaded_file:
+                agr.save(update_fields=['uploaded_agreement_file'])
 
             WorkflowEngine.execute_transition(
                 application=application,
@@ -998,6 +1411,13 @@ def chairman_final_sign_agreement(request, pk):
 
     if not request.POST.get('confirm_chairman_final_signature'):
         messages.error(request, "يرجى تأكيد التوقيع النهائي لرئيس المجلس لإبرام الاتفاقية وبدء دورة التقييم.")
+        return redirect('accreditation:caqa_phase1_console', pk=pk)
+
+    if not application.installment_1_cleared:
+        messages.error(
+            request,
+            "حظر مالي (البند 5 من الاتفاقية): لا يمكن إتمام التوقيع النهائي لرئيس المجلس على الاتفاقية قبل سداد الدفعة الأولى (30%) ومطابقتها وإصدار سند الاستلام من الشؤون المالية."
+        )
         return redirect('accreditation:caqa_phase1_console', pk=pk)
 
     try:

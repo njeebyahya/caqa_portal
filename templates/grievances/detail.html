@@ -31,7 +31,7 @@
           {% include 'includes/report_header_logos.html' with institution=grievance.institution show_council=True show_mohe=False report_title="ملف وتقرير التظلم الرسمي" report_subtitle=grievance.grievance_number %}
         </div>
         <div class="card-header py-3 px-4 d-flex align-items-center justify-content-between border-0"
-             style="background:linear-gradient(135deg,#0b6848,#1aaa7a);">
+             style="background:linear-gradient(135deg,#0B1728,#10243A,#2563EB);">
           <h5 class="text-white fw-bold mb-0">
             <i class="fa-solid fa-scale-unbalanced me-2"></i>
             {{ grievance.grievance_number }}
@@ -327,7 +327,7 @@
           <form method="post" action="{% url 'grievances:draft_submit' grievance.pk %}"
                 onsubmit="return confirm('سيتم تقديم العريضة رسمياً باسمكم وإحالتها للفحص القانوني. لا يمكن التراجع. متابعة؟');">
             {% csrf_token %}
-            <button type="submit" class="btn fw-bold w-100" style="background:#0b6848;color:#fff;">
+            <button type="submit" class="btn btn-primary fw-bold w-100">
               <i class="fa-solid fa-paper-plane me-2"></i>اعتماد وتقديم رسمياً
             </button>
           </form>

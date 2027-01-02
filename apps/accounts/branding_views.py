@@ -418,12 +418,59 @@ def branding_logos_hub(request):
             'badge': 'مجلس الاعتماد الأكاديمي',
             'badge_cls': 'bg-success',
             'title': 'مجلس الاعتماد الأكاديمي وضمان جودة التعليم العالي',
-            'subtitle': 'الجمهورية اليمنية — الشعار الوطني للمجلس',
+            'subtitle': 'الجمهورية اليمنية — الشعار الوطني للمجلس (يظهر في زاويتي الشهادة والدرع)',
             'current_logo_url': cfg.council_logo_url,
             'updated_at': cfg.council_logo_updated_at,
             'default_primary': '#0b6848',
             'default_accent': '#c59d30',
+            'prefer_upload': False,
             'presets': _build_logo_presets_for('مجلس الاعتماد الأكاديمي', 'الجمهورية اليمنية', '#0b6848', '#c59d30'),
+        })
+        manageable_targets.append({
+            'scope': 'REPUBLIC_EMBLEM',
+            'entity_id': 0,
+            'key': 'REPUBLIC_EMBLEM_0',
+            'badge': 'أصول الشهادات والدرع',
+            'badge_cls': 'bg-warning text-dark',
+            'title': 'شعار الجمهورية اليمنية (النسر الذهبي PNG شفاف)',
+            'subtitle': 'يظهر أعلى منتصف شهادة الاعتماد ثنائية اللغة وأعلى يسار الدرع التذكاري',
+            'current_logo_url': cfg.republic_emblem_url,
+            'updated_at': cfg.republic_emblem_updated_at,
+            'default_primary': '#b8860b',
+            'default_accent': '#ce1126',
+            'prefer_upload': True,
+            'presets': _build_logo_presets_for('الجمهورية اليمنية', 'شعار الدولة الرسمي', '#b8860b', '#0d47a1'),
+        })
+        manageable_targets.append({
+            'scope': 'COUNCIL_STAMP',
+            'entity_id': 0,
+            'key': 'COUNCIL_STAMP_0',
+            'badge': 'أصول الشهادات الرسمية',
+            'badge_cls': 'bg-info text-dark',
+            'title': 'الختم الدائري الرسمي لمجلس الاعتماد (PNG شفاف)',
+            'subtitle': 'الختم الدائري الأزرق الرسمي للمجلس — يظهر أسفل الشهادة متداخلاً مع التوقيع',
+            'current_logo_url': cfg.official_council_stamp_url,
+            'updated_at': cfg.official_council_stamp_updated_at,
+            'default_primary': '#1565c0',
+            'default_accent': '#0d47a1',
+            'prefer_upload': True,
+            'presets': _build_logo_presets_for('مجلس الاعتماد الأكاديمي', 'ختم رسمي معتمد', '#1565c0', '#0d47a1'),
+        })
+        manageable_targets.append({
+            'scope': 'CHAIRMAN_SIGNATURE',
+            'entity_id': 0,
+            'key': 'CHAIRMAN_SIGNATURE_0',
+            'badge': 'أصول الشهادات الرسمية',
+            'badge_cls': 'bg-primary',
+            'title': 'التوقيع الرسمي المعتمد لرئيس المجلس (PNG شفاف)',
+            'subtitle': 'توقيع رئيس المجلس بالحبر الأزرق — يظهر متداخلاً مع الختم الدائري في شهادة الاعتماد',
+            'current_logo_url': cfg.official_chairman_signature_url,
+            'updated_at': cfg.official_chairman_signature_updated_at,
+            'default_primary': '#0d47a1',
+            'default_accent': '#d4a017',
+            'prefer_upload': True,
+            'chairman_name_en': cfg.chairman_name_en or '',
+            'presets': _build_logo_presets_for('توقيع رئيس المجلس', 'مجلس الاعتماد الأكاديمي', '#0d47a1', '#d4a017'),
         })
 
     if can_manage_mohe_logo(user):
@@ -551,6 +598,38 @@ def save_entity_logo(request):
         target_obj = SystemConfiguration.get_solo()
         target_label = 'مجلس الاعتماد الأكاديمي'
         file_prefix = 'council_logo'
+    elif scope == 'REPUBLIC_EMBLEM':
+        if not can_manage_council_logo(user):
+            return HttpResponseForbidden("غير مصرح لك بتعديل شعار الجمهورية اليمنية (النسر).")
+        target_obj = SystemConfiguration.get_solo()
+        target_label = 'شعار الجمهورية اليمنية (النسر الذهبي)'
+        file_prefix = 'republic_emblem'
+    elif scope == 'COUNCIL_STAMP':
+        if not can_manage_council_logo(user):
+            return HttpResponseForbidden("غير مصرح لك بتعديل الختم الدائري الرسمي للمجلس.")
+        target_obj = SystemConfiguration.get_solo()
+        target_label = 'الختم الدائري الرسمي لمجلس الاعتماد'
+        file_prefix = 'official_council_stamp'
+    elif scope == 'CHAIRMAN_SIGNATURE':
+        if not can_manage_council_logo(user):
+            return HttpResponseForbidden("غير مصرح لك بتعديل التوقيع الرسمي لرئيس المجلس.")
+        target_obj = SystemConfiguration.get_solo()
+        target_label = 'التوقيع الرسمي لرئيس المجلس'
+        file_prefix = 'official_chairman_signature'
+        if mode == 'META_ONLY':
+            target_obj.chairman_name_en = (request.POST.get('chairman_name_en') or '').strip()[:160]
+            target_obj.updated_by = user
+            target_obj.save(update_fields=['chairman_name_en', 'updated_by'])
+            record_audit_log(
+                user=user,
+                action='CHAIRMAN_NAME_EN_UPDATED',
+                target_model='CHAIRMAN_SIGNATURE',
+                target_id=target_obj.pk,
+                details=f"تحديث اسم رئيس المجلس بالإنجليزية للشهادات إلى: ({target_obj.chairman_name_en})",
+                request=request,
+            )
+            messages.success(request, "تم حفظ اسم رئيس المجلس بالإنجليزية بنجاح ليظهر على الشهادات ثنائية اللغة.")
+            return _safe_logo_redirect(request, default_back)
     elif scope == 'MOHE':
         if not can_manage_mohe_logo(user):
             return HttpResponseForbidden("غير مصرح لك بتعديل شعار وزارة التعليم العالي.")
@@ -610,6 +689,41 @@ def save_entity_logo(request):
         target_obj.council_logo_updated_by = user
         target_obj.council_logo_updated_at = now
         target_obj.save(update_fields=['council_logo', 'council_logo_updated_by', 'council_logo_updated_at'])
+    elif scope == 'REPUBLIC_EMBLEM':
+        if target_obj.republic_emblem and target_obj.republic_emblem.name:
+            try:
+                target_obj.republic_emblem.delete(save=False)
+            except Exception:
+                pass
+        target_obj.republic_emblem.save(content_file.name, content_file, save=False)
+        target_obj.republic_emblem_updated_at = now
+        target_obj.updated_by = user
+        target_obj.save(update_fields=['republic_emblem', 'republic_emblem_updated_at', 'updated_by'])
+    elif scope == 'COUNCIL_STAMP':
+        if target_obj.official_council_stamp and target_obj.official_council_stamp.name:
+            try:
+                target_obj.official_council_stamp.delete(save=False)
+            except Exception:
+                pass
+        target_obj.official_council_stamp.save(content_file.name, content_file, save=False)
+        target_obj.official_council_stamp_updated_at = now
+        target_obj.updated_by = user
+        target_obj.save(update_fields=['official_council_stamp', 'official_council_stamp_updated_at', 'updated_by'])
+    elif scope == 'CHAIRMAN_SIGNATURE':
+        if target_obj.official_chairman_signature and target_obj.official_chairman_signature.name:
+            try:
+                target_obj.official_chairman_signature.delete(save=False)
+            except Exception:
+                pass
+        target_obj.official_chairman_signature.save(content_file.name, content_file, save=False)
+        target_obj.official_chairman_signature_updated_at = now
+        update_flds = ['official_chairman_signature', 'official_chairman_signature_updated_at', 'updated_by']
+        ch_en = (request.POST.get('chairman_name_en') or '').strip()[:160]
+        if ch_en:
+            target_obj.chairman_name_en = ch_en
+            update_flds.append('chairman_name_en')
+        target_obj.updated_by = user
+        target_obj.save(update_fields=update_flds)
     elif scope == 'MOHE':
         if target_obj.mohe_logo and target_obj.mohe_logo.name:
             try:
@@ -665,6 +779,42 @@ def delete_entity_logo(request):
         cfg.council_logo_updated_at = timezone.now()
         cfg.save(update_fields=['council_logo', 'council_logo_updated_by', 'council_logo_updated_at'])
         label = 'مجلس الاعتماد الأكاديمي'
+        tid = cfg.pk
+    elif scope == 'REPUBLIC_EMBLEM':
+        if not can_manage_council_logo(user):
+            return HttpResponseForbidden("غير مصرح لك بحذف شعار الجمهورية (النسر).")
+        cfg = SystemConfiguration.get_solo()
+        if cfg.republic_emblem and cfg.republic_emblem.name:
+            cfg.republic_emblem.delete(save=False)
+        cfg.republic_emblem = None
+        cfg.republic_emblem_updated_at = timezone.now()
+        cfg.updated_by = user
+        cfg.save(update_fields=['republic_emblem', 'republic_emblem_updated_at', 'updated_by'])
+        label = 'شعار الجمهورية اليمنية (النسر الذهبي)'
+        tid = cfg.pk
+    elif scope == 'COUNCIL_STAMP':
+        if not can_manage_council_logo(user):
+            return HttpResponseForbidden("غير مصرح لك بحذف الختم الدائري الرسمي للمجلس.")
+        cfg = SystemConfiguration.get_solo()
+        if cfg.official_council_stamp and cfg.official_council_stamp.name:
+            cfg.official_council_stamp.delete(save=False)
+        cfg.official_council_stamp = None
+        cfg.official_council_stamp_updated_at = timezone.now()
+        cfg.updated_by = user
+        cfg.save(update_fields=['official_council_stamp', 'official_council_stamp_updated_at', 'updated_by'])
+        label = 'الختم الدائري الرسمي لمجلس الاعتماد'
+        tid = cfg.pk
+    elif scope == 'CHAIRMAN_SIGNATURE':
+        if not can_manage_council_logo(user):
+            return HttpResponseForbidden("غير مصرح لك بحذف التوقيع الرسمي لرئيس المجلس.")
+        cfg = SystemConfiguration.get_solo()
+        if cfg.official_chairman_signature and cfg.official_chairman_signature.name:
+            cfg.official_chairman_signature.delete(save=False)
+        cfg.official_chairman_signature = None
+        cfg.official_chairman_signature_updated_at = timezone.now()
+        cfg.updated_by = user
+        cfg.save(update_fields=['official_chairman_signature', 'official_chairman_signature_updated_at', 'updated_by'])
+        label = 'التوقيع الرسمي لرئيس المجلس'
         tid = cfg.pk
     elif scope == 'MOHE':
         if not can_manage_mohe_logo(user):

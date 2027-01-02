@@ -18,17 +18,10 @@ Parameters (all optional):
                 <div class="text-muted fw-bold" style="font-size: 9px;">وزارة التعليم العالي</div>
             </div>
             {% endif %}
-            {% if show_council|default:True and council_logo_url %}
+            {% if show_council|default:True %}
             <div class="text-center">
-                <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد الأكاديمي" class="caqa-report-logo" style="max-height: 76px; max-width: 82px; object-fit: contain;">
+                <img src="{{ effective_council_logo_url|default:'/static/img/caqa_official_logo.png' }}" alt="شعار مجلس الاعتماد الأكاديمي" class="caqa-report-logo" style="height: 90px; width: auto; max-width: 96px; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(15,23,42,0.14));">
                 <div class="text-muted fw-bold" style="font-size: 9px;">مجلس الاعتماد الأكاديمي</div>
-            </div>
-            {% endif %}
-            {% if not council_logo_url and not mohe_logo_url %}
-            <div class="small fw-bold text-dark lh-sm">
-                الجمهورية اليمنية<br>
-                <span class="text-success">مجلس الاعتماد الأكاديمي</span><br>
-                <span class="text-muted" style="font-size: 11px;">وضمان جودة التعليم العالي</span>
             </div>
             {% endif %}
         </div>

@@ -632,11 +632,38 @@
             {% elif active_section == 3 %}
             <div class="card border-0 shadow-sm mb-3">
                 <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center">
-                    <span><i class="fa-solid fa-file-signature me-2"></i> القسم الثالث: اتفاقيات التقييم والاعتماد (المرحلة 1)</span>
-                    <span class="badge bg-white text-success">{{ dg_phase1_agreements_pending|length }} بانتظار الإعداد</span>
+                    <span><i class="fa-solid fa-file-signature me-2"></i> القسم الثالث: طلبات الاعتماد المحالة للفحص والتوقيع + اتفاقيات الدعم الفني (المرحلة أ)</span>
+                    <span class="badge bg-white text-success">{{ dg_phase1_apps_to_review|length }} للفحص والتوقيع | {{ dg_phase1_agreements_pending|length }} لإعداد الاتفاقية</span>
                 </div>
                 <div class="card-body small">
-                    <h6 class="fw-bold text-primary mb-2">طلبات محالة من رئيس المجلس لإعداد الاتفاقية ({{ dg_phase1_agreements_pending|length }})</h6>
+                    <!-- 3A. Applications Referred by Chairman to DG Accreditation for Review, Approval & Signature -->
+                    <h6 class="fw-bold text-danger mb-2">
+                        <i class="fa-solid fa-stamp me-1"></i>
+                        طلبات اعتماد محالة من رئيس المجلس للفحص والموافقة والتوقيع ({{ dg_phase1_apps_to_review|length }})
+                    </h6>
+                    {% for app in dg_phase1_apps_to_review %}
+                    <div class="bg-warning bg-opacity-10 border border-warning rounded p-2 mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <span class="badge bg-dark font-monospace">{{ app.application_number }}</span>
+                            <strong class="ms-2">{{ app.institution.name }}</strong>
+                            {% if app.program %}<span class="badge bg-primary ms-1">{{ app.program.name }}</span>{% endif %}
+                            <span class="text-muted ms-2">{{ app.get_track_display }}</span>
+                            {% if app.chairman_referral_notes %}
+                            <div class="text-muted mt-1" style="font-size:.76rem;">توجيه رئيس المجلس: {{ app.chairman_referral_notes|truncatechars:120 }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="d-flex gap-1">
+                            <a href="{% url 'accreditation:application_report' app.pk %}" class="btn btn-sm btn-success fw-bold">
+                                <i class="fa-solid fa-file-signature me-1"></i> فحص التقرير والموافقة والتوقيع
+                            </a>
+                            <a href="{% url 'accreditation:caqa_phase1_console' app.pk %}" class="btn btn-sm btn-outline-secondary">المرحلة 1</a>
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="text-muted mb-3">لا توجد طلبات محالة من رئيس المجلس بانتظار الفحص والتوقيع حالياً.</div>
+                    {% endfor %}
+
+                    <h6 class="fw-bold text-primary border-top pt-3 mt-3 mb-2">طلبات معتمدة وموقّعة من رئيس المجلس — بانتظار إعداد اتفاقية الدعم الفني ({{ dg_phase1_agreements_pending|length }})</h6>
                     {% for app in dg_phase1_agreements_pending %}
                     <div class="bg-light border rounded p-2 mb-2 d-flex justify-content-between align-items-center gap-2">
                         <div>

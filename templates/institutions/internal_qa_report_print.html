@@ -1,0 +1,192 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}التقرير الرسمي لنظام ضمان الجودة الداخلي — {{ institution.name }}{% if college %} ({{ college.name }}){% endif %}{% endblock %}
+
+{% block extra_css %}
+<style>
+    @media print {
+        .no-print, nav, footer, .caqa-global-back-bar { display: none !important; }
+        .a4-sheet { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+    }
+    .a4-sheet {
+        max-width: 1050px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        padding: 32px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+        <div>
+            <h5 class="fw-bold text-dark mb-0">
+                <i class="fa-solid fa-file-lines text-primary me-1"></i>
+                التقرير الرسمي القابل للطباعة A4 — نظام ضمان الجودة الداخلي
+            </h5>
+            <small class="text-muted">{{ institution.name }}{% if college %} — {{ college.name }}{% endif %}</small>
+        </div>
+        <button type="button" class="btn btn-primary fw-bold px-4" onclick="window.print()">
+            <i class="fa-solid fa-print me-1"></i> طباعة / حفظ PDF (A4)
+        </button>
+    </div>
+
+    <div class="a4-sheet caqa-paper-document shadow-sm">
+        {% include 'includes/report_header_logos.html' with institution=institution college=college show_council=True show_mohe=True report_title="التقرير الرسمي لنظام ضمان الجودة الداخلي (قرار 16/2020 + PILOs ص41 + خطة التحسين ص51)" report_subtitle=institution.name %}
+
+        <div class="d-flex justify-content-between small text-muted mb-3">
+            <div>النطاق: <strong>{% if college %}{{ college.name }} — {{ institution.name }}{% else %}الجامعة ككل — {{ institution.name }}{% endif %}</strong></div>
+            <div>تاريخ التوليد: <strong class="font-monospace">{{ generated_at|date:"Y-m-d H:i" }}</strong></div>
+        </div>
+
+        <!-- 1. University QA Center & 5 Units (Decree 16/2020) -->
+        <h6 class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
+            أولاً: ملف مركز التطوير وضمان الجودة الجامعي والوحدات الخمس الإلزامية (القرار الوزاري 16/2020 — ص31)
+        </h6>
+        {% if qa_profile %}
+        <table class="table table-sm table-bordered small mb-3">
+            <tbody>
+                <tr>
+                    <th class="bg-light" style="width:22%;">مسمى المركز</th><td>{{ qa_profile.center_name }}</td>
+                    <th class="bg-light" style="width:22%;">رقم قرار الإنشاء</th><td class="font-monospace">{{ qa_profile.establishment_decree_number|default:"—" }}</td>
+                </tr>
+                <tr>
+                    <th class="bg-light">عميد / مدير المركز</th><td>{{ qa_profile.director_name|default:"—" }}</td>
+                    <th class="bg-light">استيفاء الوحدات الـ 5</th><td><strong>{{ qa_profile.active_units_count }}/5 ({{ qa_profile.compliance_percent }}%)</strong></td>
+                </tr>
+            </tbody>
+        </table>
+        <table class="table table-sm table-bordered small mb-4">
+            <thead class="table-light"><tr><th>م</th><th>اسم الوحدة الإلزامية (قرار 16/2020)</th><th>الحالة</th><th>رئيس الوحدة</th></tr></thead>
+            <tbody>
+                {% for u in qa_profile.units_list %}
+                <tr>
+                    <td>{{ u.num }}</td>
+                    <td class="fw-bold">{{ u.name }}</td>
+                    <td>{% if u.active %}مفعّلة ✓{% else %}غير مفعّلة{% endif %}</td>
+                    <td>{{ u.head|default:"—" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="small text-muted mb-3">لم يُستكمل ملف مركز الجودة الجامعي بعد.</p>
+        {% endif %}
+
+        <!-- 2. College QA Units -->
+        {% if college_units %}
+        <h6 class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
+            ثانياً: ملف {% if college %}وحدة ضمان الجودة بالكلية{% else %}وحدات ضمان الجودة في الكليات{% endif %} (معيار 8-2 / 9-1)
+        </h6>
+        <table class="table table-sm table-bordered small mb-4">
+            <thead class="table-light">
+                <tr><th>الكلية</th><th>مسمى الوحدة</th><th>رئيس/منسق الوحدة</th><th>رقم القرار</th><th>لجان الأقسام</th><th>حالة الاعتماد</th></tr>
+            </thead>
+            <tbody>
+                {% for cu in college_units %}
+                <tr>
+                    <td class="fw-bold">{{ cu.college.name }}</td>
+                    <td>{{ cu.unit_name }}</td>
+                    <td>{{ cu.coordinator_name|default:"—" }}</td>
+                    <td class="font-monospace">{{ cu.establishment_decree_number|default:"—" }}</td>
+                    <td>{% if cu.department_committees_active %}مفعّلة ✓{% else %}غير مفعّلة{% endif %}</td>
+                    <td>{{ cu.get_center_review_status_display }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+
+        <!-- 3. PILOs Matrix (p. 41) -->
+        <h6 class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
+            ثالثاً: مصفوفة نواتج التعلم المستهدفة للبرامج (PILOs — دليل أبريل 2022 ص41) ({{ pilos|length }})
+        </h6>
+        <table class="table table-sm table-bordered small mb-4">
+            <thead class="table-light">
+                <tr><th>البرنامج</th><th>المجال</th><th>الرمز</th><th>صياغة ناتج التعلم</th><th>التدريس والتقويم</th><th>المقررات</th></tr>
+            </thead>
+            <tbody>
+                {% for p in pilos %}
+                <tr>
+                    <td class="fw-bold">{{ p.program.name }}</td>
+                    <td>{{ p.get_domain_display }}</td>
+                    <td class="font-monospace fw-bold">{{ p.code }}</td>
+                    <td>{{ p.statement }}</td>
+                    <td>{{ p.teaching_strategies|default:"—" }} / {{ p.assessment_methods|default:"—" }}</td>
+                    <td>{{ p.mapped_courses|default:"—" }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center text-muted">لا توجد نواتج تعلم مسجلة.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <!-- 4. 7-Column Improvement Plan (p. 51) -->
+        <h6 class="fw-bold text-primary border-bottom border-primary pb-1 mb-2">
+            رابعاً: جدول خطة التحسين الذاتية الرسمي ذو الأعمدة السبعة (دليل أبريل 2022 ص51) ({{ improvement_items|length }})
+        </h6>
+        <table class="table table-sm table-bordered small mb-4">
+            <thead class="table-light">
+                <tr>
+                    <th>1. جوانب التحسين</th>
+                    <th>2. مقترحات التحسين</th>
+                    <th>3. آليات التنفيذ</th>
+                    <th>4. مؤشرات التنفيذ</th>
+                    <th>5. فترة التنفيذ</th>
+                    <th>6. الجهة المسؤولة</th>
+                    <th>7. الموارد المطلوبة</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in improvement_items %}
+                <tr>
+                    <td>
+                        <div class="fw-bold">{{ row.standard_field }}</div>
+                        {% if row.weakness_point %}<div class="text-muted">{{ row.weakness_point }}</div>{% endif %}
+                    </td>
+                    <td>{{ row.required_improvement }}</td>
+                    <td>{{ row.implementation_activities }}</td>
+                    <td>{{ row.performance_indicator }}</td>
+                    <td class="text-nowrap">{{ row.timeframe_display }}</td>
+                    <td>{{ row.responsible_party }}</td>
+                    <td>{{ row.required_resources|default:"—" }} ({{ row.get_status_display }} {{ row.progress_percent }}%)</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="text-center text-muted">لا توجد بنود خطة تحسين مسجلة.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        <!-- Signatures Footer -->
+        <div class="row g-3 pt-3 border-top text-center small">
+            {% if college %}
+            <div class="col-4">
+                <div class="fw-bold mb-4">مسؤول وحدة الجودة بالكلية</div>
+                <div class="border-top pt-1 text-muted">{{ unit_profile.coordinator_name|default:"الاسم والتوقيع" }}</div>
+            </div>
+            <div class="col-4">
+                <div class="fw-bold mb-4">عميد الكلية</div>
+                <div class="border-top pt-1 text-muted">{% if unit_profile and unit_profile.dean_endorsed_by %}{{ unit_profile.dean_endorsed_by.get_full_name }}{% else %}الاسم والتوقيع والختم{% endif %}</div>
+            </div>
+            <div class="col-4">
+                <div class="fw-bold mb-4">عميد مركز ضمان الجودة بالجامعة</div>
+                <div class="border-top pt-1 text-muted">{{ qa_profile.director_name|default:"الاسم والتوقيع والختم" }}</div>
+            </div>
+            {% else %}
+            <div class="col-6">
+                <div class="fw-bold mb-4">عميد مركز التطوير وضمان الجودة بالجامعة</div>
+                <div class="border-top pt-1 text-muted">{{ qa_profile.director_name|default:"الاسم والتوقيع والختم" }}</div>
+            </div>
+            <div class="col-6">
+                <div class="fw-bold mb-4">رئيس الجامعة</div>
+                <div class="border-top pt-1 text-muted">{{ institution.president_name|default:"الاسم والتوقيع والختم" }}</div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

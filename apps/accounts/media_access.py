@@ -28,6 +28,9 @@ PUBLIC_PREFIXES = (
     'standards/versions/',
     'branding/council/',
     'branding/mohe/',
+    'branding/emblem/',
+    'branding/stamp/',
+    'branding/signature/',
     'branding/institutions/',
     'branding/colleges/',
     'media_center/images/',
@@ -49,6 +52,8 @@ FILE_OWNERS = (
     ('evidences/', 'accreditation.EvidenceDocument', 'document_file'),
     ('ssr/accuracy_letters/', 'accreditation.SelfStudyReport', 'president_accuracy_letter_file'),
     ('accreditation/ministerial_decrees/', 'accreditation.AccreditationApplication', 'ministerial_eligibility_decree_file'),
+    ('accreditation/agreements/', 'accreditation.AccreditationAgreement', 'uploaded_agreement_file'),
+    ('applications/eligibility_attachments/', 'accreditation.ApplicationEligibilityAttachment', 'file'),
     ('applications/renewal_reports/', 'accreditation.AccreditationApplication', 'last_accreditation_report_file'),
     ('applications/licenses/', 'accreditation.AccreditationApplication', 'initial_license_document'),
     ('reports/preliminary/', 'accreditation.ExternalReviewReport', 'preliminary_report_file'),
@@ -103,6 +108,9 @@ FILE_OWNERS = (
     ('surveillance/evidences/', 'surveillance.ImprovementPlanEvidence', 'evidence_file'),
     ('surveillance/gap_evidences/', 'surveillance.SurveillanceGapItem', 'evidence_file'),
     ('surveillance/progress_reports/', 'surveillance.ImprovementProgressReport', 'attachment'),
+    ('internal_qa/center_decrees/', 'institutions.InstitutionQACenterProfile', 'decree_document_file'),
+    ('internal_qa/college_decrees/', 'institutions.CollegeQAUnitProfile', 'decree_document_file'),
+    ('internal_qa/improvement_evidences/', 'institutions.InternalImprovementPlanItem', 'completion_evidence_file'),
     ('uploads/library/', 'accounts.UserDocument', 'file'),
 )
 
@@ -140,6 +148,8 @@ INSTITUTION_VISIBLE = {
     'accreditation.SelfStudyEvidenceChecklistItem',
     'accreditation.SelfStudyReport',
     'accreditation.AccreditationApplication',
+    'accreditation.AccreditationAgreement',
+    'accreditation.ApplicationEligibilityAttachment',
     'accreditation.ExternalReviewReport',
     'accreditation.FinalExternalEvaluationReport',
     'accreditation.ReviewerDeskReport',
@@ -149,6 +159,9 @@ INSTITUTION_VISIBLE = {
     'institutions.OpeningIndicatorResponse',
     'institutions.OpeningEvidenceResponse',
     'institutions.HigherEducationLicense',
+    'institutions.InstitutionQACenterProfile',
+    'institutions.CollegeQAUnitProfile',
+    'institutions.InternalImprovementPlanItem',
     'institutions.College',
     'institutions.Department',
     'institutions.AcademicProgram',
@@ -171,6 +184,8 @@ REVIEWER_VISIBLE = {
     'accreditation.SelfStudyEvidenceChecklistItem',
     'accreditation.SelfStudyReport',
     'accreditation.AccreditationApplication',
+    'accreditation.AccreditationAgreement',
+    'accreditation.ApplicationEligibilityAttachment',
     'accreditation.ExternalReviewReport',
     'accreditation.FinalExternalEvaluationReport',
     'accreditation.ReviewerDeskReport',
@@ -250,6 +265,13 @@ def _institution_scope_of(label, obj):
             return op.institution_id, op.target_college_id
         if label == 'institutions.HigherEducationLicense':
             return obj.institution_id, obj.college_id
+        if label == 'institutions.InstitutionQACenterProfile':
+            return obj.institution_id, None
+        if label == 'institutions.CollegeQAUnitProfile':
+            return obj.college.institution_id, obj.college_id
+        if label == 'institutions.InternalImprovementPlanItem':
+            col_id = obj.college_id or (obj.program.college_id if getattr(obj, 'program_id', None) else None)
+            return obj.institution_id, col_id
         if label == 'institutions.College':
             return obj.institution_id, obj.pk
         if label == 'institutions.Department':

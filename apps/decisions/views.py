@@ -588,7 +588,8 @@ def certificate_detail(request, pk):
             'decision__application__institution',
             'decision__application__college',
             'decision__application__program__college',
-            'decision__meeting'
+            'decision__meeting',
+            'chairman_signed_by',
         ),
         pk=pk
     )
@@ -598,18 +599,62 @@ def certificate_detail(request, pk):
     if not _can_access_certificate_pdf(request.user, cert):
         return HttpResponseForbidden("غير مصرح لك: هذه الشهادة غير منشورة بعد أو تتبع مؤسسة/كلية أخرى.")
 
-    chairman = User.objects.filter(role=User.Roles.COUNCIL_CHAIRMAN, is_active=True).first()
-    sec_gen = User.objects.filter(role=User.Roles.COUNCIL_SECRETARY_GENERAL, is_active=True).first()
+    from .certificate_helpers import build_certificate_context
+    ctx = build_certificate_context(cert, request=request)
+    return render(request, 'decisions/certificate_view.html', ctx)
 
-    verification_url = request.build_absolute_uri(f"/decisions/verify/{cert.certificate_uuid}/")
-    return render(request, 'decisions/certificate_view.html', {
-        'cert': cert,
-        'verification_url': verification_url,
-        'chairman_user': getattr(cert, 'chairman_signed_by', None) or chairman,
-        'sec_general_user': sec_gen,
-        'chairman_name': chairman.get_full_name() if (chairman and chairman.get_full_name()) else "أ.د. أحمد علي الحبوبي",
-        'secretary_general_name': sec_gen.get_full_name() if (sec_gen and sec_gen.get_full_name()) else "أ.د. محمد عبدالرحمن",
-    })
+
+@login_required
+def certificate_shield(request, pk):
+    """
+    Renders the Digital Commemorative Accreditation Shield / Plaque (درع الاعتماد التذكاري الرقمي)
+    matching CAQA Yemen's official mahogany-and-brass commemorative trophy design with dynamic 4-tier styling.
+    """
+    cert = get_object_or_404(
+        AccreditationCertificate.objects.select_related(
+            'decision__application__institution',
+            'decision__application__college',
+            'decision__application__program__college',
+            'decision__meeting',
+            'chairman_signed_by',
+        ),
+        pk=pk
+    )
+
+    from .pdf_services import _can_access_certificate_pdf
+    if not _can_access_certificate_pdf(request.user, cert):
+        return HttpResponseForbidden("غير مصرح لك: هذا الدرع غير منشور بعد أو يتبع مؤسسة/كلية أخرى.")
+
+    from .certificate_helpers import build_certificate_context
+    ctx = build_certificate_context(cert, request=request)
+    ctx['is_public_view'] = False
+    return render(request, 'decisions/certificate_shield.html', ctx)
+
+
+def verify_certificate_shield_public(request, uuid):
+    """
+    Public QR / Registry view for the Digital Commemorative Accreditation Shield.
+    Enforces the same publication gate as verify_certificate_pdf_public.
+    """
+    cert = get_object_or_404(
+        AccreditationCertificate.objects.select_related(
+            'decision__application__institution',
+            'decision__application__college',
+            'decision__application__program__college',
+            'decision__meeting',
+            'chairman_signed_by',
+        ),
+        certificate_uuid=uuid
+    )
+    from .pdf_services import _can_access_certificate_pdf
+    if not _can_access_certificate_pdf(request.user, cert):
+        return HttpResponseForbidden("هذا الدرع التذكاري قيد المراجعة الداخلية بالأمانة العامة ولم يُنشر بعد في السجل الوطني العام.")
+
+    from .certificate_helpers import build_certificate_context
+    ctx = build_certificate_context(cert, request=request)
+    ctx['is_public_view'] = True
+    return render(request, 'decisions/certificate_shield.html', ctx)
+
 
 def verify_certificate_public(request, uuid):
     cert = get_object_or_404(
@@ -617,19 +662,13 @@ def verify_certificate_public(request, uuid):
             'decision__application__institution',
             'decision__application__college',
             'decision__application__program__college',
+            'decision__meeting',
+            'chairman_signed_by',
         ),
         certificate_uuid=uuid
     )
-    # Note: Public QR verification page renders "قيد التدقيق وتفعيل النشر" when is_published_in_registry=False,
-    # while PDF export & certificate_detail enforce strict 403 before publication. No DB mutation on GET.
-    is_expired_now = bool(
-        cert.status == AccreditationCertificate.CertificateStatus.ACTIVE
-        and cert.decision.expiry_date
-        and cert.decision.expiry_date < timezone.now().date()
-    )
-
-    chairman = User.objects.filter(role=User.Roles.COUNCIL_CHAIRMAN, is_active=True).first()
-    sec_gen = User.objects.filter(role=User.Roles.COUNCIL_SECRETARY_GENERAL, is_active=True).first()
+    from .certificate_helpers import build_certificate_context
+    ctx = build_certificate_context(cert, request=request)
 
     from apps.accounts.models import record_audit_log
     record_audit_log(
@@ -640,12 +679,7 @@ def verify_certificate_public(request, uuid):
         details=f"استعلام تحقق عام من الشهادة ({cert.national_registry_code}) عبر المعرف الرقمي",
         request=request
     )
-    return render(request, 'decisions/verify_public.html', {
-        'cert': cert,
-        'is_expired_now': is_expired_now,
-        'chairman_name': chairman.get_full_name() if (chairman and chairman.get_full_name()) else "أ.د. أحمد علي الحبوبي",
-        'secretary_general_name': sec_gen.get_full_name() if (sec_gen and sec_gen.get_full_name()) else "أ.د. محمد عبدالرحمن",
-    })
+    return render(request, 'decisions/verify_public.html', ctx)
 
 
 @login_required

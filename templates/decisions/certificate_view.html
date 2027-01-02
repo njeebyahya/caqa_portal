@@ -1,93 +1,573 @@
 {% extends 'base.html' %}
 
-{% block title %}وثيقة شهادة الاعتماد الأكاديمي الرسمية | {{ cert.national_registry_code }}{% endblock %}
+{% block title %}شهادة الاعتماد الأكاديمي الرسمية | {{ cert.national_registry_code }}{% endblock %}
 
 {% block extra_css %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Aref+Ruqaa:wght@400;700&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600;1,700&family=Great+Vibes&display=swap" rel="stylesheet">
 <style>
+@page {
+    size: A4 landscape;
+    margin: 0;
+}
+
+.cert-stage-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    padding: 8px 4px 24px;
+    display: flex;
+    justify-content: center;
+}
+
+/* Official A4 Landscape Sheet (297mm x 210mm => 1122px x 794px @ 96dpi) */
+.caqa-cert-sheet {
+    position: relative;
+    width: 1122px;
+    min-width: 1122px;
+    height: 794px;
+    background: radial-gradient(ellipse at 50% 42%, #ffffff 0%, var(--cert-paper-bg, #f5f7fa) 72%, #e6edf5 100%);
+    box-shadow: 0 20px 55px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.12);
+    overflow: hidden;
+    direction: ltr;
+    color: #111827;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+}
+
+/* Asymmetric Outer Vertical Side Bars (Iconic Official CAQA Certificate Feature) */
+.caqa-bar-left {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 34px;
+    background: linear-gradient(180deg, var(--cert-left-bar, #0e56a8) 0%, color-mix(in srgb, var(--cert-left-bar, #0e56a8) 84%, #000) 100%);
+    z-index: 3;
+}
+.caqa-bar-right {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 34px;
+    background: linear-gradient(180deg, var(--cert-right-bar, #e0b024) 0%, color-mix(in srgb, var(--cert-right-bar, #e0b024) 86%, #6b4c00) 100%);
+    z-index: 3;
+}
+
+/* Crisp Top & Bottom Hairline Edge Framing */
+.caqa-edge-top {
+    position: absolute;
+    top: 0;
+    left: 34px;
+    right: 34px;
+    height: 4px;
+    background: linear-gradient(90deg, var(--cert-left-bar, #0e56a8) 0%, var(--cert-right-bar, #e0b024) 100%);
+    z-index: 3;
+}
+.caqa-edge-bottom {
+    position: absolute;
+    bottom: 0;
+    left: 34px;
+    right: 34px;
+    height: 4px;
+    background: linear-gradient(90deg, var(--cert-left-bar, #0e56a8) 0%, var(--cert-right-bar, #e0b024) 100%);
+    z-index: 3;
+}
+
+/* Subtle Inner Double Certificate Frame */
+.caqa-inner-frame {
+    position: absolute;
+    top: 14px;
+    bottom: 14px;
+    left: 44px;
+    right: 44px;
+    border: 1.5px solid rgba(15, 41, 77, 0.16);
+    pointer-events: none;
+    z-index: 2;
+}
+.caqa-inner-frame::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border: 0.8px solid rgba(180, 131, 34, 0.22);
+}
+
+/* Glossy Diagonal Corner Ribbons (Top-Left & Bottom-Right — exact photo signature!) */
+.caqa-corner-ribbon-tl {
+    position: absolute;
+    top: 52px;
+    left: -58px;
+    width: 265px;
+    height: 24px;
+    transform: rotate(-44deg);
+    background: linear-gradient(90deg, rgba(255,255,255,0.22), var(--cert-ribbon, #e2e8f0), rgba(255,255,255,0.82), var(--cert-ribbon, #e2e8f0));
+    box-shadow: 0 2px 7px rgba(15, 23, 42, 0.14);
+    border-top: 1px solid rgba(255, 255, 255, 0.85);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.45);
+    z-index: 4;
+    pointer-events: none;
+}
+.caqa-corner-ribbon-br {
+    position: absolute;
+    bottom: 44px;
+    right: -68px;
+    width: 230px;
+    height: 20px;
+    transform: rotate(-44deg);
+    background: linear-gradient(90deg, rgba(255,255,255,0.3), var(--cert-ribbon, #e2e8f0), rgba(255,255,255,0.88), var(--cert-ribbon, #e2e8f0));
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+    border-top: 1px solid rgba(255, 255, 255, 0.8);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.4);
+    z-index: 4;
+    pointer-events: none;
+}
+
+/* Faint Guilloche Security Watermark Pattern */
+.caqa-watermark-bg {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle at 50% 52%, rgba(14, 86, 168, 0.03) 0%, transparent 58%),
+                      repeating-linear-gradient(45deg, rgba(14, 86, 168, 0.012) 0px, rgba(14, 86, 168, 0.012) 2px, transparent 2px, transparent 14px);
+    pointer-events: none;
+    z-index: 1;
+}
+.caqa-watermark-center {
+    position: absolute;
+    top: 52%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    opacity: 0.045;
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* Main Content Area inside the Borders */
+.caqa-cert-content {
+    position: relative;
+    z-index: 5;
+    height: 100%;
+    padding: 20px 62px 18px 62px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+/* 1. Top Header Band: Symmetric Bilingual Sovereign Letterhead (EN Left | Eagle Center | AR Right + Corner CAQA Shields) */
+.caqa-cert-header {
+    display: grid;
+    grid-template-columns: 94px 1fr 128px 1fr 94px;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1.5px solid rgba(180, 140, 56, 0.35);
+}
+.caqa-corner-logo-box {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+.caqa-corner-logo-img {
+    height: 92px;
+    width: auto;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
+}
+.caqa-emblem-center {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+.caqa-eagle-img {
+    height: 82px;
+    max-width: 126px;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto;
+    filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.15));
+}
+.caqa-header-block-ar {
+    text-align: center;
+    direction: rtl;
+    padding-inline: 4px;
+}
+.caqa-header-block-en {
+    text-align: center;
+    direction: ltr;
+    padding-inline: 4px;
+}
+.caqa-header-republic {
+    font-family: 'Aref Ruqaa', 'Amiri', 'Cairo', serif;
+    font-size: 1.32rem;
+    font-weight: 700;
+    color: #1f2937;
+    line-height: 1.3;
+}
+.caqa-header-ministry {
+    font-family: 'Amiri', 'Cairo', serif;
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: #1f2937;
+    line-height: 1.38;
+}
+.caqa-header-council {
+    font-family: 'Amiri', 'Cairo', serif;
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: #10243a;
+    line-height: 1.38;
+}
+.caqa-header-republic-en {
+    font-family: 'Georgia', 'Times New Roman', serif;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #1f2937;
+    line-height: 1.35;
+    letter-spacing: 0.2px;
+}
+.caqa-header-ministry-en {
+    font-family: 'Georgia', 'Times New Roman', serif;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #1f2937;
+    line-height: 1.4;
+}
+.caqa-header-council-en {
+    font-family: 'Georgia', 'Times New Roman', serif;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #10243a;
+    line-height: 1.38;
+}
+
+/* 2. Bilingual Two-Column Body (Left = English LTR, Right = Arabic RTL) */
+.caqa-cert-body {
+    display: grid;
+    grid-template-columns: 1fr 1.04fr;
+    gap: 38px;
+    align-items: start;
+    margin-top: 8px;
+    padding: 0 6px;
+}
+
+/* Left Column: English */
+.caqa-col-en {
+    direction: ltr;
+    text-align: left;
+    padding-right: 4px;
+}
+.caqa-title-en {
+    font-family: 'Great Vibes', 'Brush Script MT', 'Cormorant Garamond', cursive;
+    font-size: 2.95rem;
+    font-weight: 400;
+    color: var(--cert-en-title, #b48322);
+    text-align: center;
+    line-height: 1.15;
+    margin-bottom: 14px;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
+}
+.caqa-text-en {
+    font-family: 'Cormorant Garamond', 'Georgia', 'Times New Roman', serif;
+    font-style: italic;
+    font-weight: 600;
+    font-size: 1.28rem;
+    line-height: 1.82;
+    color: #1e293b;
+    margin-bottom: 10px;
+}
+.caqa-highlight-en {
+    color: var(--cert-en-highlight, #b48322);
+    font-weight: 700;
+}
+.caqa-period-en {
+    font-family: 'Cormorant Garamond', 'Georgia', serif;
+    font-style: italic;
+    font-weight: 700;
+    font-size: 1.25rem;
+    color: #111827;
+    margin-top: 6px;
+}
+
+/* Right Column: Arabic */
+.caqa-col-ar {
+    direction: rtl;
+    text-align: right;
+    padding-left: 4px;
+}
+.caqa-title-ar {
+    font-family: 'Aref Ruqaa', 'Amiri', 'Cairo', serif;
+    font-size: 2.55rem;
+    font-weight: 700;
+    color: var(--cert-ar-title, #0d529e);
+    text-align: center;
+    line-height: 1.2;
+    margin-bottom: 16px;
+    letter-spacing: 0.4px;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+}
+.caqa-text-ar {
+    font-family: 'Amiri', 'Traditional Arabic', 'Cairo', serif;
+    font-size: 1.48rem;
+    font-weight: 700;
+    line-height: 2.02;
+    color: #111827;
+    text-align: justify;
+    text-justify: kashida;
+}
+.caqa-highlight-ar {
+    color: var(--cert-ar-highlight, #0d529e);
+    font-weight: 700;
+}
+
+/* 3. Bottom Signatures, Overlapping Circular Blue Stamp & Discreet QR Security Strip */
+.caqa-cert-bottom {
+    margin-top: auto;
+    padding-top: 4px;
+}
+.caqa-signatures-row {
+    display: grid;
+    grid-template-columns: 1fr 220px 1fr;
+    align-items: center;
+    gap: 12px;
+    min-height: 118px;
+}
+.caqa-chair-en {
+    direction: ltr;
+    text-align: center;
+}
+.caqa-chair-name-en {
+    font-family: 'Cairo', 'Segoe UI', 'Arial', sans-serif;
+    font-size: 1.22rem;
+    font-weight: 700;
+    color: #111827;
+    margin-bottom: 10px;
+}
+.caqa-chair-role-en {
+    font-family: 'Cairo', 'Segoe UI', 'Arial', sans-serif;
+    font-size: 1.08rem;
+    font-weight: 600;
+    color: #334155;
+}
+
+/* Center Stamp & Overlapping Signature Stack (Matches reference photo!) */
+.caqa-stamp-sig-zone {
+    position: relative;
+    height: 116px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.caqa-stamp-layer {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.caqa-stamp-img {
+    width: 118px;
+    height: 118px;
+    object-fit: contain;
+    mix-blend-mode: multiply;
+    opacity: 0.92;
+}
+.caqa-sig-overlay {
+    position: absolute;
+    left: -24px;
+    top: 26px;
+    z-index: 3;
+    pointer-events: none;
+}
+.caqa-sig-img {
+    max-width: 165px;
+    max-height: 66px;
+    object-fit: contain;
+    mix-blend-mode: multiply;
+}
+
+.caqa-chair-ar {
+    direction: rtl;
+    text-align: center;
+}
+.caqa-chair-name-ar {
+    font-family: 'Aref Ruqaa', 'Amiri', 'Cairo', serif;
+    font-size: 1.62rem;
+    font-weight: 700;
+    color: #111827;
+    margin-bottom: 6px;
+}
+.caqa-chair-role-ar {
+    font-family: 'Aref Ruqaa', 'Amiri', 'Cairo', serif;
+    font-size: 1.38rem;
+    font-weight: 700;
+    color: #1e293b;
+}
+
+/* Discreet Sovereign QR + Registry Verification Footer Strip */
+.caqa-security-strip {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px dashed rgba(15, 41, 77, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    direction: rtl;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.72rem;
+    color: #475569;
+}
+.caqa-qr-mini-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.caqa-qr-mini {
+    width: 48px;
+    height: 48px;
+    border: 1px solid rgba(15, 41, 77, 0.18);
+    border-radius: 4px;
+    background: #ffffff;
+    padding: 2px;
+    object-fit: contain;
+}
+.caqa-tier-pill-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+}
+
+/* Revoked / Suspended / Expired Diagonal Security Watermark */
+.caqa-status-watermark {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+.caqa-status-watermark-stamp {
+    transform: rotate(-24deg);
+    border: 7px double rgba(220, 38, 38, 0.78);
+    border-radius: 14px;
+    padding: 14px 44px;
+    background: rgba(255, 255, 255, 0.82);
+    color: rgba(185, 28, 28, 0.88);
+    text-align: center;
+    box-shadow: 0 8px 30px rgba(185, 28, 28, 0.18);
+}
+.caqa-status-watermark-stamp .wm-ar {
+    font-family: 'Cairo', sans-serif;
+    font-size: 2.3rem;
+    font-weight: 900;
+    display: block;
+}
+.caqa-status-watermark-stamp .wm-en {
+    font-family: 'Arial', sans-serif;
+    font-size: 1.35rem;
+    font-weight: 900;
+    letter-spacing: 5px;
+    display: block;
+}
+
+/* Print Rules: Crisp Full-Bleed A4 Landscape */
 @media print {
+    html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+    }
     body * {
-        visibility: hidden;
+        visibility: hidden !important;
     }
-    .certificate-container, .certificate-container * {
-        visibility: visible;
-    }
-    .certificate-container {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 100%;
-        margin: 0;
-        padding: 0;
-        border: none !important;
-        box-shadow: none !important;
-    }
-    .no-print {
+    .no-print, .no-print * {
         display: none !important;
     }
-}
-
-.certificate-border {
-    border: 12px double #c49a45;
-    padding: 3rem;
-    background: #fffdf9 url('data:image/svg+xml;utf8,<svg width="100" height="100" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M50 0 L100 50 L50 100 L0 50 Z" fill="none" stroke="%23c49a45" stroke-width="0.3" stroke-opacity="0.15"/></svg>');
-    position: relative;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.08);
-    border-radius: 8px;
-}
-
-.cert-title {
-    font-size: 2.2rem;
-    font-weight: 900;
-    color: #0b6848;
-    letter-spacing: 1px;
-}
-
-.cert-entity-name {
-    font-size: 2rem;
-    font-weight: 800;
-    color: #0f1e2f;
-    border-bottom: 2px dashed #c49a45;
-    display: inline-block;
-    padding-bottom: 5px;
-    margin: 1rem 0;
+    .cert-stage-wrapper {
+        position: fixed !important;
+        inset: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        overflow: visible !important;
+        display: block !important;
+    }
+    .caqa-cert-sheet, .caqa-cert-sheet * {
+        visibility: visible !important;
+    }
+    .caqa-cert-sheet {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 297mm !important;
+        min-width: 297mm !important;
+        height: 210mm !important;
+        box-shadow: none !important;
+        margin: 0 !important;
+    }
 }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4 no-print">
+<!-- Control Toolbar (Hidden on Print) -->
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
     <div>
-        <h4 class="fw-bold text-dark mb-0"><i class="fa-solid fa-award text-warning me-2"></i> وثيقة شهادة الاعتماد الأكاديمي الرسمية</h4>
-        <small class="text-muted">رقم القيد الوطني: {{ cert.national_registry_code }}</small>
+        <h4 class="fw-bold text-dark mb-0">
+            <i class="fa-solid fa-award text-warning me-2"></i>
+            شهادة الاعتماد الأكاديمي الرسمية (ثنائية اللغة A4)
+        </h4>
+        <small class="text-muted">
+            رقم القيد الوطني: <span class="font-monospace fw-bold text-dark">{{ cert.national_registry_code }}</span>
+            {% if cert.accreditation_tier %}
+            <span class="badge ms-2" style="{{ tier_meta.badge_style }}">
+                <i class="fa-solid {{ tier_meta.icon }} me-1"></i> {{ tier_meta.label }}
+            </span>
+            {% endif %}
+        </small>
     </div>
-    <div>
-        <a href="{% url 'accounts:library_index' %}?tab={% if user.is_institution_rep %}received{% else %}my_docs{% endif %}" class="btn btn-outline-warning fw-bold text-dark me-2 shadow-sm" title="الوثيقة محفوظة تلقائياً في مكتبتك الرقمية">
-            <i class="fa-solid fa-folder-open text-warning me-1"></i> متوفر في مكتبتي
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'decisions:certificate_shield' cert.pk %}" class="btn btn-warning fw-bold text-dark shadow-sm">
+            <i class="fa-solid fa-trophy me-1"></i> درع الاعتماد التذكاري الرقمي
         </a>
-        {% if user.is_board or user.is_staff or user.is_council %}
-        <a href="{% url 'decisions:certificate_status_manage' cert.pk %}" class="btn btn-danger fw-bold me-2">
-            <i class="fa-solid fa-stamp me-1"></i> إدارة سريان/تعليق الشهادة
+        <a href="{% url 'decisions:certificate_pdf_export' cert.pk %}" target="_blank" class="btn btn-success fw-bold shadow-sm">
+            <i class="fa-solid fa-file-pdf me-1"></i> تحميل الشهادة (PDF)
+        </a>
+        <button onclick="window.print()" class="btn btn-primary fw-bold shadow-sm">
+            <i class="fa-solid fa-print me-1"></i> طباعة A4 أفقي
+        </button>
+        {% if can_manage_branding_logos %}
+        <a href="{% url 'accounts:branding_logos_hub' %}?scope=REPUBLIC_EMBLEM&id=0" class="btn btn-outline-dark btn-sm fw-bold d-flex align-items-center">
+            <i class="fa-solid fa-image me-1"></i> رفع النسر / الختم / التوقيع (PNG)
         </a>
         {% endif %}
-        <a href="{% url 'decisions:certificate_pdf_export' cert.pk %}" target="_blank" class="btn btn-success fw-bold me-2">
-            <i class="fa-solid fa-file-pdf me-1"></i> تحميل الشهادة الرسمية (PDF)
+        <a href="{% url 'accounts:library_index' %}?tab={% if user.is_institution_rep %}received{% else %}my_docs{% endif %}" class="btn btn-outline-warning btn-sm fw-bold text-dark d-flex align-items-center" title="الوثيقة محفوظة تلقائياً في مكتبتك الرقمية">
+            <i class="fa-solid fa-folder-open text-warning me-1"></i> مكتبتي
         </a>
-        <button onclick="window.print()" class="btn btn-primary fw-bold me-2">
-            <i class="fa-solid fa-print me-1"></i> طباعة الوثيقة الرسمية
-        </button>
-        <a href="{% url 'accreditation:application_detail' cert.decision.application.pk %}" class="btn btn-outline-secondary">
+        {% if user.is_superuser or user.role == 'COUNCIL_CHAIRMAN' or user.role == 'ADMIN' %}
+        <a href="{% url 'decisions:certificate_status_manage' cert.pk %}" class="btn btn-outline-danger btn-sm fw-bold d-flex align-items-center">
+            <i class="fa-solid fa-stamp me-1"></i> إدارة السريان
+        </a>
+        {% endif %}
+        <a href="{% url 'accreditation:application_detail' cert.decision.application.pk %}" class="btn btn-outline-secondary btn-sm d-flex align-items-center">
             <i class="fa-solid fa-arrow-right me-1"></i> العودة للملف
         </a>
     </div>
 </div>
 
-<!-- Execution & Public Promulgation Status Banner -->
-<div class="alert {% if cert.is_published_in_registry %}alert-success{% else %}alert-warning{% endif %} d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 no-print shadow-sm">
-    <div>
+<!-- Execution & Public Promulgation Status Banner (Hidden on Print) -->
+<div class="alert {% if cert.is_published_in_registry %}alert-success{% else %}alert-warning{% endif %} d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 py-2 no-print shadow-sm">
+    <div class="small">
         {% if cert.is_published_in_registry %}
         <i class="fa-solid fa-globe me-1"></i>
         <strong>منشورة ومفعّلة في السجل الوطني العام ورمز QR</strong>
-        {% if cert.published_in_registry_at %}<span class="small ms-2">({{ cert.published_in_registry_at|date:"Y-m-d H:i" }})</span>{% endif %}
+        {% if cert.published_in_registry_at %}<span class="ms-2">({{ cert.published_in_registry_at|date:"Y-m-d H:i" }})</span>{% endif %}
         {% else %}
         <i class="fa-solid fa-hourglass-half me-1"></i>
         <strong>شهادة موقّعة داخلياً — بانتظار مراجعة الأمانة العامة وتفعيل النشر في السجل الوطني ورمز التحقق QR</strong>
@@ -106,91 +586,191 @@
     {% endif %}
 </div>
 
-<div class="row justify-content-center">
-    <div class="col-xl-11 certificate-container">
-        {% with tm=cert.tier_meta %}
-        <div class="certificate-border text-center"
-             data-cert-tier="{{ tm.code|default:'STD' }}"
-             style="border: 12px double {{ tm.primary_hex }}; background-color: {{ tm.light_bg_hex }};">
+<!-- Official Bilingual A4 Landscape Certificate Canvas -->
+<div class="cert-stage-wrapper">
+    <div class="caqa-cert-sheet"
+         data-cert-tier="{{ tier_meta.code|default:'GOLD' }}"
+         style="
+            --cert-left-bar: {{ tier_meta.cert_left_bar_hex|default:'#0E56A8' }};
+            --cert-right-bar: {{ tier_meta.cert_right_bar_hex|default:'#E0B024' }};
+            --cert-ar-title: {{ tier_meta.cert_ar_title_hex|default:'#0D529E' }};
+            --cert-en-title: {{ tier_meta.cert_en_title_hex|default:'#B48322' }};
+            --cert-ar-highlight: {{ tier_meta.cert_ar_highlight_hex|default:'#0D529E' }};
+            --cert-en-highlight: {{ tier_meta.cert_en_highlight_hex|default:'#B48322' }};
+            --cert-paper-bg: {{ tier_meta.cert_paper_bg_hex|default:'#F5F7FA' }};
+            --cert-ribbon: {{ tier_meta.cert_ribbon_hex|default:'#E2E8F0' }};
+         ">
 
-            <!-- Multi-Entity Logos Header (Council + MOHE + University + College) -->
-            {% include 'includes/report_header_logos.html' with institution=cert.decision.application.institution college=cert.decision.application.effective_college show_council=True show_mohe=True report_title=tm.full_title report_subtitle=cert.national_registry_code %}
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 small text-muted mb-2 px-1">
-                <div>رقم القيد الوطني: <strong class="font-monospace text-dark">{{ cert.national_registry_code }}</strong></div>
-                <div>رقم القرار: <strong class="font-monospace text-dark">{{ cert.decision.decree_number }}</strong></div>
-                <div>تاريخ الإصدار: <strong class="text-dark">{{ cert.issue_date }}</strong></div>
+        <!-- Security Background & Faint Central Watermark -->
+        <div class="caqa-watermark-bg"></div>
+        <div class="caqa-watermark-center">
+            {% if council_logo_url %}
+            <img src="{{ council_logo_url }}" alt="" style="height: 365px; width: auto; object-fit: contain;">
+            {% else %}
+            {% include 'includes/caqa_shield_logo_svg.html' with width='320' height='375' uid='wm' %}
+            {% endif %}
+        </div>
+
+        <!-- Asymmetric Side Bars, Edge Hairlines, Double Inner Frame & Diagonal Corner Ribbons -->
+        <div class="caqa-bar-left"></div>
+        <div class="caqa-bar-right"></div>
+        <div class="caqa-edge-top"></div>
+        <div class="caqa-edge-bottom"></div>
+        <div class="caqa-inner-frame"></div>
+        <div class="caqa-corner-ribbon-tl"></div>
+        <div class="caqa-corner-ribbon-br"></div>
+
+        <!-- Revoked / Suspended / Expired Watermark Overlay -->
+        {% if status_watermark_ar %}
+        <div class="caqa-status-watermark">
+            <div class="caqa-status-watermark-stamp">
+                <span class="wm-ar">{{ status_watermark_ar }}</span>
+                <span class="wm-en">{{ status_watermark_en }}</span>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Foreground Official Content -->
+        <div class="caqa-cert-content">
+
+            <!-- 1. Top Official Bilingual Sovereign Header (EN Left | Eagle Center | AR Right) -->
+            <div class="caqa-cert-header">
+                <!-- Far Left: Symmetric CAQA Shield Logo -->
+                <div class="caqa-corner-logo-box">
+                    {% if council_logo_url %}
+                    <img src="{{ council_logo_url }}" alt="CAQA Yemen Logo" class="caqa-corner-logo-img">
+                    {% else %}
+                    {% include 'includes/caqa_shield_logo_svg.html' with width='74' height='86' uid='tl' %}
+                    {% endif %}
+                </div>
+
+                <!-- Left Header Column: English Official Authorities (LTR) -->
+                <div class="caqa-header-block-en">
+                    <div class="caqa-header-republic-en">{{ republic_name_en|default:"Republic of Yemen" }}</div>
+                    <div class="caqa-header-ministry-en">{{ ministry_name_en|default:"Ministry of Higher Education & Scientific Research" }}</div>
+                    <div class="caqa-header-council-en">{{ council_short_en|default:"Council for Accreditation & Quality Assurance of Higher Education" }}</div>
+                </div>
+
+                <!-- Top-Center: Yemeni Eagle Sovereign Emblem -->
+                <div class="caqa-emblem-center">
+                    {% if emblem_url %}
+                    <img src="{{ emblem_url }}" alt="شعار الجمهورية اليمنية" class="caqa-eagle-img">
+                    {% else %}
+                    <div style="display:flex; justify-content:center;">
+                        {% include 'includes/yemen_emblem_svg.html' with width='106' height='80' %}
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Right Header Column: Arabic Official Authorities (RTL) -->
+                <div class="caqa-header-block-ar">
+                    <div class="caqa-header-republic">{{ republic_name_ar|default:"الجمهورية اليمنية" }}</div>
+                    <div class="caqa-header-ministry">{{ ministry_name_ar }}</div>
+                    <div class="caqa-header-council">{{ council_short_ar }}</div>
+                </div>
+
+                <!-- Far Right: Symmetric CAQA Shield Logo -->
+                <div class="caqa-corner-logo-box">
+                    {% if council_logo_url %}
+                    <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد الأكاديمي" class="caqa-corner-logo-img">
+                    {% else %}
+                    {% include 'includes/caqa_shield_logo_svg.html' with width='74' height='86' uid='tr' %}
+                    {% endif %}
+                </div>
             </div>
 
-            <hr style="border-color: {{ tm.accent_hex }}; opacity: 0.55;">
-
-            <!-- Certificate Body -->
-            <div class="py-4">
-                <div class="cert-title mb-2" style="color: {{ tm.text_hex }};">{{ tm.full_title }}</div>
-                {% if cert.accreditation_tier %}
-                <div class="mb-3">
-                    <span class="badge rounded-pill px-4 py-2 fs-5 shadow-sm" style="{{ tm.badge_style }}">
-                        <i class="fa-solid {{ tm.icon }} me-2"></i>
-                        الدرجة الممنوحة: {{ tm.label }}
-                    </span>
-                </div>
-                {% endif %}
-                <div class="fs-5 text-muted mb-3">يشهد مجلس الاعتماد الأكاديمي وضمان جودة التعليم العالي بالجمهورية اليمنية بأن:</div>
-
-                <div class="cert-entity-name" style="border-bottom-color: {{ tm.accent_hex }};">{{ cert.decision.application.institution.name }}</div>
-
-                {% if cert.decision.application.program %}
-                <div class="fs-4 fw-bold text-primary mb-3">
-                    <i class="fa-solid fa-graduation-cap me-1"></i> برنامج: {{ cert.decision.application.program.name }} ({{ cert.decision.application.program.get_degree_level_display }})
-                    <div class="fs-6 text-muted fw-normal">كلية {{ cert.decision.application.program.college.name }}</div>
-                </div>
-                {% else %}
-                <div class="fs-5 fw-bold mb-3" style="color: {{ tm.text_hex }};">
-                    <i class="fa-solid fa-university me-1"></i> (مسار الاعتماد المؤسسي الكامل لمؤسسة التعليم العالي)
-                </div>
-                {% endif %}
-
-                <p class="fs-5 text-dark leading-relaxed px-lg-5 mb-4" style="max-width: 900px; margin: 0 auto; line-height: 2;">
-                    قد استوفى كافة معايير وضوابط ضمان الجودة والاعتماد الأكاديمي الوطنية المقرة من المجلس، واجتاز بنجاح كافة مراحل التقييم الذاتي، والفحص المكتبي، والزيارة الميدانية للجنة الخبراء والمحكمين المستقلين، وبناءً على قرار مجلس الإدارة رقم ({{ cert.decision.decree_number }}).
-                </p>
-
-                <div class="badge fs-4 px-4 py-2 mb-4 shadow-sm" style="{{ tm.badge_style }}">
-                    <i class="fa-solid {{ tm.icon }} me-2"></i>
-                    {{ cert.decision.get_decision_type_display }}{% if cert.accreditation_tier %} — {{ tm.label }}{% endif %}
+            <!-- 2. Bilingual Two-Column Official Certification Body -->
+            <div class="caqa-cert-body">
+                <!-- Left Column: English (LTR) -->
+                <div class="caqa-col-en">
+                    <div class="caqa-title-en">Accreditation Certificate</div>
+                    <p class="caqa-text-en">
+                        {{ en_body_prefix }}<span class="caqa-highlight-en">{{ en_highlight }}</span>{{ en_body_suffix }}
+                    </p>
+                    <p class="caqa-period-en">{{ en_body_period }}</p>
                 </div>
 
-                <div class="fs-6 text-dark fw-bold mb-4">
-                    مدة سريان الاعتماد: <span class="fw-black fs-5" style="color: {{ tm.text_hex }};">{{ cert.decision.validity_years }} سنوات</span>
-                    (اعتباراً من {{ cert.decision.start_date }} حتى {{ cert.decision.expiry_date }})
+                <!-- Right Column: Arabic (RTL) -->
+                <div class="caqa-col-ar">
+                    <div class="caqa-title-ar">شهادة اعتماد</div>
+                    <p class="caqa-text-ar">
+                        {{ ar_body_prefix }}<span class="caqa-highlight-ar">{{ ar_highlight }}</span>{{ ar_body_suffix }}
+                    </p>
                 </div>
             </div>
 
-            <!-- Signatures, Stamps, Tiered Metallic Council Seal & Verification QR -->
-            <div class="row align-items-stretch mt-4 pt-4 border-top g-3">
-                <div class="col-md-4">
-                    {% include 'includes/user_signature_stamp.html' with signer=sec_general_user role_label="أمين عام مجلس الاعتماد الأكاديمي" fallback_name=secretary_general_name|default:"أمين عام المجلس" compact=True %}
+            <!-- 3. Bottom Chairman Signatures, Overlapping Official Circular Stamp & Discreet QR Footer -->
+            <div class="caqa-cert-bottom">
+                <div class="caqa-signatures-row">
+                    <!-- Bottom-Left: English Chairman Signature Block -->
+                    <div class="caqa-chair-en">
+                        <div class="caqa-chair-name-en">{{ chairman_name_en }}</div>
+                        <div class="caqa-chair-role-en">Chairman of the Council</div>
+                    </div>
+
+                    <!-- Bottom-Center: Official Circular Council Stamp + Overlapping Ink Signature -->
+                    <div class="caqa-stamp-sig-zone">
+                        <div class="caqa-stamp-layer">
+                            {% if stamp_url %}
+                            <img src="{{ stamp_url }}" alt="الختم الرسمي للمجلس" class="caqa-stamp-img">
+                            {% else %}
+                            {% include 'includes/official_blue_stamp_svg.html' with size='114' uid='cert' %}
+                            {% endif %}
+                        </div>
+                        <div class="caqa-sig-overlay">
+                            {% if signature_url %}
+                            <img src="{{ signature_url }}" alt="توقيع رئيس المجلس" class="caqa-sig-img">
+                            {% else %}
+                            <!-- Subtle Authentic Blue-Ink Calligraphic Signature Fallback -->
+                            <svg width="150" height="58" viewBox="0 0 180 70" xmlns="http://www.w3.org/2000/svg" style="opacity:0.86;">
+                                <path d="M 14,44 C 38,40 62,38 88,36 C 98,35 104,22 110,20 C 114,19 109,38 118,37 C 127,36 135,28 144,33 C 152,37 160,34 168,31 M 48,49 C 80,45 122,42 158,41"
+                                      fill="none" stroke="#1348a0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                            </svg>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- Bottom-Right: Arabic Chairman Signature Block -->
+                    <div class="caqa-chair-ar">
+                        <div class="caqa-chair-name-ar">{{ chairman_name_ar }}</div>
+                        <div class="caqa-chair-role-ar">رئيس المجلس</div>
+                    </div>
                 </div>
 
-                <div class="col-md-4 text-center d-flex flex-column justify-content-center align-items-center">
-                    <div class="d-flex justify-content-center align-items-center gap-3">
-                        {% include 'includes/council_seal_svg.html' with size='106' tier_meta=tm %}
+                <!-- Discreet Security Verification Strip (QR + National Registry Code + Decree + Validity) -->
+                <div class="caqa-security-strip">
+                    <div class="caqa-qr-mini-wrap">
                         {% if cert.qr_code_image %}
-                        <img src="{{ cert.qr_code_image.url }}" alt="QR Code" class="img-thumbnail shadow-sm" style="width: 92px; height: 92px;">
+                        <img src="{{ cert.qr_code_image.url }}" alt="QR Verification" class="caqa-qr-mini">
                         {% else %}
-                        <div class="p-2 border rounded bg-light"><i class="fa-solid fa-qrcode fs-2 text-dark"></i></div>
+                        <div class="caqa-qr-mini d-flex align-items-center justify-content-center">
+                            <i class="fa-solid fa-qrcode fs-4 text-dark"></i>
+                        </div>
                         {% endif %}
+                        <div>
+                            <div class="fw-bold text-dark">
+                                رقم القيد الوطني: <span class="font-monospace">{{ cert.national_registry_code }}</span>
+                            </div>
+                            <div>امسح رمز التحقق QR للتأكد من صحة وسريان الشهادة في السجل الوطني</div>
+                        </div>
                     </div>
-                    <div class="small fw-bold mt-1" style="font-size: 0.76rem; color: {{ tm.text_hex }};">
-                        الختم الرسمي للمجلس ({{ tm.seal_ribbon }}) ورمز التحقق السريع QR
-                    </div>
-                </div>
 
-                <div class="col-md-4">
-                    {% include 'includes/user_signature_stamp.html' with signer=chairman_user role_label="رئيس مجلس الاعتماد الأكاديمي" fallback_name=chairman_name|default:"رئيس المجلس" signed_at=cert.chairman_signed_at ref_code=cert.decision.decree_number compact=True %}
+                    <div class="text-center">
+                        <span class="caqa-tier-pill-mini" style="{{ tier_meta.badge_style }}">
+                            <i class="fa-solid {{ tier_meta.icon }}"></i>
+                            {{ tier_meta.label }}
+                        </span>
+                        <div class="mt-1">قرار المجلس: <strong class="text-dark">{{ cert.decision.decree_number }}</strong></div>
+                    </div>
+
+                    <div class="text-start" dir="rtl">
+                        <div>تاريخ الإصدار: <strong class="text-dark font-monospace">{{ cert.issue_date|date:"Y-m-d" }}</strong></div>
+                        <div>تاريخ الانتهاء: <strong class="text-dark font-monospace">{{ cert.decision.expiry_date|date:"Y-m-d" }}</strong></div>
+                    </div>
                 </div>
             </div>
 
         </div>
-        {% endwith %}
     </div>
 </div>
 {% endblock %}

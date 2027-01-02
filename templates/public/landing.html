@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>البوابة الوطنية لمجلس الاعتماد الأكاديمي ووزارة التعليم العالي — الجمهورية اليمنية</title>
+    <link rel="icon" type="image/png" href="{% static 'img/caqa_favicon.png' %}">
     <!-- Bootstrap 5 RTL -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css">
     <!-- FontAwesome 6 -->
@@ -13,22 +14,47 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Zero-FOUC Theme Bootstrap -->
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('caqa_portal_theme') || 'light';
+                document.documentElement.setAttribute('data-caqa-theme', t);
+                document.documentElement.setAttribute('data-bs-theme', t);
+            } catch (e) {}
+        })();
+    </script>
+    <!-- CAQA Premium Glassmorphism System -->
+    <link rel="stylesheet" href="{% static 'css/caqa_glass_system.css' %}?v=1.0">
 
     <style>
         :root {
-            --bg-page: #f8fafc;
-            --bg-surface: #ffffff;
-            --emerald-primary: #0f766e;
-            --emerald-bright: #10b981;
-            --emerald-soft: #ecfdf5;
-            --sky-primary: #1d4ed8;
-            --sky-soft: #eff6ff;
-            --gold-primary: #b45309;
-            --gold-bright: #d97706;
-            --gold-soft: #fffbeb;
-            --ink-dark: #0f172a;
-            --ink-muted: #475569;
-            --border-soft: #e2e8f0;
+            --bg-page: #F3F6FB;
+            --bg-surface: rgba(255, 255, 255, 0.78);
+            --emerald-primary: #10243A;
+            --emerald-bright: #2563EB;
+            --emerald-soft: rgba(37, 99, 235, 0.09);
+            --sky-primary: #2563EB;
+            --sky-soft: rgba(37, 99, 235, 0.1);
+            --gold-primary: #B58C38;
+            --gold-bright: #D6B36A;
+            --gold-soft: rgba(214, 179, 106, 0.16);
+            --ink-dark: #172B45;
+            --ink-muted: #526581;
+            --border-soft: rgba(16, 36, 58, 0.1);
+        }
+
+        [data-caqa-theme="dark"] {
+            --bg-page: #07111F;
+            --bg-surface: rgba(15, 29, 49, 0.8);
+            --emerald-primary: #60A5FA;
+            --emerald-bright: #3B82F6;
+            --emerald-soft: rgba(59, 130, 246, 0.16);
+            --sky-primary: #60A5FA;
+            --gold-primary: #E2C37E;
+            --ink-dark: #E8F0FB;
+            --ink-muted: #9BB0CB;
+            --border-soft: rgba(148, 184, 235, 0.16);
         }
 
         html {
@@ -42,14 +68,40 @@
             overflow-x: hidden;
         }
 
-        /* 1. Sticky Light Glass Navbar */
+        /* 1. Sticky Frosted Glass Navbar */
         .landing-navbar {
-            background: rgba(255, 255, 255, 0.92);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
-            border-bottom: 1px solid rgba(226, 232, 240, 0.9);
-            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+            background: rgba(255, 255, 255, 0.82);
+            backdrop-filter: blur(18px) saturate(160%);
+            -webkit-backdrop-filter: blur(18px) saturate(160%);
+            border-bottom: 1.5px solid rgba(214, 179, 106, 0.35);
+            box-shadow: 0 6px 24px rgba(11, 23, 40, 0.07);
             z-index: 1030;
+        }
+
+        [data-caqa-theme="dark"] .landing-navbar {
+            background: rgba(9, 20, 36, 0.86);
+            border-bottom-color: rgba(226, 195, 126, 0.28);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+        }
+
+        .landing-theme-btn {
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 1px solid var(--border-soft);
+            background: var(--bg-surface);
+            color: var(--ink-dark);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .landing-theme-btn:hover {
+            border-color: var(--gold-bright);
+            color: var(--sky-primary);
+            transform: translateY(-1px) rotate(12deg);
         }
 
         .entity-logo-pill {
@@ -90,31 +142,40 @@
             background-color: var(--emerald-soft);
         }
 
-        /* 2. Light Radiant Hero */
+        /* 2. Glassmorphic Radiant Hero */
         .hero-light-section {
             position: relative;
             background:
-                radial-gradient(circle at 12% 18%, rgba(16, 185, 129, 0.13) 0%, transparent 42%),
-                radial-gradient(circle at 88% 15%, rgba(59, 130, 246, 0.12) 0%, transparent 45%),
-                radial-gradient(circle at 50% 95%, rgba(245, 158, 11, 0.10) 0%, transparent 45%),
-                linear-gradient(180deg, #ffffff 0%, #f4fbf8 55%, #f8fafc 100%);
+                radial-gradient(circle at 12% 18%, rgba(37, 99, 235, 0.14) 0%, transparent 45%),
+                radial-gradient(circle at 88% 15%, rgba(214, 179, 106, 0.16) 0%, transparent 45%),
+                radial-gradient(circle at 50% 95%, rgba(96, 165, 250, 0.12) 0%, transparent 48%),
+                linear-gradient(180deg, rgba(255,255,255,0.6) 0%, rgba(243,246,251,0.7) 100%);
             padding: 3.5rem 0 4rem;
             border-bottom: 1px solid var(--border-soft);
             overflow: hidden;
+        }
+
+        [data-caqa-theme="dark"] .hero-light-section {
+            background:
+                radial-gradient(circle at 12% 18%, rgba(37, 99, 235, 0.24) 0%, transparent 45%),
+                radial-gradient(circle at 88% 15%, rgba(214, 179, 106, 0.14) 0%, transparent 45%),
+                linear-gradient(180deg, rgba(7, 17, 31, 0.4) 0%, rgba(11, 23, 40, 0.65) 100%);
         }
 
         .hero-badge-dual {
             display: inline-flex;
             align-items: center;
             gap: 0.5rem;
-            background: #ffffff;
-            border: 1px solid #a7f3d0;
-            color: var(--emerald-primary);
+            background: var(--bg-surface);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(214, 179, 106, 0.55);
+            color: var(--ink-dark);
             padding: 0.45rem 1.1rem;
             border-radius: 999px;
             font-size: 0.86rem;
             font-weight: 700;
-            box-shadow: 0 6px 18px rgba(15, 118, 110, 0.08);
+            box-shadow: 0 6px 18px rgba(16, 36, 58, 0.08);
         }
 
         .hero-title {
@@ -134,16 +195,18 @@
 
         /* Multi-Mode Verification Glass Card */
         .verify-glass-card {
-            background: rgba(255, 255, 255, 0.96);
-            border: 1px solid #d1fae5;
+            background: var(--bg-surface);
+            backdrop-filter: blur(18px) saturate(150%);
+            -webkit-backdrop-filter: blur(18px) saturate(150%);
+            border: 1px solid rgba(214, 179, 106, 0.36);
             border-radius: 22px;
-            box-shadow: 0 20px 50px rgba(15, 118, 110, 0.09), 0 4px 14px rgba(15, 23, 42, 0.04);
+            box-shadow: 0 20px 50px rgba(11, 23, 40, 0.11), inset 0 1px 0 rgba(255,255,255,0.65);
             padding: 1.5rem;
         }
 
         .verify-mode-btn {
             border: 1px solid var(--border-soft);
-            background: #f8fafc;
+            background: var(--bg-surface);
             color: var(--ink-muted);
             font-weight: 700;
             font-size: 0.88rem;
@@ -154,32 +217,34 @@
 
         .verify-mode-btn:hover {
             background: var(--emerald-soft);
-            color: var(--emerald-primary);
-            border-color: #a7f3d0;
+            color: var(--sky-primary);
+            border-color: rgba(37, 99, 235, 0.38);
         }
 
         .verify-mode-btn.active {
-            background: linear-gradient(135deg, #0f766e 0%, #10b981 100%);
+            background: linear-gradient(135deg, #10243A 0%, #2563EB 100%);
             color: #ffffff;
             border-color: transparent;
-            box-shadow: 0 6px 16px rgba(15, 118, 110, 0.25);
+            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.28);
         }
 
-        /* 3. Light KPI Cards */
+        /* 3. Glass KPI Cards */
         .kpi-light-card {
-            background: #ffffff;
+            background: var(--bg-surface);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
             border: 1px solid var(--border-soft);
             border-radius: 18px;
             padding: 1.4rem;
             height: 100%;
-            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+            box-shadow: 0 8px 24px rgba(11, 23, 40, 0.06);
             transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
         }
 
         .kpi-light-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 16px 34px rgba(15, 118, 110, 0.10);
-            border-color: #a7f3d0;
+            transform: translateY(-4px);
+            box-shadow: 0 16px 34px rgba(37, 99, 235, 0.13);
+            border-color: rgba(37, 99, 235, 0.34);
         }
 
         .kpi-icon-box {
@@ -201,7 +266,7 @@
         /* 4. Audience Tabs & Service Cards */
         .audience-tab-btn {
             border: 1.5px solid var(--border-soft);
-            background: #ffffff;
+            background: var(--bg-surface);
             color: var(--ink-muted);
             font-weight: 700;
             border-radius: 14px;
@@ -210,20 +275,22 @@
         }
 
         .audience-tab-btn:hover {
-            border-color: #6ee7b7;
-            color: var(--emerald-primary);
+            border-color: rgba(37, 99, 235, 0.45);
+            color: var(--sky-primary);
             background: var(--emerald-soft);
         }
 
         .audience-tab-btn.active {
-            background: var(--emerald-soft);
-            color: var(--emerald-primary);
-            border-color: var(--emerald-primary);
-            box-shadow: 0 6px 16px rgba(15, 118, 110, 0.12);
+            background: linear-gradient(135deg, #10243A 0%, #2563EB 100%);
+            color: #ffffff;
+            border-color: transparent;
+            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24);
         }
 
         .service-tile {
-            background: #ffffff;
+            background: var(--bg-surface);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
             border: 1px solid var(--border-soft);
             border-radius: 16px;
             padding: 1.35rem;
@@ -236,9 +303,9 @@
         }
 
         .service-tile:hover {
-            transform: translateY(-5px);
-            border-color: var(--emerald-bright);
-            box-shadow: 0 14px 30px rgba(15, 118, 110, 0.10);
+            transform: translateY(-4px);
+            border-color: var(--sky-primary);
+            box-shadow: 0 14px 30px rgba(37, 99, 235, 0.13);
             color: inherit;
         }
 
@@ -249,27 +316,29 @@
             font-size: 0.86rem;
             padding: 0.45rem 1.05rem;
             border: 1.5px solid var(--border-soft);
-            background: #ffffff;
+            background: var(--bg-surface);
             color: var(--ink-muted);
             transition: all 0.2s ease;
         }
 
         .tier-filter-btn.active,
         .tier-filter-btn:hover {
-            background: var(--emerald-primary);
+            background: linear-gradient(135deg, #10243A 0%, #2563EB 100%);
             color: #ffffff;
-            border-color: var(--emerald-primary);
+            border-color: transparent;
         }
 
         .tier-filter-btn[data-tier="GOLD"].active { background: #b45309; border-color: #b45309; }
         .tier-filter-btn[data-tier="SILVER"].active { background: #475569; border-color: #475569; }
         .tier-filter-btn[data-tier="BRONZE"].active { background: #9a3412; border-color: #9a3412; }
-        .tier-filter-btn[data-tier="GOOD"].active { background: #0f766e; border-color: #0f766e; }
+        .tier-filter-btn[data-tier="GOOD"].active { background: #15803d; border-color: #15803d; }
 
         .cert-showcase-card {
-            background: #ffffff;
+            background: var(--bg-surface);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
             border: 1px solid var(--border-soft);
-            border-top: 4px solid var(--emerald-primary);
+            border-top: 4px solid var(--sky-primary);
             border-radius: 16px;
             padding: 1.25rem;
             height: 100%;
@@ -278,17 +347,19 @@
 
         .cert-showcase-card:hover {
             transform: translateY(-4px);
-            box-shadow: 0 14px 30px rgba(15, 23, 42, 0.08);
+            box-shadow: 0 14px 30px rgba(11, 23, 40, 0.12);
         }
 
-        .cert-showcase-card[data-tier="GOLD"] { border-top-color: #d97706; background: linear-gradient(180deg, #fffdf5 0%, #ffffff 35%); }
-        .cert-showcase-card[data-tier="SILVER"] { border-top-color: #64748b; background: linear-gradient(180deg, #f8fafc 0%, #ffffff 35%); }
-        .cert-showcase-card[data-tier="BRONZE"] { border-top-color: #b45309; background: linear-gradient(180deg, #fff7ed 0%, #ffffff 35%); }
-        .cert-showcase-card[data-tier="GOOD"] { border-top-color: #059669; background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 35%); }
+        .cert-showcase-card[data-tier="GOLD"] { border-top-color: #D6B36A; }
+        .cert-showcase-card[data-tier="SILVER"] { border-top-color: #64748b; }
+        .cert-showcase-card[data-tier="BRONZE"] { border-top-color: #b45309; }
+        .cert-showcase-card[data-tier="GOOD"] { border-top-color: #16a34a; }
 
         /* 6. Cycle Explorer Steps */
         .cycle-step-card {
-            background: #ffffff;
+            background: var(--bg-surface);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
             border: 1px solid var(--border-soft);
             border-radius: 16px;
             padding: 1.2rem;
@@ -404,8 +475,8 @@
                 </div>
                 {% endif %}
                 {% if council_logo_url %}
-                <div class="entity-logo-pill" title="مجلس الاعتماد الأكاديمي">
-                    <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد الأكاديمي">
+                <div class="d-inline-flex align-items-center justify-content-center" title="مجلس الاعتماد الأكاديمي">
+                    <img src="{{ council_logo_url }}" alt="شعار مجلس الاعتماد الأكاديمي" style="height: 54px; width: auto; object-fit: contain; filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.16));">
                 </div>
                 {% endif %}
                 <div class="lh-sm">
@@ -429,15 +500,23 @@
                 </ul>
 
                 <div class="d-flex align-items-center gap-2">
+                    <button type="button"
+                            class="landing-theme-btn"
+                            data-caqa-theme-toggle
+                            aria-pressed="false"
+                            aria-label="التبديل إلى الوضع الليلي الداكن"
+                            title="التبديل بين الوضع النهاري والوضع الليلي">
+                        <i class="fa-solid fa-moon" aria-hidden="true"></i>
+                    </button>
                     {% if request.user.is_authenticated %}
-                    <a href="{% url 'core_dashboard' %}" class="btn btn-success btn-sm fw-bold px-3 rounded-pill shadow-sm" style="background: #0f766e; border-color: #0f766e;">
+                    <a href="{% url 'core_dashboard' %}" class="btn btn-primary btn-sm fw-bold px-3 rounded-pill shadow-sm">
                         <i class="fa-solid fa-gauge-high me-1"></i> الدخول إلى لوحة التحكم
                     </a>
                     {% else %}
-                    <a href="{% url 'accounts:register' %}" class="btn btn-outline-success btn-sm fw-bold px-3 rounded-pill">
+                    <a href="{% url 'accounts:register' %}" class="btn btn-outline-primary btn-sm fw-bold px-3 rounded-pill">
                         <i class="fa-solid fa-user-plus me-1"></i> إنشاء حساب
                     </a>
-                    <a href="{% url 'accounts:login' %}" class="btn btn-success btn-sm fw-bold px-3 rounded-pill shadow-sm" style="background: #0f766e; border-color: #0f766e;">
+                    <a href="{% url 'accounts:login' %}" class="btn btn-primary btn-sm fw-bold px-3 rounded-pill shadow-sm">
                         <i class="fa-solid fa-right-to-bracket me-1"></i> تسجيل الدخول
                     </a>
                     {% endif %}
@@ -1262,5 +1341,6 @@
             }
         })();
     </script>
+    <script src="{% static 'js/caqa_glass_ui.js' %}?v=1.0"></script>
 </body>
 </html>

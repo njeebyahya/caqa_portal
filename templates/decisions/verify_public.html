@@ -100,12 +100,15 @@
                 </table>
             </div>
 
-            <div class="mt-3 d-flex justify-content-center gap-2">
+            <div class="mt-3 d-flex justify-content-center flex-wrap gap-2">
                 <a href="{% url 'decisions:verify_certificate_pdf_public' cert.certificate_uuid %}" target="_blank" class="btn btn-success fw-bold">
                     <i class="fa-solid fa-file-pdf me-1"></i> تحميل الشهادة الرسمية (PDF)
                 </a>
+                <a href="{% url 'decisions:verify_certificate_shield_public' cert.certificate_uuid %}" class="btn btn-warning fw-bold text-dark">
+                    <i class="fa-solid fa-trophy me-1"></i> عرض درع الاعتماد التذكاري
+                </a>
                 <a href="{% url 'decisions:certificate_detail' cert.pk %}" class="btn btn-outline-secondary">
-                    <i class="fa-solid fa-file-invoice me-1"></i> عرض وثيقة الشهادة الكاملة
+                    <i class="fa-solid fa-file-invoice me-1"></i> عرض الشهادة ثنائية اللغة
                 </a>
             </div>
 

@@ -1,0 +1,1339 @@
+/* ============================================================================
+   CAQA PORTAL — PREMIUM GLASSMORPHISM DESIGN SYSTEM (v1.0)
+   Council for Academic Accreditation & Quality Assurance of Higher Education
+   Republic of Yemen
+   ----------------------------------------------------------------------------
+   Architecture:
+     1. Centralized Design Tokens (Light & Dark Themes + Bootstrap 5.3 sync)
+     2. Layered Ambient Background & Visual Depth
+     3. Glass Surface Hierarchy + Fallbacks + Modal Stacking-Context Guard
+     4. Floating Navigation, Dropdowns, Breadcrumbs, Tabs & Workflow Steppers
+     5. Advanced Motion & Micro-Interaction System (Buttons, Cards, Inputs, Modals)
+     6. High-Performance Tables, Badges, Alerts & Pagination
+     7. Comprehensive Dark Mode Semantic Overrides
+     8. Strict Official Document & Print Isolation (Certificates, Shields, A4)
+     9. Responsive (Desktop/Tablet/Mobile) + RTL/LTR + Accessibility
+   ============================================================================ */
+
+/* --------------------------------------------------------------------------
+   1. DESIGN TOKENS — LIGHT THEME (DEFAULT)
+   -------------------------------------------------------------------------- */
+:root,
+[data-caqa-theme="light"] {
+    /* Core Brand Palette (Matches Official CAQA Blue & Gold Shield) */
+    --caqa-navy: #10243A;
+    --caqa-navy-deep: #0B1728;
+    --caqa-navy-soft: #1B3657;
+    --caqa-royal: #2563EB;
+    --caqa-royal-hover: #1D4ED8;
+    --caqa-blue-soft: #60A5FA;
+    --caqa-gold: #D6B36A;
+    --caqa-gold-deep: #B58C38;
+    --caqa-gold-soft: rgba(214, 179, 106, 0.2);
+
+    /* Backward Compatibility Aliases for Existing Templates */
+    --primary-navy: #10243A;
+    --dark-navy: #0B1728;
+    --primary-emerald: #10243A;
+    --secondary-emerald: #2563EB;
+    --gold-accent: #D6B36A;
+    --light-bg: #F3F6FB;
+    --card-border: rgba(16, 36, 58, 0.1);
+
+    /* Canvas & Glass Surfaces */
+    --caqa-bg-canvas: #F3F6FB;
+    --caqa-bg-subtle: #EAF0F9;
+    --caqa-glass-bg: rgba(255, 255, 255, 0.74);
+    --caqa-glass-bg-strong: rgba(255, 255, 255, 0.88);
+    --caqa-glass-bg-soft: rgba(255, 255, 255, 0.56);
+    --caqa-glass-border: rgba(255, 255, 255, 0.72);
+    --caqa-glass-border-outer: rgba(16, 36, 58, 0.09);
+    --caqa-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    --caqa-glass-blur: 14px;
+    --caqa-glass-blur-sm: 8px;
+
+    /* Typography */
+    --caqa-text-primary: #172B45;
+    --caqa-text-secondary: #526581;
+    --caqa-text-muted: #64748B;
+    --caqa-text-inverse: #FFFFFF;
+
+    /* Semantic Status Colors */
+    --caqa-success: #16A34A;
+    --caqa-success-soft: rgba(22, 163, 74, 0.12);
+    --caqa-warning: #D97706;
+    --caqa-warning-soft: rgba(217, 119, 6, 0.13);
+    --caqa-danger: #DC2626;
+    --caqa-danger-soft: rgba(220, 38, 38, 0.11);
+    --caqa-info: #0284C7;
+    --caqa-info-soft: rgba(2, 132, 199, 0.12);
+
+    /* Elevation & Layered Shadows */
+    --caqa-shadow-xs: 0 2px 8px rgba(11, 23, 40, 0.05);
+    --caqa-shadow-sm: 0 6px 20px rgba(11, 23, 40, 0.06), 0 1px 3px rgba(11, 23, 40, 0.04);
+    --caqa-shadow-md: 0 12px 32px rgba(11, 23, 40, 0.09), 0 2px 6px rgba(11, 23, 40, 0.05);
+    --caqa-shadow-lg: 0 22px 48px rgba(11, 23, 40, 0.14), 0 4px 12px rgba(11, 23, 40, 0.07);
+    --caqa-glow-blue: 0 0 0 4px rgba(37, 99, 235, 0.18);
+    --caqa-glow-gold: 0 0 0 4px rgba(214, 179, 106, 0.28);
+
+    /* Inputs & Tables */
+    --caqa-input-bg: rgba(255, 255, 255, 0.88);
+    --caqa-input-border: rgba(16, 36, 58, 0.16);
+    --caqa-table-head-bg: rgba(16, 36, 58, 0.055);
+    --caqa-table-hover-bg: rgba(37, 99, 235, 0.05);
+    --caqa-table-border: rgba(16, 36, 58, 0.08);
+
+    /* Navbar & Footer */
+    --caqa-nav-bg: linear-gradient(125deg, rgba(11, 23, 40, 0.94) 0%, rgba(16, 36, 58, 0.92) 55%, rgba(23, 55, 97, 0.91) 100%);
+    --caqa-nav-border: rgba(214, 179, 106, 0.35);
+    --caqa-footer-bg: linear-gradient(180deg, rgba(11, 23, 40, 0.96) 0%, #07101D 100%);
+
+    /* Radii & Motion Timing */
+    --caqa-radius-sm: 10px;
+    --caqa-radius-md: 16px;
+    --caqa-radius-lg: 22px;
+    --caqa-radius-pill: 999px;
+    --caqa-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --caqa-t-fast: 160ms;
+    --caqa-t-base: 240ms;
+    --caqa-t-slow: 360ms;
+
+    /* Bootstrap 5.3 Variable Alignment */
+    --bs-body-bg: var(--caqa-bg-canvas);
+    --bs-body-color: var(--caqa-text-primary);
+    --bs-primary: #2563EB;
+    --bs-primary-rgb: 37, 99, 235;
+    --bs-link-color: #1D4ED8;
+    --bs-link-hover-color: #10243A;
+    --bs-border-color: var(--caqa-glass-border-outer);
+    --bs-card-bg: var(--caqa-glass-bg);
+    --bs-card-border-color: var(--caqa-glass-border-outer);
+}
+
+/* --------------------------------------------------------------------------
+   1.2 DESIGN TOKENS — DARK THEME
+   -------------------------------------------------------------------------- */
+[data-caqa-theme="dark"] {
+    color-scheme: dark;
+
+    --caqa-bg-canvas: #07111F;
+    --caqa-bg-subtle: #0D1B30;
+    --caqa-glass-bg: rgba(15, 29, 49, 0.78);
+    --caqa-glass-bg-strong: rgba(18, 35, 60, 0.92);
+    --caqa-glass-bg-soft: rgba(15, 29, 49, 0.56);
+    --caqa-glass-border: rgba(148, 184, 235, 0.16);
+    --caqa-glass-border-outer: rgba(148, 184, 235, 0.14);
+    --caqa-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+    --light-bg: #07111F;
+    --card-border: rgba(148, 184, 235, 0.15);
+
+    --caqa-text-primary: #E8F0FB;
+    --caqa-text-secondary: #B8C7DC;
+    --caqa-text-muted: #93A7C2;
+    --caqa-text-inverse: #0B1728;
+
+    --caqa-gold: #E2C37E;
+    --caqa-gold-soft: rgba(226, 195, 126, 0.18);
+    --caqa-royal: #3B82F6;
+    --caqa-royal-hover: #60A5FA;
+
+    --caqa-shadow-xs: 0 2px 10px rgba(0, 0, 0, 0.3);
+    --caqa-shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.28);
+    --caqa-shadow-md: 0 16px 38px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.32);
+    --caqa-shadow-lg: 0 26px 56px rgba(0, 0, 0, 0.62);
+    --caqa-glow-blue: 0 0 0 4px rgba(96, 165, 250, 0.28);
+    --caqa-glow-gold: 0 0 0 4px rgba(226, 195, 126, 0.28);
+
+    --caqa-input-bg: rgba(10, 22, 39, 0.85);
+    --caqa-input-border: rgba(148, 184, 235, 0.22);
+    --caqa-table-head-bg: rgba(59, 130, 246, 0.12);
+    --caqa-table-hover-bg: rgba(96, 165, 250, 0.09);
+    --caqa-table-border: rgba(148, 184, 235, 0.13);
+
+    --caqa-nav-bg: linear-gradient(125deg, rgba(6, 14, 26, 0.94) 0%, rgba(12, 26, 46, 0.92) 55%, rgba(17, 39, 71, 0.9) 100%);
+    --caqa-nav-border: rgba(226, 195, 126, 0.32);
+    --caqa-footer-bg: linear-gradient(180deg, rgba(7, 15, 27, 0.98) 0%, #040A13 100%);
+
+    --bs-body-bg: #07111F;
+    --bs-body-color: #E8F0FB;
+    --bs-secondary-color: #93A7C2;
+    --bs-tertiary-bg: #0F1D31;
+    --bs-border-color: rgba(148, 184, 235, 0.16);
+    --bs-link-color: #60A5FA;
+    --bs-link-hover-color: #93C5FD;
+    --bs-card-bg: rgba(15, 29, 49, 0.78);
+    --bs-card-color: #E8F0FB;
+    --bs-table-bg: transparent;
+    --bs-table-color: #E8F0FB;
+    --bs-table-border-color: rgba(148, 184, 235, 0.13);
+    --bs-dropdown-bg: rgba(14, 27, 46, 0.95);
+    --bs-dropdown-color: #E8F0FB;
+    --bs-dropdown-link-color: #E8F0FB;
+    --bs-dropdown-link-hover-bg: rgba(59, 130, 246, 0.18);
+    --bs-dropdown-link-hover-color: #FFFFFF;
+    --bs-modal-bg: rgba(15, 29, 49, 0.95);
+    --bs-modal-color: #E8F0FB;
+}
+
+/* --------------------------------------------------------------------------
+   2. ADVANCED MULTI-LAYER BACKGROUND & AMBIENT DEPTH
+   -------------------------------------------------------------------------- */
+html,
+body {
+    font-family: 'Cairo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background-color: var(--caqa-bg-canvas) !important;
+    color: var(--caqa-text-primary);
+    transition: background-color var(--caqa-t-base) var(--caqa-ease),
+                color var(--caqa-t-base) var(--caqa-ease);
+    position: relative;
+}
+
+/* Fixed Ambient Illumination Layer (Zero layout shift, lightweight GPU gradient) */
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse 780px 520px at 88% -8%, rgba(37, 99, 235, 0.13) 0%, transparent 66%),
+        radial-gradient(ellipse 680px 460px at 8% 18%, rgba(214, 179, 106, 0.14) 0%, transparent 64%),
+        radial-gradient(ellipse 760px 520px at 50% 106%, rgba(96, 165, 250, 0.11) 0%, transparent 65%),
+        linear-gradient(165deg, #F5F8FD 0%, #EEF3FA 52%, #E8EFF9 100%);
+    transition: opacity var(--caqa-t-slow) var(--caqa-ease);
+}
+
+[data-caqa-theme="dark"] body::before {
+    background:
+        radial-gradient(ellipse 820px 540px at 86% -6%, rgba(37, 99, 235, 0.22) 0%, transparent 66%),
+        radial-gradient(ellipse 640px 460px at 10% 22%, rgba(214, 179, 106, 0.12) 0%, transparent 62%),
+        radial-gradient(ellipse 760px 540px at 50% 105%, rgba(16, 36, 58, 0.55) 0%, transparent 68%),
+        linear-gradient(165deg, #060E1A 0%, #091526 50%, #0B192E 100%);
+}
+
+/* Subtle Geometric Grid Texture Overlay */
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: radial-gradient(rgba(16, 36, 58, 0.045) 1px, transparent 1px);
+    background-size: 28px 28px;
+    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.08) 100%);
+    -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.08) 100%);
+}
+
+[data-caqa-theme="dark"] body::after {
+    background-image: radial-gradient(rgba(148, 184, 235, 0.065) 1px, transparent 1px);
+}
+
+/* --------------------------------------------------------------------------
+   3. REUSABLE GLASS SURFACE SYSTEM + MODAL STACKING-CONTEXT GUARD
+   -------------------------------------------------------------------------- */
+.caqa-glass,
+.caqa-glass-panel,
+.caqa-glass-stat,
+.caqa-glass-form,
+.card,
+.card-custom {
+    background: var(--caqa-glass-bg);
+    border: 1px solid var(--caqa-glass-border-outer);
+    border-radius: var(--caqa-radius-md);
+    box-shadow: var(--caqa-shadow-sm), var(--caqa-glass-highlight);
+    backdrop-filter: blur(var(--caqa-glass-blur));
+    -webkit-backdrop-filter: blur(var(--caqa-glass-blur));
+    transition: border-color var(--caqa-t-base) var(--caqa-ease),
+                box-shadow var(--caqa-t-base) var(--caqa-ease),
+                background-color var(--caqa-t-base) var(--caqa-ease),
+                transform var(--caqa-t-base) var(--caqa-ease);
+}
+
+/* Fallback for browsers without backdrop-filter */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .caqa-glass,
+    .caqa-glass-panel,
+    .caqa-glass-stat,
+    .caqa-glass-form,
+    .card,
+    .card-custom,
+    .navbar-caqa,
+    .dropdown-menu,
+    .modal-content {
+        background: var(--caqa-glass-bg-strong);
+    }
+}
+
+/* CRITICAL SAFETY GUARD:
+   Never let backdrop-filter / transform on a parent card trap a nested Bootstrap Modal
+   behind .modal-backdrop or clip a dropdown menu! */
+.card:has(.modal),
+.card-custom:has(.modal),
+.caqa-glass:has(.modal),
+.caqa-glass-panel:has(.modal) {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transform: none !important;
+    background: var(--caqa-glass-bg-strong);
+}
+
+.card-header {
+    background: linear-gradient(180deg, rgba(16, 36, 58, 0.04) 0%, rgba(16, 36, 58, 0.015) 100%);
+    border-bottom: 1px solid var(--caqa-table-border);
+    border-top-left-radius: calc(var(--caqa-radius-md) - 1px) !important;
+    border-top-right-radius: calc(var(--caqa-radius-md) - 1px) !important;
+    padding: 0.85rem 1.15rem;
+}
+
+.card-footer {
+    background: rgba(16, 36, 58, 0.025);
+    border-top: 1px solid var(--caqa-table-border);
+    border-bottom-left-radius: calc(var(--caqa-radius-md) - 1px) !important;
+    border-bottom-right-radius: calc(var(--caqa-radius-md) - 1px) !important;
+}
+
+[data-caqa-theme="dark"] .card-header {
+    background: linear-gradient(180deg, rgba(59, 130, 246, 0.09) 0%, rgba(15, 29, 49, 0.02) 100%);
+}
+
+[data-caqa-theme="dark"] .card-footer {
+    background: rgba(7, 17, 31, 0.35);
+}
+
+/* Preserve vibrant colored card headers when templates explicitly set bg-primary/bg-dark/etc. */
+.card-header.bg-primary,
+.card-header.bg-success,
+.card-header.bg-danger,
+.card-header.bg-warning,
+.card-header.bg-info,
+.card-header.bg-dark,
+.card-header.bg-secondary {
+    border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Non-interactive cards get subtle border illumination on hover WITHOUT pretending to be clickable */
+.card:hover,
+.card-custom:hover {
+    border-color: rgba(37, 99, 235, 0.22);
+    box-shadow: var(--caqa-shadow-md), var(--caqa-glass-highlight);
+}
+
+/* Only explicitly interactive / stat / linked cards gently elevate */
+.caqa-card-interactive,
+.caqa-glass-stat,
+.kpi-card,
+a > .card,
+a.card,
+.stat-card {
+    position: relative;
+}
+
+.caqa-card-interactive:hover,
+.caqa-glass-stat:hover,
+.kpi-card:hover,
+a > .card:hover,
+a.card:hover,
+.stat-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(37, 99, 235, 0.34);
+    box-shadow: var(--caqa-shadow-lg), var(--caqa-glass-highlight);
+}
+
+.caqa-glass-stat::after,
+.kpi-card::after {
+    content: "";
+    position: absolute;
+    inset-inline: 18px;
+    top: 0;
+    height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent, var(--caqa-gold), var(--caqa-blue-soft), transparent);
+    opacity: 0.72;
+    pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   4. FLOATING GLASS NAVBAR, THEME TOGGLE, DROPDOWNS, TABS & STEPPERS
+   -------------------------------------------------------------------------- */
+.navbar-caqa {
+    background: var(--caqa-nav-bg) !important;
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border-bottom: 1.5px solid var(--caqa-nav-border);
+    box-shadow: 0 8px 28px rgba(7, 17, 31, 0.24);
+    padding: 0.5rem 0.75rem;
+    transition: box-shadow var(--caqa-t-base) var(--caqa-ease),
+                background var(--caqa-t-base) var(--caqa-ease);
+}
+
+body.caqa-scrolled .navbar-caqa {
+    box-shadow: 0 12px 36px rgba(7, 17, 31, 0.36);
+}
+
+.navbar-caqa .nav-link {
+    color: rgba(241, 245, 249, 0.92) !important;
+    font-weight: 600;
+    font-size: 0.855rem;
+    padding: 0.44rem 0.72rem !important;
+    border-radius: var(--caqa-radius-sm);
+    position: relative;
+    transition: background-color var(--caqa-t-fast) var(--caqa-ease),
+                color var(--caqa-t-fast) var(--caqa-ease),
+                transform var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.navbar-caqa .nav-link:hover {
+    color: #FFFFFF !important;
+    background: rgba(255, 255, 255, 0.12);
+    transform: translateY(-1px);
+}
+
+.navbar-caqa .nav-link.active {
+    color: #FFFFFF !important;
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(214, 179, 106, 0.22));
+    box-shadow: inset 0 0 0 1px rgba(214, 179, 106, 0.42);
+}
+
+.navbar-caqa .nav-link.active::after {
+    content: "";
+    position: absolute;
+    bottom: 2px;
+    inset-inline: 14px;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--caqa-gold);
+}
+
+.navbar-caqa .user-profile-pill {
+    background: rgba(255, 255, 255, 0.1) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: background var(--caqa-t-fast) var(--caqa-ease),
+                border-color var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.navbar-caqa .user-profile-pill:hover {
+    background: rgba(255, 255, 255, 0.17) !important;
+    border-color: rgba(214, 179, 106, 0.55);
+}
+
+/* Theme Toggle Button in Navbar */
+.caqa-theme-toggle-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.1);
+    color: #FDE68A;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.98rem;
+    cursor: pointer;
+    transition: transform var(--caqa-t-base) var(--caqa-ease),
+                background-color var(--caqa-t-fast) var(--caqa-ease),
+                border-color var(--caqa-t-fast) var(--caqa-ease),
+                box-shadow var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.caqa-theme-toggle-btn:hover {
+    background: rgba(214, 179, 106, 0.24);
+    border-color: rgba(214, 179, 106, 0.65);
+    transform: translateY(-1px) rotate(12deg);
+    box-shadow: 0 4px 14px rgba(214, 179, 106, 0.28);
+}
+
+.caqa-theme-toggle-btn:active {
+    transform: scale(0.94);
+}
+
+/* Glass Dropdown Menus */
+.dropdown-menu {
+    background: var(--caqa-glass-bg-strong);
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    border: 1px solid var(--caqa-glass-border-outer);
+    border-radius: 14px;
+    box-shadow: var(--caqa-shadow-lg);
+    padding: 0.45rem;
+    animation: caqaDropdownIn 180ms var(--caqa-ease);
+}
+
+@keyframes caqaDropdownIn {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.dropdown-item {
+    border-radius: 9px;
+    padding: 0.48rem 0.78rem;
+    font-weight: 600;
+    font-size: 0.86rem;
+    color: var(--caqa-text-primary);
+    transition: background-color var(--caqa-t-fast) var(--caqa-ease),
+                color var(--caqa-t-fast) var(--caqa-ease),
+                transform var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.dropdown-item:hover,
+.dropdown-item:focus {
+    background: rgba(37, 99, 235, 0.1);
+    color: var(--caqa-royal);
+}
+
+[data-caqa-theme="dark"] .dropdown-item:hover,
+[data-caqa-theme="dark"] .dropdown-item:focus {
+    background: rgba(59, 130, 246, 0.2);
+    color: #FFFFFF;
+}
+
+/* Glass Back Button */
+.caqa-back-btn {
+    background: var(--caqa-glass-bg-strong) !important;
+    color: var(--caqa-text-primary) !important;
+    border: 1px solid var(--caqa-glass-border-outer) !important;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: var(--caqa-shadow-xs) !important;
+    transition: all var(--caqa-t-fast) var(--caqa-ease) !important;
+}
+
+.caqa-back-btn:hover {
+    background: linear-gradient(135deg, var(--caqa-navy) 0%, var(--caqa-royal) 100%) !important;
+    color: #FFFFFF !important;
+    border-color: transparent !important;
+    transform: translateX(3px);
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25) !important;
+}
+
+[dir="ltr"] .caqa-back-btn:hover {
+    transform: translateX(-3px);
+}
+
+/* Tabs & Nav Pills */
+.nav-tabs {
+    border-bottom: 1.5px solid var(--caqa-table-border);
+    gap: 0.3rem;
+}
+
+.nav-tabs .nav-link {
+    border: 1px solid transparent;
+    border-radius: 11px 11px 0 0;
+    color: var(--caqa-text-secondary);
+    font-weight: 700;
+    padding: 0.58rem 1rem;
+    transition: all var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.nav-tabs .nav-link:hover {
+    color: var(--caqa-royal);
+    background: rgba(37, 99, 235, 0.06);
+    border-color: transparent;
+}
+
+.nav-tabs .nav-link.active {
+    color: var(--caqa-royal);
+    background: var(--caqa-glass-bg-strong);
+    border-color: var(--caqa-table-border) var(--caqa-table-border) transparent;
+    box-shadow: inset 0 2.5px 0 var(--caqa-royal);
+}
+
+.nav-pills .nav-link {
+    border-radius: 11px;
+    font-weight: 700;
+    color: var(--caqa-text-secondary);
+    transition: all var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.nav-pills .nav-link:hover:not(.active) {
+    background: rgba(37, 99, 235, 0.08);
+    color: var(--caqa-royal);
+}
+
+.nav-pills .nav-link.active {
+    background: linear-gradient(135deg, var(--caqa-navy) 0%, var(--caqa-royal) 100%);
+    color: #FFFFFF !important;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
+}
+
+/* Breadcrumbs */
+.breadcrumb {
+    background: var(--caqa-glass-bg-soft);
+    border: 1px solid var(--caqa-glass-border-outer);
+    border-radius: var(--caqa-radius-pill);
+    padding: 0.42rem 1rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+/* Workflow Stage Stepper Upgrade */
+.stage-stepper::before {
+    background: linear-gradient(90deg, rgba(37, 99, 235, 0.22), rgba(214, 179, 106, 0.35), rgba(37, 99, 235, 0.22)) !important;
+    border-radius: 999px;
+}
+
+.step-item {
+    background: transparent !important;
+}
+
+.step-circle {
+    background: var(--caqa-glass-bg-strong);
+    border: 2.5px solid var(--caqa-glass-border-outer);
+    box-shadow: var(--caqa-shadow-xs);
+    color: var(--caqa-text-muted);
+}
+
+.step-item.completed .step-circle {
+    background: linear-gradient(135deg, #16A34A 0%, #15803D 100%) !important;
+    border-color: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.18) !important;
+}
+
+.step-item.active .step-circle {
+    background: linear-gradient(135deg, var(--caqa-gold) 0%, var(--caqa-gold-deep) 100%) !important;
+    border-color: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 5px rgba(214, 179, 106, 0.32) !important;
+}
+
+.step-label {
+    color: var(--caqa-text-secondary) !important;
+}
+
+.step-item.active .step-label {
+    color: var(--caqa-text-primary) !important;
+    font-weight: 800;
+}
+
+/* Track Badges */
+.badge-track-inst {
+    background: linear-gradient(135deg, var(--caqa-navy) 0%, #1B3B66 100%) !important;
+    color: #FFFFFF !important;
+}
+
+.badge-track-prog {
+    background: linear-gradient(135deg, var(--caqa-royal) 0%, #1D4ED8 100%) !important;
+    color: #FFFFFF !important;
+}
+
+/* Footer */
+.footer {
+    background: var(--caqa-footer-bg) !important;
+    border-top: 2.5px solid var(--caqa-gold) !important;
+    color: #94A3B8 !important;
+    box-shadow: 0 -6px 24px rgba(7, 17, 31, 0.16);
+}
+
+/* --------------------------------------------------------------------------
+   5. ADVANCED BUTTONS, FORMS, MODALS & MICRO-INTERACTIONS
+   -------------------------------------------------------------------------- */
+.btn {
+    border-radius: 10px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    transition: transform var(--caqa-t-fast) var(--caqa-ease),
+                box-shadow var(--caqa-t-fast) var(--caqa-ease),
+                background var(--caqa-t-fast) var(--caqa-ease),
+                border-color var(--caqa-t-fast) var(--caqa-ease),
+                color var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.btn:hover:not(:disabled):not(.disabled) {
+    transform: translateY(-1.5px);
+}
+
+.btn:active:not(:disabled):not(.disabled) {
+    transform: translateY(0) scale(0.98);
+}
+
+.btn:focus-visible,
+.form-control:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible,
+a:focus-visible,
+button:focus-visible {
+    outline: 2.5px solid var(--caqa-royal);
+    outline-offset: 2px;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, var(--caqa-navy) 0%, var(--caqa-royal) 100%);
+    border-color: transparent;
+    color: #FFFFFF;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+    background: linear-gradient(135deg, #163354 0%, #1D4ED8 100%);
+    border-color: transparent;
+    box-shadow: 0 8px 22px rgba(37, 99, 235, 0.34);
+}
+
+.btn-success {
+    background: linear-gradient(135deg, #15803D 0%, #16A34A 100%);
+    border-color: transparent;
+    box-shadow: 0 4px 14px rgba(22, 163, 74, 0.24);
+}
+
+.btn-success:hover,
+.btn-success:focus {
+    background: linear-gradient(135deg, #166534 0%, #15803D 100%);
+    border-color: transparent;
+    box-shadow: 0 8px 20px rgba(22, 163, 74, 0.34);
+}
+
+.btn-warning {
+    background: linear-gradient(135deg, #DFBE74 0%, #C69A3D 100%);
+    border-color: transparent;
+    color: #0B1728 !important;
+    box-shadow: 0 4px 14px rgba(214, 179, 106, 0.3);
+}
+
+.btn-warning:hover,
+.btn-warning:focus {
+    background: linear-gradient(135deg, #E8CA84 0%, #D1A547 100%);
+    border-color: transparent;
+    box-shadow: 0 8px 20px rgba(214, 179, 106, 0.42);
+}
+
+.btn-danger {
+    background: linear-gradient(135deg, #B91C1C 0%, #DC2626 100%);
+    border-color: transparent;
+    box-shadow: 0 4px 14px rgba(220, 38, 38, 0.24);
+}
+
+.btn-danger:hover,
+.btn-danger:focus {
+    background: linear-gradient(135deg, #991B1B 0%, #B91C1C 100%);
+    border-color: transparent;
+    box-shadow: 0 8px 20px rgba(220, 38, 38, 0.34);
+}
+
+.btn-dark {
+    background: linear-gradient(135deg, #0B1728 0%, #1B3354 100%);
+    border-color: rgba(214, 179, 106, 0.25);
+}
+
+.btn-outline-primary {
+    border-color: rgba(37, 99, 235, 0.45);
+    color: var(--caqa-royal);
+    background: rgba(37, 99, 235, 0.04);
+}
+
+.btn-outline-primary:hover {
+    background: var(--caqa-royal);
+    border-color: var(--caqa-royal);
+    color: #FFFFFF;
+}
+
+.btn:disabled,
+.btn.disabled {
+    opacity: 0.58;
+    transform: none !important;
+    box-shadow: none !important;
+    cursor: not-allowed;
+}
+
+/* Safe Button Loading State (visual spinner without losing POST name/value!) */
+.btn.caqa-btn-loading {
+    position: relative;
+    pointer-events: none;
+    opacity: 0.85;
+}
+
+.btn.caqa-btn-loading::after {
+    content: "";
+    display: inline-block;
+    width: 0.92em;
+    height: 0.92em;
+    margin-inline-start: 0.45rem;
+    vertical-align: -0.14em;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    animation: caqaSpin 0.65s linear infinite;
+}
+
+@keyframes caqaSpin {
+    to { transform: rotate(360deg); }
+}
+
+/* Forms & Controls */
+.form-control,
+.form-select {
+    background-color: var(--caqa-input-bg);
+    color: var(--caqa-text-primary);
+    border: 1px solid var(--caqa-input-border);
+    border-radius: 11px;
+    padding: 0.52rem 0.85rem;
+    transition: border-color var(--caqa-t-fast) var(--caqa-ease),
+                box-shadow var(--caqa-t-fast) var(--caqa-ease),
+                background-color var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.form-control:focus,
+.form-select:focus {
+    background-color: var(--caqa-glass-bg-strong);
+    color: var(--caqa-text-primary);
+    border-color: var(--caqa-royal);
+    box-shadow: var(--caqa-glow-blue);
+}
+
+.form-control::placeholder {
+    color: var(--caqa-text-muted);
+    opacity: 0.8;
+}
+
+.form-label {
+    color: var(--caqa-text-primary);
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+
+.form-control[type="file"] {
+    padding: 0.45rem 0.7rem;
+    border-style: dashed;
+    border-width: 1.5px;
+    border-color: rgba(37, 99, 235, 0.35);
+    background-color: rgba(37, 99, 235, 0.03);
+}
+
+.form-control[type="file"]:hover {
+    border-color: var(--caqa-royal);
+    background-color: rgba(37, 99, 235, 0.06);
+}
+
+.form-check-input {
+    cursor: pointer;
+    border-color: rgba(16, 36, 58, 0.32);
+    transition: background-color var(--caqa-t-fast) var(--caqa-ease),
+                border-color var(--caqa-t-fast) var(--caqa-ease),
+                transform var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.form-check-input:checked {
+    background-color: var(--caqa-royal);
+    border-color: var(--caqa-royal);
+}
+
+.form-check-input:active {
+    transform: scale(0.92);
+}
+
+.input-group-text {
+    background-color: var(--caqa-table-head-bg);
+    color: var(--caqa-text-secondary);
+    border-color: var(--caqa-input-border);
+    border-radius: 11px;
+}
+
+/* Modals & Offcanvas (Glass Surface + Controlled Scale-In) */
+.modal-backdrop.show {
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    background-color: rgba(7, 17, 31, 0.56);
+    opacity: 1 !important;
+}
+
+.modal-content {
+    background: var(--caqa-glass-bg-strong);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid var(--caqa-glass-border);
+    border-radius: var(--caqa-radius-lg);
+    box-shadow: var(--caqa-shadow-lg);
+    color: var(--caqa-text-primary);
+    overflow: hidden;
+}
+
+.modal.fade .modal-dialog {
+    transition: transform 240ms var(--caqa-ease), opacity 220ms var(--caqa-ease);
+    transform: translateY(-10px) scale(0.97);
+}
+
+.modal.show .modal-dialog {
+    transform: translateY(0) scale(1);
+}
+
+.modal-header {
+    border-bottom: 1px solid var(--caqa-table-border);
+    padding: 1rem 1.25rem;
+}
+
+.modal-footer {
+    border-top: 1px solid var(--caqa-table-border);
+    padding: 0.85rem 1.25rem;
+}
+
+.offcanvas {
+    background: var(--caqa-glass-bg-strong);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-color: var(--caqa-glass-border-outer);
+    color: var(--caqa-text-primary);
+}
+
+/* --------------------------------------------------------------------------
+   6. HIGH-PERFORMANCE TABLES, ALERTS, BADGES, ACCORDIONS & PAGINATION
+   -------------------------------------------------------------------------- */
+.table-responsive {
+    border-radius: 13px;
+    border: 1px solid var(--caqa-table-border);
+    background: var(--caqa-glass-bg-soft);
+}
+
+.table {
+    color: var(--caqa-text-primary);
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--caqa-text-primary);
+    --bs-table-border-color: var(--caqa-table-border);
+    --bs-table-hover-bg: var(--caqa-table-hover-bg);
+    --bs-table-hover-color: var(--caqa-text-primary);
+}
+
+.table > thead > tr > th {
+    background: var(--caqa-table-head-bg);
+    color: var(--caqa-text-primary);
+    font-weight: 800;
+    font-size: 0.84rem;
+    border-bottom: 1.5px solid var(--caqa-table-border);
+    padding: 0.72rem 0.8rem;
+}
+
+.table > tbody > tr {
+    transition: background-color 140ms ease;
+}
+
+.table > tbody > tr:hover > td {
+    background-color: var(--caqa-table-hover-bg);
+}
+
+.table > tbody > tr > td {
+    padding: 0.65rem 0.8rem;
+}
+
+/* Badges */
+.badge {
+    font-weight: 700;
+    border-radius: 8px;
+    padding: 0.38em 0.66em;
+    letter-spacing: 0.01em;
+}
+
+/* Alerts & Notifications */
+.alert {
+    border-radius: 14px;
+    border: 1px solid var(--caqa-glass-border-outer);
+    border-inline-start-width: 4px;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: var(--caqa-shadow-xs);
+}
+
+.alert-success { border-inline-start-color: var(--caqa-success); }
+.alert-warning { border-inline-start-color: var(--caqa-warning); }
+.alert-danger  { border-inline-start-color: var(--caqa-danger); }
+.alert-info    { border-inline-start-color: var(--caqa-info); }
+.alert-primary { border-inline-start-color: var(--caqa-royal); }
+
+/* Pagination */
+.pagination .page-link {
+    background: var(--caqa-glass-bg-strong);
+    color: var(--caqa-text-primary);
+    border: 1px solid var(--caqa-table-border);
+    border-radius: 9px;
+    margin: 0 2px;
+    font-weight: 700;
+    transition: all var(--caqa-t-fast) var(--caqa-ease);
+}
+
+.pagination .page-link:hover {
+    background: rgba(37, 99, 235, 0.12);
+    color: var(--caqa-royal);
+    border-color: rgba(37, 99, 235, 0.32);
+}
+
+.pagination .page-item.active .page-link {
+    background: linear-gradient(135deg, var(--caqa-navy) 0%, var(--caqa-royal) 100%);
+    border-color: transparent;
+    color: #FFFFFF;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+
+/* Accordion & List Group */
+.accordion-item {
+    background: var(--caqa-glass-bg);
+    border-color: var(--caqa-table-border);
+    color: var(--caqa-text-primary);
+}
+
+.accordion-button {
+    background: transparent;
+    color: var(--caqa-text-primary);
+    font-weight: 700;
+}
+
+.accordion-button:not(.collapsed) {
+    background: rgba(37, 99, 235, 0.08);
+    color: var(--caqa-royal);
+    box-shadow: none;
+}
+
+.list-group-item {
+    background: transparent;
+    color: var(--caqa-text-primary);
+    border-color: var(--caqa-table-border);
+}
+
+/* Progress Bars */
+.progress {
+    background-color: rgba(16, 36, 58, 0.09);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+[data-caqa-theme="dark"] .progress {
+    background-color: rgba(148, 184, 235, 0.14);
+}
+
+/* --------------------------------------------------------------------------
+   7. COMPREHENSIVE DARK MODE SEMANTIC OVERRIDES
+      Ensures all 190 existing Bootstrap templates stay ultra-crisp in Dark Mode
+   -------------------------------------------------------------------------- */
+[data-caqa-theme="dark"] .bg-white:not(.caqa-paper-document):not(.caqa-paper-document *) {
+    background-color: rgba(16, 31, 52, 0.86) !important;
+    color: var(--caqa-text-primary) !important;
+}
+
+[data-caqa-theme="dark"] .bg-light:not(.caqa-paper-document):not(.caqa-paper-document *),
+[data-caqa-theme="dark"] .table-light:not(.caqa-paper-document *) {
+    background-color: rgba(20, 39, 66, 0.72) !important;
+    color: var(--caqa-text-primary) !important;
+    --bs-table-bg: rgba(20, 39, 66, 0.72);
+    --bs-table-color: #E8F0FB;
+}
+
+[data-caqa-theme="dark"] .text-dark:not(.badge):not(.btn):not(.caqa-paper-document):not(.caqa-paper-document *) {
+    color: #E8F0FB !important;
+}
+
+[data-caqa-theme="dark"] .text-muted:not(.caqa-paper-document):not(.caqa-paper-document *),
+[data-caqa-theme="dark"] .text-secondary:not(.badge):not(.caqa-paper-document):not(.caqa-paper-document *) {
+    color: #9BB0CB !important;
+}
+
+[data-caqa-theme="dark"] .border,
+[data-caqa-theme="dark"] .border-top,
+[data-caqa-theme="dark"] .border-bottom,
+[data-caqa-theme="dark"] .border-start,
+[data-caqa-theme="dark"] .border-end {
+    border-color: rgba(148, 184, 235, 0.16) !important;
+}
+
+[data-caqa-theme="dark"] .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+[data-caqa-theme="dark"] .btn-light,
+[data-caqa-theme="dark"] .btn-outline-dark,
+[data-caqa-theme="dark"] .btn-outline-secondary {
+    color: #E2ECF9;
+    border-color: rgba(148, 184, 235, 0.34);
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+[data-caqa-theme="dark"] .btn-light:hover,
+[data-caqa-theme="dark"] .btn-outline-dark:hover,
+[data-caqa-theme="dark"] .btn-outline-secondary:hover {
+    background-color: rgba(96, 165, 250, 0.22);
+    border-color: rgba(96, 165, 250, 0.55);
+    color: #FFFFFF;
+}
+
+[data-caqa-theme="dark"] .alert-light,
+[data-caqa-theme="dark"] .alert-secondary {
+    background-color: rgba(20, 39, 66, 0.84);
+    color: #E8F0FB;
+}
+
+[data-caqa-theme="dark"] .alert-info {
+    background-color: rgba(2, 132, 199, 0.18);
+    color: #BAE6FD;
+}
+
+[data-caqa-theme="dark"] .alert-success {
+    background-color: rgba(22, 163, 74, 0.18);
+    color: #BBF7D0;
+}
+
+[data-caqa-theme="dark"] .alert-warning {
+    background-color: rgba(217, 119, 6, 0.2);
+    color: #FDE68A;
+}
+
+[data-caqa-theme="dark"] .alert-danger {
+    background-color: rgba(220, 38, 38, 0.2);
+    color: #FECACA;
+}
+
+[data-caqa-theme="dark"] .alert-primary {
+    background-color: rgba(37, 99, 235, 0.22);
+    color: #DBEAFE;
+}
+
+[data-caqa-theme="dark"] .badge.bg-light {
+    background-color: rgba(148, 184, 235, 0.2) !important;
+    color: #E8F0FB !important;
+}
+
+[data-caqa-theme="dark"] .form-select option {
+    background-color: #0F1D31;
+    color: #E8F0FB;
+}
+
+[data-caqa-theme="dark"] .accordion-button::after {
+    filter: invert(1) brightness(180%);
+}
+
+[data-caqa-theme="dark"] .dropdown-divider {
+    border-top-color: rgba(148, 184, 235, 0.16);
+}
+
+/* --------------------------------------------------------------------------
+   8. STRICT OFFICIAL DOCUMENT & PRINT ISOLATION
+      Certificates, Commemorative Shields, A4 Reports & Agreements NEVER blur or invert
+   -------------------------------------------------------------------------- */
+.caqa-paper-document,
+.caqa-cert-sheet,
+.report-sheet,
+.press-print-sheet,
+.license-cert-sheet,
+.a4-sheet,
+.cv-sheet,
+.caqa-official-letterhead-sheet {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: #FFFFFF !important;
+    background-color: #FFFFFF !important;
+    color: #111827 !important;
+    color-scheme: light !important;
+    --bs-body-color: #111827;
+    --bs-table-color: #111827;
+    --bs-table-bg: transparent;
+    --bs-table-border-color: #CBD5E1;
+}
+
+.caqa-paper-document .text-dark,
+.caqa-cert-sheet .text-dark,
+.report-sheet .text-dark,
+.press-print-sheet .text-dark,
+.license-cert-sheet .text-dark,
+.a4-sheet .text-dark,
+.cv-sheet .text-dark {
+    color: #111827 !important;
+}
+
+.caqa-paper-document .text-muted,
+.report-sheet .text-muted,
+.press-print-sheet .text-muted,
+.license-cert-sheet .text-muted,
+.a4-sheet .text-muted,
+.cv-sheet .text-muted {
+    color: #475569 !important;
+}
+
+.caqa-paper-document .bg-white,
+.report-sheet .bg-white,
+.a4-sheet .bg-white,
+.cv-sheet .bg-white {
+    background-color: #FFFFFF !important;
+    color: #111827 !important;
+}
+
+.caqa-paper-document .bg-light,
+.caqa-paper-document .table-light,
+.report-sheet .bg-light,
+.report-sheet .table-light,
+.a4-sheet .bg-light,
+.a4-sheet .table-light,
+.cv-sheet .bg-light {
+    background-color: #F8FAFC !important;
+    color: #111827 !important;
+    --bs-table-bg: #F8FAFC;
+    --bs-table-color: #111827;
+}
+
+.caqa-paper-document .table,
+.report-sheet .table,
+.a4-sheet .table,
+.cv-sheet .table {
+    color: #111827 !important;
+}
+
+@media print {
+    html,
+    body {
+        background: #FFFFFF !important;
+        color: #000000 !important;
+    }
+    body::before,
+    body::after,
+    .navbar-caqa,
+    .caqa-global-back-bar,
+    .footer,
+    .caqa-theme-toggle-btn {
+        display: none !important;
+    }
+    .card,
+    .card-custom,
+    .caqa-glass,
+    .caqa-glass-panel,
+    .table-responsive {
+        background: #FFFFFF !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        box-shadow: none !important;
+        border-color: #CBD5E1 !important;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   9. RESPONSIVE DESIGN, RTL/LTR & ACCESSIBILITY
+   -------------------------------------------------------------------------- */
+@media (max-width: 991.98px) {
+    .navbar-caqa .navbar-collapse {
+        margin-top: 0.65rem;
+        padding: 0.75rem;
+        border-radius: 14px;
+        background: rgba(11, 23, 40, 0.94);
+        border: 1px solid rgba(214, 179, 106, 0.25);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+    .card,
+    .card-custom {
+        border-radius: 14px;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .caqa-shell-container {
+        padding-inline: 0.65rem !important;
+    }
+    .btn {
+        min-height: 38px;
+    }
+    .modal-dialog {
+        margin: 0.5rem auto;
+    }
+}
+
+/* Respect User Reduced-Motion Preference */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+    .btn:hover,
+    .caqa-card-interactive:hover,
+    .caqa-glass-stat:hover,
+    .kpi-card:hover {
+        transform: none !important;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   10. EXECUTIVE ROLE HUBS, STICKY SIDEBARS & KPI STAT CARDS (25 ROLE HUBS)
+   -------------------------------------------------------------------------- */
+/* Executive Role Hub Hero Banners */
+main .card[style*="linear-gradient"] {
+    border-radius: var(--caqa-radius-lg);
+    border-bottom: 2.5px solid rgba(214, 179, 106, 0.55) !important;
+    box-shadow: 0 14px 34px rgba(11, 23, 40, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+}
+
+main .card[style*="linear-gradient"] .bg-white.bg-opacity-10 {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-radius: 13px !important;
+    border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+/* Role Hub Sticky Sidebars — Clear offset below glass sticky navbar */
+@media (min-width: 992px) {
+    main .col-lg-3 > .card.sticky-top,
+    main .col-md-3 > .card.sticky-top {
+        top: 5.25rem !important;
+        z-index: 10;
+    }
+}
+
+/* Role Hub Sidebar Navigation Items */
+main .col-lg-3 .list-group-item-action {
+    border-inline-start: 3px solid transparent;
+    padding-top: 0.65rem !important;
+    padding-bottom: 0.65rem !important;
+    font-weight: 600;
+    transition: background-color var(--caqa-t-fast) var(--caqa-ease),
+                border-color var(--caqa-t-fast) var(--caqa-ease),
+                color var(--caqa-t-fast) var(--caqa-ease),
+                padding-inline-start var(--caqa-t-fast) var(--caqa-ease);
+}
+
+main .col-lg-3 .list-group-item-action:hover:not(.active) {
+    background-color: rgba(37, 99, 235, 0.08);
+    border-inline-start-color: var(--caqa-royal);
+    color: var(--caqa-royal);
+    padding-inline-start: 1.15rem !important;
+}
+
+main .col-lg-3 .list-group-item-action.active {
+    border-inline-start: 3.5px solid var(--caqa-gold) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+[data-caqa-theme="dark"] main .col-lg-3 .list-group-item-action:hover:not(.active) {
+    background-color: rgba(59, 130, 246, 0.18);
+    color: #93C5FD;
+}
+
+/* KPI Metric Cards across Institution, President, College & Council Dashboards */
+main .card.border-start.border-4,
+main .card-custom.border-start {
+    position: relative;
+    transition: transform var(--caqa-t-base) var(--caqa-ease),
+                box-shadow var(--caqa-t-base) var(--caqa-ease),
+                border-color var(--caqa-t-base) var(--caqa-ease);
+}
+
+main .card.border-start.border-4:hover,
+main .card-custom.border-start:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--caqa-shadow-md), var(--caqa-glass-highlight);
+}
+
+/* Dark Mode Fix for Sub-Tab Filter Buttons that use bg-white text-dark */
+[data-caqa-theme="dark"] .btn.bg-white.text-dark {
+    background-color: rgba(18, 35, 60, 0.85) !important;
+    color: #E8F0FB !important;
+    border-color: rgba(148, 184, 235, 0.25) !important;
+}
+
+[data-caqa-theme="dark"] .btn.bg-white.text-dark:hover {
+    background-color: rgba(59, 130, 246, 0.24) !important;
+    color: #FFFFFF !important;
+    border-color: rgba(96, 165, 250, 0.55) !important;
+}
+
+/* Dark Mode Fix for Active Sidebar Badges that use bg-white text-dark */
+[data-caqa-theme="dark"] .list-group-item.active .badge.bg-white {
+    background-color: rgba(255, 255, 255, 0.92) !important;
+    color: #0B1728 !important;
+}
+

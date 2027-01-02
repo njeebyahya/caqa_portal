@@ -1,0 +1,518 @@
+{% extends 'base.html' %}
+
+{% block title %}درع الاعتماد الأكاديمي التذكاري الرقمي | {{ cert.national_registry_code }}{% endblock %}
+
+{% block extra_css %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Aref+Ruqaa:wght@700&family=Cairo:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+@page {
+    size: A4 portrait;
+    margin: 10mm;
+}
+
+.shield-showcase-stage {
+    position: relative;
+    background: radial-gradient(circle at 50% 35%, #ffffff 0%, #f1f5f9 65%, #e2e8f0 100%);
+    border-radius: 18px;
+    padding: 36px 20px 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    box-shadow: inset 0 0 60px rgba(15, 23, 42, 0.06);
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+}
+
+/* Sculpted Mahogany & Metallic Plaque Wrapper */
+.caqa-plaque-scene {
+    position: relative;
+    width: 560px;
+    max-width: 100%;
+    height: 690px;
+    direction: ltr;
+    user-select: none;
+    filter: drop-shadow(0 28px 36px rgba(15, 10, 6, 0.34));
+}
+
+/* Main Sculpted Silhouette SVG (Mahogany Wood + Brass Bevel + Brushed Metallic Face) */
+.caqa-plaque-svg-frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+}
+
+/* Overlay Layer aligned strictly to the SVG coordinates (viewBox 0 0 560 690) */
+.caqa-plaque-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+
+/* Top-Left Eagle & "الجمهورية اليمنية" */
+.plaque-eagle-block {
+    position: absolute;
+    top: 46px;
+    left: 112px;
+    width: 148px;
+    text-align: center;
+    direction: rtl;
+}
+.plaque-eagle-img {
+    height: 58px;
+    max-width: 120px;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto 2px;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+}
+.plaque-republic-text {
+    font-family: 'Aref Ruqaa', 'Amiri', 'Cairo', serif;
+    font-size: 1.18rem;
+    font-weight: 700;
+    color: #1f1a14;
+    line-height: 1.15;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+/* Embossed Vertical Tiered Award Rosette & Serrated Ribbon (Left side of plaque) */
+.plaque-ribbon-wrap {
+    position: absolute;
+    top: 132px;
+    left: 132px;
+    width: 106px;
+    height: 300px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* Center-Right Circular Medallion with Curved Ministry/Council Text + CAQA Shield */
+.plaque-medallion-wrap {
+    position: absolute;
+    top: 124px;
+    left: 222px;
+    width: 288px;
+    height: 288px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.plaque-medallion-logo-center {
+    position: absolute;
+    width: 138px;
+    height: 158px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 4;
+}
+.plaque-medallion-logo-img {
+    height: 152px;
+    width: auto;
+    max-width: 144px;
+    object-fit: contain;
+    filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.28));
+}
+
+/* Engraved Brushed-Gold Bottom Nameplate */
+.plaque-engraved-plate {
+    position: absolute;
+    top: 448px;
+    left: 108px;
+    width: 344px;
+    height: 142px;
+    border-radius: 3px;
+    background: var(--plaque-plate-grad, linear-gradient(135deg, #c69a28 0%, #f1d36b 35%, #d6a931 70%, #b3851a 100%));
+    border: 1.5px solid rgba(110, 74, 8, 0.72);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 6px rgba(82, 53, 4, 0.35), 0 3px 10px rgba(0, 0, 0, 0.22);
+    padding: 9px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    overflow: hidden;
+}
+.plaque-engraved-plate::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,0.08) 0px, rgba(255,255,255,0.08) 1px, transparent 1px, transparent 4px);
+    pointer-events: none;
+}
+.plate-line-ar-main {
+    position: relative;
+    font-family: 'Cairo', 'Amiri', sans-serif;
+    font-size: 0.98rem;
+    font-weight: 900;
+    color: #231704;
+    line-height: 1.3;
+    direction: rtl;
+    text-shadow: 0 1px 0 rgba(255, 245, 200, 0.45);
+}
+.plate-line-en-main {
+    position: relative;
+    font-family: 'Georgia', 'Times New Roman', serif;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #2c1d05;
+    line-height: 1.25;
+    margin-bottom: 4px;
+    direction: ltr;
+}
+.plate-line-ar-prog {
+    position: relative;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.88rem;
+    font-weight: 800;
+    color: #1f1403;
+    line-height: 1.3;
+    direction: rtl;
+}
+.plate-line-en-prog {
+    position: relative;
+    font-family: 'Georgia', serif;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #362407;
+    line-height: 1.25;
+    margin-bottom: 5px;
+    direction: ltr;
+}
+.plate-line-ar-period {
+    position: relative;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: #3a2606;
+    line-height: 1.25;
+    direction: rtl;
+}
+.plate-line-en-period {
+    position: relative;
+    font-family: 'Arial', sans-serif;
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #3a2606;
+    line-height: 1.25;
+    direction: ltr;
+}
+
+/* Subtle Specular Starburst Glints (matching reference photo corners) */
+.plaque-glint {
+    position: absolute;
+    width: 34px;
+    height: 34px;
+    pointer-events: none;
+    z-index: 6;
+    background: radial-gradient(circle, rgba(255, 250, 220, 0.95) 0%, rgba(255, 220, 120, 0.55) 26%, transparent 70%);
+}
+.plaque-glint.top-left { top: 22px; left: 96px; }
+.plaque-glint.bottom-right { top: 572px; left: 438px; }
+
+/* Pedestal Serial Badge */
+.plaque-pedestal-tag {
+    position: absolute;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 3px 16px;
+    border-radius: 3px;
+    background: linear-gradient(135deg, #b8891e 0%, #f1d36b 50%, #9b7010 100%);
+    color: #1f1402;
+    font-family: 'Cairo', monospace;
+    font-size: 0.72rem;
+    font-weight: 900;
+    letter-spacing: 0.6px;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+}
+
+/* Revoked / Suspended Watermark on Shield */
+.shield-status-ribbon {
+    position: absolute;
+    top: 46%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-18deg);
+    z-index: 20;
+    border: 5px double rgba(220, 38, 38, 0.85);
+    background: rgba(255, 255, 255, 0.88);
+    color: #b91c1c;
+    padding: 10px 28px;
+    border-radius: 10px;
+    text-align: center;
+    font-family: 'Cairo', sans-serif;
+    font-weight: 900;
+    font-size: 1.35rem;
+}
+
+@media print {
+    body * { visibility: hidden !important; }
+    .no-print, .no-print * { display: none !important; }
+    .shield-showcase-stage, .shield-showcase-stage * { visibility: visible !important; }
+    .shield-showcase-stage {
+        position: fixed !important;
+        inset: 0 !important;
+        background: #ffffff !important;
+        box-shadow: none !important;
+        padding: 12mm 0 !important;
+    }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Toolbar -->
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+    <div>
+        <h4 class="fw-bold text-dark mb-0">
+            <i class="fa-solid fa-trophy text-warning me-2"></i>
+            درع الاعتماد الأكاديمي التذكاري الرقمي
+        </h4>
+        <small class="text-muted">
+            {{ inst_with_city_ar }}
+            {% if cert.accreditation_tier %}
+            <span class="badge ms-2" style="{{ tier_meta.badge_style }}">
+                <i class="fa-solid {{ tier_meta.icon }} me-1"></i> {{ tier_meta.label }}
+            </span>
+            {% endif %}
+        </small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button onclick="window.print()" class="btn btn-primary fw-bold shadow-sm">
+            <i class="fa-solid fa-print me-1"></i> طباعة الدرع التذكاري
+        </button>
+        {% if is_public_view %}
+        <a href="{% url 'decisions:verify_certificate_pdf_public' cert.certificate_uuid %}" target="_blank" class="btn btn-success fw-bold shadow-sm">
+            <i class="fa-solid fa-file-pdf me-1"></i> تحميل الشهادة (PDF)
+        </a>
+        <a href="{% url 'decisions:verify_certificate_public' cert.certificate_uuid %}" class="btn btn-outline-secondary fw-bold">
+            <i class="fa-solid fa-shield-check me-1"></i> صفحة التحقق الوطني
+        </a>
+        {% else %}
+        <a href="{% url 'decisions:certificate_detail' cert.pk %}" class="btn btn-outline-primary fw-bold">
+            <i class="fa-solid fa-award me-1"></i> العودة لشهادة الاعتماد
+        </a>
+        <a href="{% url 'decisions:certificate_pdf_export' cert.pk %}" target="_blank" class="btn btn-success fw-bold">
+            <i class="fa-solid fa-file-pdf me-1"></i> تحميل الشهادة (PDF)
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Digital Commemorative Trophy Plaque Stage -->
+<div class="shield-showcase-stage"
+     data-shield-tier="{{ tier_meta.code|default:'GOLD' }}"
+     style="
+        --plaque-accent: {{ tier_meta.plaque_accent_hex|default:'#D4AF37' }};
+        --plaque-accent-dark: {{ tier_meta.plaque_accent_dark_hex|default:'#8C6A14' }};
+        --plaque-plate-grad: {{ tier_meta.plaque_plate_grad|default:'linear-gradient(135deg, #c69a28 0%, #f1d36b 35%, #d6a931 70%, #b3851a 100%)' }};
+     ">
+
+    <div class="caqa-plaque-scene">
+
+        <!-- Layer 1: Sculpted Mahogany Wood Silhouette, Metallic Bevel & Brushed Silver-Champagne Face -->
+        <svg class="caqa-plaque-svg-frame" viewBox="0 0 560 690" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+                <!-- Rich Dark Mahogany Wood Gradient -->
+                <linearGradient id="woodMahogany" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#4e2618" />
+                    <stop offset="40%" stop-color="#2e140c" />
+                    <stop offset="78%" stop-color="#3c1b10" />
+                    <stop offset="100%" stop-color="#1b0a05" />
+                </linearGradient>
+                <linearGradient id="woodBaseTop" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#5a2e1d" />
+                    <stop offset="35%" stop-color="#32160d" />
+                    <stop offset="100%" stop-color="#190904" />
+                </linearGradient>
+                <!-- Tier Metallic Bevel Frame -->
+                <linearGradient id="tierBevel" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="{{ tier_meta.seal_outer_stops.0|default:'#FFF7B2' }}" />
+                    <stop offset="45%" stop-color="{{ tier_meta.plaque_accent_hex|default:'#D4AF37' }}" />
+                    <stop offset="100%" stop-color="{{ tier_meta.plaque_accent_dark_hex|default:'#8C6A14' }}" />
+                </linearGradient>
+                <!-- Brushed Champagne/Silver Metallic Inner Plaque Face -->
+                <linearGradient id="brushedFace" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#e5e4dc" />
+                    <stop offset="35%" stop-color="#cfd0ca" />
+                    <stop offset="68%" stop-color="#ddddd6" />
+                    <stop offset="100%" stop-color="#b9bab4" />
+                </linearGradient>
+                <!-- Medallion Metallic Ring -->
+                <linearGradient id="medallionFace" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#f1f0e8" />
+                    <stop offset="50%" stop-color="#d4d4cc" />
+                    <stop offset="100%" stop-color="#b8b8b0" />
+                </linearGradient>
+                <!-- Embossed Rosette & Ribbon Metallic Fill -->
+                <linearGradient id="ribbonMetal" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="{{ tier_meta.seal_outer_stops.0|default:'#FCE588' }}" />
+                    <stop offset="45%" stop-color="{{ tier_meta.plaque_accent_hex|default:'#D4AF37' }}" />
+                    <stop offset="100%" stop-color="{{ tier_meta.plaque_accent_dark_hex|default:'#9A7012' }}" />
+                </linearGradient>
+            </defs>
+
+            <!-- Sculpted Outer Dark Mahogany Frame (Asymmetric profile with circular right dome!) -->
+            <path d="M 80,14
+                     L 336,14
+                     L 360,94
+                     A 168,168 0 0,1 464,412
+                     L 504,616
+                     L 74,616 Z"
+                  fill="url(#woodMahogany)" stroke="#160703" stroke-width="3" stroke-linejoin="round" />
+
+            <!-- Inner Tier Metallic Bevel Rim -->
+            <path d="M 98,32
+                     L 322,32
+                     L 344,106
+                     A 150,150 0 0,1 440,398
+                     L 474,600
+                     L 94,600 Z"
+                  fill="url(#tierBevel)" stroke="#4c3305" stroke-width="1.5" stroke-linejoin="round" />
+
+            <!-- Brushed Champagne-Silver Metallic Inner Face -->
+            <path d="M 107,40
+                     L 315,40
+                     L 335,112
+                     A 141,141 0 0,1 428,392
+                     L 460,592
+                     L 103,592 Z"
+                  fill="url(#brushedFace)" stroke="#7a5b14" stroke-width="1.2" stroke-linejoin="round" />
+
+            <!-- Sculpted 3D Dark Wood Pedestal Base -->
+            <path d="M 38,616 L 522,616 L 542,630 L 18,630 Z" fill="#592e1d" stroke="#1c0a05" stroke-width="1.5" />
+            <rect x="18" y="630" width="524" height="44" rx="4" fill="url(#woodBaseTop)" stroke="#120502" stroke-width="2" />
+            <line x1="22" y1="634" x2="538" y2="634" stroke="rgba(255,215,150,0.22)" stroke-width="1.5" />
+        </svg>
+
+        <!-- Layer 2: Foreground Official Elements -->
+        <div class="caqa-plaque-overlay">
+
+            <!-- Specular Light Glints -->
+            <div class="plaque-glint top-left"></div>
+            <div class="plaque-glint bottom-right"></div>
+
+            <!-- 1. Yemeni Eagle Emblem + الجمهورية اليمنية (Upper-Left) -->
+            <div class="plaque-eagle-block">
+                {% if emblem_url %}
+                <img src="{{ emblem_url }}" alt="شعار الجمهورية اليمنية" class="plaque-eagle-img">
+                {% else %}
+                <div style="display:flex; justify-content:center;">
+                    {% include 'includes/yemen_emblem_svg.html' with width='82' height='62' %}
+                </div>
+                {% endif %}
+                <div class="plaque-republic-text">الجمهورية اليمنية</div>
+            </div>
+
+            <!-- 2. Embossed Tiered Award Rosette + Vertical Hanging Ribbon (Left) -->
+            <div class="plaque-ribbon-wrap">
+                <svg viewBox="0 0 110 310" width="104" height="295" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="rosGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="{{ tier_meta.seal_outer_stops.0|default:'#FFF2A6' }}" />
+                            <stop offset="50%" stop-color="{{ tier_meta.plaque_accent_hex|default:'#D4AF37' }}" />
+                            <stop offset="100%" stop-color="{{ tier_meta.plaque_accent_dark_hex|default:'#8F670D' }}" />
+                        </linearGradient>
+                    </defs>
+                    <!-- Flowing Vertical Ribbon with Swallowtail Bottom -->
+                    <path d="M 30,78 C 36,140 24,215 26,296 L 55,274 L 84,296 C 82,215 92,140 80,78 Z"
+                          fill="url(#rosGrad)" stroke="{{ tier_meta.plaque_accent_dark_hex|default:'#8F670D' }}" stroke-width="1.5" opacity="0.92" />
+                    <!-- Subtle Woven Crosshatch Lines inside Ribbon -->
+                    <path d="M 36,100 L 74,122 M 35,126 L 75,148 M 34,152 L 76,174 M 33,178 L 77,200 M 32,204 L 78,226 M 31,230 L 79,252"
+                          stroke="rgba(255,255,255,0.28)" stroke-width="1.2" />
+                    <!-- Embossed Scalloped Metallic Seal Rosette -->
+                    <circle cx="55" cy="52" r="42" fill="url(#rosGrad)" stroke="{{ tier_meta.plaque_accent_dark_hex|default:'#8F670D' }}" stroke-width="2" stroke-dasharray="5,2.5" />
+                    <circle cx="55" cy="52" r="35" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.2" />
+                    <circle cx="55" cy="52" r="27" fill="url(#rosGrad)" stroke="{{ tier_meta.plaque_accent_dark_hex|default:'#8F670D' }}" stroke-width="1.2" />
+                    <!-- Tier Label inside Rosette -->
+                    <text x="55" y="55" text-anchor="middle" font-family="'Cairo', sans-serif" font-weight="900" font-size="11.5" fill="#2c1d04">
+                        {{ tier_meta.short_label|default:'ذهبي' }}
+                    </text>
+                </svg>
+            </div>
+
+            <!-- 3. Circular Medallion with Curved Bilingual Ring & CAQA Shield Logo -->
+            <div class="plaque-medallion-wrap">
+                <svg viewBox="0 0 300 300" width="288" height="288" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <path id="medTopArc" d="M 46,150 A 104,104 0 1,1 254,150" />
+                        <path id="medBotArc" d="M 40,152 A 110,110 0 0,0 260,152" />
+                    </defs>
+                    <!-- Outer Tier Bevel Ring -->
+                    <circle cx="150" cy="150" r="142" fill="url(#tierBevel)" stroke="#5c3f08" stroke-width="2" />
+                    <!-- Inner Metallic Disc -->
+                    <circle cx="150" cy="150" r="131" fill="url(#medallionFace)" stroke="#6d4f12" stroke-width="1.6" />
+                    <!-- Subtle Inner Guide Ring -->
+                    <circle cx="150" cy="150" r="90" fill="none" stroke="rgba(109, 79, 18, 0.25)" stroke-width="1" />
+
+                    <!-- Curved Top Arabic Text: وزارة التعليم العالي والبحث العلمي -->
+                    <text fill="#1a1a1a" font-family="'Cairo', 'Amiri', sans-serif" font-weight="900" font-size="19.5">
+                        <textPath href="#medTopArc" startOffset="50%" text-anchor="middle">
+                            {{ ministry_name_ar }}
+                        </textPath>
+                    </text>
+
+                    <!-- Curved Bottom English Text: Council for Accreditation & Quality Assurance -->
+                    <text fill="#1e293b" font-family="'Georgia', 'Arial', sans-serif" font-weight="700" font-size="13.8" letter-spacing="0.2">
+                        <textPath href="#medBotArc" startOffset="50%" text-anchor="middle">
+                            Council for Accreditation &amp; Quality Assurance
+                        </textPath>
+                    </text>
+                </svg>
+
+                <!-- Centered Official CAQA Shield Logo -->
+                <div class="plaque-medallion-logo-center">
+                    {% if council_logo_url %}
+                    <img src="{{ council_logo_url }}" alt="CAQA Yemen Shield" class="plaque-medallion-logo-img">
+                    {% else %}
+                    {% include 'includes/caqa_shield_logo_svg.html' with width='126' height='148' uid='plaque' %}
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- 4. Engraved Brushed-Gold Bottom Nameplate (AR + EN) -->
+            <div class="plaque-engraved-plate">
+                <div class="plate-line-ar-main">{{ inst_with_city_ar }}</div>
+                <div class="plate-line-en-main">{{ inst_with_city_en }}</div>
+                <div class="plate-line-ar-prog">{{ plaque_scope_ar }}</div>
+                <div class="plate-line-en-prog">{{ plaque_scope_en }}</div>
+                <div class="plate-line-ar-period">{{ plaque_period_ar }}</div>
+                <div class="plate-line-en-period">{{ plaque_period_en }}</div>
+            </div>
+
+            <!-- 5. Pedestal Base Serial Plate -->
+            <div class="plaque-pedestal-tag">
+                CAQA YEMEN • {{ cert.national_registry_code }} • {{ tier_meta.seal_ribbon }}
+            </div>
+
+            <!-- Legal Status Ribbon if Revoked / Suspended / Expired -->
+            {% if status_watermark_ar %}
+            <div class="shield-status-ribbon">
+                <div>{{ status_watermark_ar }}</div>
+                <div style="font-size: 0.9rem; letter-spacing: 3px;">{{ status_watermark_en }}</div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Compact Verification Footer Card below Plaque (visible on screen & print) -->
+    <div class="mt-4 d-flex align-items-center justify-content-center gap-3 flex-wrap bg-white border rounded-pill px-4 py-2 shadow-sm">
+        {% if cert.qr_code_image %}
+        <img src="{{ cert.qr_code_image.url }}" alt="QR" style="width: 44px; height: 44px; object-fit: contain;">
+        {% endif %}
+        <div class="small text-dark">
+            <strong>درع الاعتماد التذكاري الرقمي الموثّق</strong> —
+            القيد الوطني: <span class="font-monospace fw-bold">{{ cert.national_registry_code }}</span> |
+            قرار المجلس: <strong>{{ cert.decision.decree_number }}</strong>
+        </div>
+    </div>
+</div>
+{% endblock %}

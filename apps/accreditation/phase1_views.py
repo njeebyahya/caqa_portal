@@ -136,8 +136,11 @@ def verify_phase1_report_access(user, application):
             is_authorized_university_president(user, application)
         )
 
-    # 4. New CAQA Phase 1 statuses (Installment 1 -> Chairman Decision -> Agreement Lifecycle)
+    # 4. New CAQA Phase 1 statuses (Chairman Referral -> DG Review & Sign -> Chairman Final Sign -> Agreement & Installment 1)
     if status in (
+        ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG,
+        ApplicationStatus.PENDING_DG_APPLICATION_REVIEW,
+        ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN,
         ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
         ApplicationStatus.PENDING_CHAIRMAN_INITIAL_DECISION,
         ApplicationStatus.PENDING_AGREEMENT_PREPARATION,
@@ -551,19 +554,13 @@ def university_president_endorse_phase1(request, pk):
                     application.notes = (application.notes or '') + f"\n[توقيع رئيس الجامعة {timezone.now().strftime('%Y-%m-%d')}]: {notes}"
                 application.save()
 
-                from apps.operations.fee_service import issue_installment_invoice
-                inst1_invoice = issue_installment_invoice(
-                    application,
-                    Invoice.InstallmentStage.INSTALLMENT_1_APPLICATION,
-                )
-
                 WorkflowEngine.execute_transition(
                     application=application,
-                    target_status=ApplicationStatus.PENDING_INSTALLMENT_1_PAYMENT,
+                    target_status=ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG,
                     user=request.user,
                     reason=(
-                        f"توقيع رئيس الجامعة ({pres_name}) وإرسال الطلب إلى رئيس المجلس فقط "
-                        f"مع إصدار مطالبة الدفعة الأولى (30%) آلياً ({inst1_invoice.invoice_number})"
+                        f"توقيع رئيس الجامعة ({pres_name}) وإرسال تقرير طلب الاعتماد إلى رئيس المجلس أولاً "
+                        f"للإحالة إلى مدير عام الاعتماد والتراخيص"
                     ),
                     request=request,
                 )
@@ -575,8 +572,7 @@ def university_president_endorse_phase1(request, pk):
                         subject=f"توقيع وإرسال رئيس الجامعة لطلب الاعتماد ({application.application_number}) إلى رئيس المجلس",
                         description=(
                             f"توقيع رئيس ({application.institution.name}) على طلب الاعتماد رقم "
-                            f"({application.application_number}) وإرساله إلى رئيس المجلس، "
-                            f"مع إصدار مطالبة الدفعة الأولى (30%) آلياً بمبلغ ({inst1_invoice.total_amount:,.0f} ر.ي)."
+                            f"({application.application_number}) وإرساله إلى رئيس المجلس أولاً للإحالة إلى مدير عام الاعتماد والتراخيص."
                         ),
                         sender=request.user,
                         sending_authority=f"رئاسة {application.institution.name}",
@@ -597,12 +593,12 @@ def university_president_endorse_phase1(request, pk):
                     target_id=application.pk,
                     details=(
                         f"توقيع رئيس الجامعة ({pres_name}) على طلب الاعتماد ({application.application_number}) "
-                        f"وإرساله إلى رئيس المجلس مع إصدار مطالبة الدفعة الأولى (30%) آلياً ({inst1_invoice.invoice_number})."
+                        f"وإرساله إلى رئيس المجلس أولاً (PENDING_CHAIRMAN_REFERRAL_TO_DG)."
                     ),
                     request=request,
                 )
 
-                # إشعار رئيس المجلس فقط بوصول الطلب الجديد (بانتظار استيفاء الدفعة الأولى مالياً)
+                # إشعار رئيس المجلس أولاً بوصول الطلب الجديد لإحالته إلى مدير عام الاعتماد والتراخيص
                 college_part = f" - كلية ({eff_college.name})" if eff_college else ""
                 dean_part = " وعميد الكلية" if application.dean_endorsed else ""
                 chair_users = _dedupe_users(
@@ -615,35 +611,19 @@ def university_president_endorse_phase1(request, pk):
                 for chair in chair_users:
                     send_notification(
                         user=chair,
-                        title=f"وصول طلب اعتماد جديد من {application.institution.name} ({application.application_number})",
+                        title=f"وصول طلب اعتماد جديد من {application.institution.name} ({application.application_number}) — للإحالة لمدير الاعتماد",
                         message=(
                             f"قدّمت جامعة ({application.institution.name}){college_part} طلب اعتماد رسمي رقم ({application.application_number}) "
-                            f"في مسار ({application.get_track_display()})"
-                            f"{f' لبرنامج ({application.program.name})' if application.program else ''}، "
-                            f"موقّع من رئيس الجامعة ({pres_name}){dean_part}. "
-                            f"تم إصدار الدفعة الأولى (30%) آلياً ({inst1_invoice.total_amount:,.0f} ر.ي)، وسيُفعّل للبت المبدئي فور تأكيد السداد من الشؤون المالية."
+                            f"موقّعاً من رئيس الجامعة{dean_part}. يرجى فتح تقرير الطلب وإحالته إلى مدير عام الاعتماد والتراخيص للفحص والموافقة والتوقيع."
                         ),
-                        url=f"/accreditation/{application.pk}/phase1/",
-                    )
-
-                # إشعار مسؤولي الجودة بالجامعة بمطالبة الدفعة الأولى الآلية (30%)
-                for qo in get_quality_officers_for_app(application):
-                    send_notification(
-                        user=qo,
-                        title=f"صدور مطالبة الدفعة الأولى الآلية (30%) — {inst1_invoice.invoice_number}",
-                        message=(
-                            f"وقّع رئيس الجامعة طلب الاعتماد ({application.application_number}) وأُرسل لرئيس المجلس. "
-                            f"يرجى سداد الدفعة الأولى المحتسبة آلياً (30%) بمبلغ ({inst1_invoice.total_amount:,.0f} ر.ي) ورفع سند التوريد البنكي."
-                        ),
-                        url=f"/accreditation/{application.pk}/phase1/",
+                        url=f"/accreditation/{application.pk}/report/",
                     )
 
             messages.success(
                 request,
-                f"تم توقيع الطلب ({application.application_number}) وإرساله إلى رئيس المجلس، "
-                f"وأصدر النظام آلياً مطالبة الدفعة الأولى (30%) بمبلغ ({inst1_invoice.total_amount:,.0f} ر.ي)."
+                f"تم توقيع تقرير الطلب ({application.application_number}) وإرساله رسمياً إلى رئيس مجلس الاعتماد الأكاديمي أولاً لإحالته إلى مدير عام الاعتماد والتراخيص."
             )
-            return redirect('accreditation:caqa_phase1_console', pk=pk)
+            return redirect('accreditation:application_report', pk=pk)
         except ValidationError as e:
             messages.error(request, f"تعذر إتمام التوقيع والإرسال: {e.message}")
 

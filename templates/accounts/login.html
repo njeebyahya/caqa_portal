@@ -6,9 +6,12 @@
 <div class="row g-4 my-3 justify-content-center align-items-start">
     <!-- 1. نموذج تسجيل الدخول الرئيسي -->
     <div class="col-lg-4 col-md-5">
-        <div class="card card-custom shadow-lg border-0 overflow-hidden sticky-top" style="top: 85px;">
-            <div class="p-4 text-center text-white" style="background: linear-gradient(135deg, #0b6848 0%, #0f1e2f 100%);">
-                <i class="fa-solid fa-award text-warning display-4 mb-2"></i>
+        <div class="card card-custom caqa-glass-form shadow-lg border-0 overflow-hidden sticky-top" style="top: 85px;">
+            <div class="p-4 text-center text-white" style="background: linear-gradient(135deg, #0B1728 0%, #10243A 55%, #1D4ED8 100%); border-bottom: 2.5px solid #D6B36A;">
+                <img src="{{ effective_council_logo_url|default:'/static/img/caqa_official_logo.png' }}"
+                     alt="شعار مجلس الاعتماد الأكاديمي"
+                     class="mb-2"
+                     style="height: 98px; width: auto; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.38));">
                 <h4 class="fw-bold mb-1">تسجيل الدخول للبوابة الوطنية</h4>
                 <p class="text-white-50 small mb-0">مجلس الاعتماد الأكاديمي وضمان جودة التعليم العالي - اليمن</p>
             </div>
@@ -27,7 +30,7 @@
                     </div>
 
                     <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-success btn-lg fw-bold" style="background-color: #0b6848;">
+                        <button type="submit" class="btn btn-primary btn-lg fw-bold">
                             <i class="fa-solid fa-right-to-bracket me-2"></i> دخول النظام
                         </button>
                         <a href="{% url 'accounts:register' %}" class="btn btn-outline-secondary fw-bold mt-2">

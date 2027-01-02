@@ -70,9 +70,19 @@ urlpatterns = [
     path('licenses-vault/api/usable/', license_vault_views.api_usable_licenses, name='api_usable_licenses'),
     path('verify-license/<uuid:verification_uuid>/', license_vault_views.license_public_verify, name='license_public_verify'),
 
-    # أدوات نظام الجودة الداخلي للجامعات (قرار 16/2020 + مصفوفة PILOs ص41 + خطة التحسين 7 أعمدة ص51)
+    # أدوات نظام الجودة الداخلي للجامعات والكليات (قرار 16/2020 + وحدات الكليات + مصفوفة PILOs ص41 + خطة التحسين 7 أعمدة ص51)
     path('<int:inst_pk>/internal-qa/', internal_qa_views.internal_qa_hub, name='internal_qa_hub'),
     path('<int:inst_pk>/internal-qa/qa-center/save/', internal_qa_views.save_qa_center_profile, name='save_qa_center_profile'),
+    path('<int:inst_pk>/internal-qa/college/<int:col_pk>/', internal_qa_views.college_internal_qa_hub, name='college_internal_qa_hub'),
+    path('<int:inst_pk>/internal-qa/college/<int:col_pk>/save/', internal_qa_views.save_college_qa_unit, name='save_college_qa_unit'),
+    path('<int:inst_pk>/internal-qa/college/<int:col_pk>/dean-endorse/', internal_qa_views.dean_endorse_college_qa_unit, name='dean_endorse_college_qa_unit'),
+    path('<int:inst_pk>/internal-qa/college/<int:col_pk>/center-review/', internal_qa_views.center_review_college_qa_unit, name='center_review_college_qa_unit'),
     path('<int:inst_pk>/internal-qa/pilo/add/', internal_qa_views.add_program_pilo, name='add_program_pilo'),
+    path('<int:inst_pk>/internal-qa/pilo/<int:pilo_pk>/review/', internal_qa_views.review_program_pilo, name='review_program_pilo'),
+    path('<int:inst_pk>/internal-qa/pilo/<int:pilo_pk>/delete/', internal_qa_views.delete_program_pilo, name='delete_program_pilo'),
     path('<int:inst_pk>/internal-qa/improvement-item/add/', internal_qa_views.add_internal_improvement_item, name='add_internal_improvement_item'),
+    path('<int:inst_pk>/internal-qa/improvement-item/<int:item_pk>/update/', internal_qa_views.update_internal_improvement_item, name='update_internal_improvement_item'),
+    path('<int:inst_pk>/internal-qa/improvement-item/<int:item_pk>/review/', internal_qa_views.review_internal_improvement_item, name='review_internal_improvement_item'),
+    path('<int:inst_pk>/internal-qa/improvement-item/<int:item_pk>/delete/', internal_qa_views.delete_internal_improvement_item, name='delete_internal_improvement_item'),
+    path('<int:inst_pk>/internal-qa/report/', internal_qa_views.internal_qa_report_print, name='internal_qa_report_print'),
 ]

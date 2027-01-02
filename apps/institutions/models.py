@@ -1648,6 +1648,20 @@ class InstitutionQACenterProfile(models.Model):
     establishment_decree_number = models.CharField(max_length=120, blank=True, verbose_name='رقم قرار إنشاء المركز (وفق قرار 16/2020)')
     establishment_date = models.DateField(null=True, blank=True, verbose_name='تاريخ تأسيس المركز')
     director_name = models.CharField(max_length=150, blank=True, verbose_name='عميد / مدير مركز ضمان الجودة')
+    decree_document_file = models.FileField(
+        upload_to='internal_qa/center_decrees/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='وثيقة قرار إنشاء المركز واللائحة التنظيمية (PDF/صورة)'
+    )
+    annual_plan_summary = models.TextField(
+        blank=True,
+        verbose_name='ملخص الخطة السنوية لأنشطة مركز ضمان الجودة (معيار 9-1-3)'
+    )
+    institutional_graduate_attributes = models.TextField(
+        blank=True,
+        verbose_name='المواصفات العامة لخريجي المؤسسة ومخرجات التعلم المؤسسية ILOs (معيار 3-2-1)'
+    )
 
     # الوحدات الخمس الإلزامية في القرار الوزاري رقم 16 لسنة 2020م (دليل نظام الجودة والاعتماد الأكاديمي أبريل 2022 ص31)
     unit_academic_accreditation_active = models.BooleanField(default=True, verbose_name='1. وحدة التخطيط الاستراتيجي (مفعّلة)')
@@ -1708,6 +1722,129 @@ class InstitutionQACenterProfile(models.Model):
         return sum(1 for u in self.units_list if (u['head'] or '').strip())
 
 
+class CollegeQAUnitProfile(models.Model):
+    """
+    ملف وحدة ضمان الجودة والتطوير على مستوى الكلية
+    وفق المعيار التاسع المؤسسي (9-1-1، 9-1-4 ص22) والمعيار الثامن البرامجي (8-2 ص19):
+    تعمل وحدة الجودة في الكلية والقسم العلمي تحت إشراف عميد الكلية والإشراف الفني لمركز جودة الجامعة.
+    """
+    class CenterReviewStatus(models.TextChoices):
+        DRAFT = 'DRAFT', 'مسودة وحدة الجودة بالكلية'
+        SUBMITTED_TO_CENTER = 'SUBMITTED_TO_CENTER', 'مصادق من عميد الكلية ومرفوع لمركز الجودة'
+        APPROVED_BY_CENTER = 'APPROVED_BY_CENTER', 'معتمد من مركز التطوير وضمان الجودة بالجامعة'
+        RETURNED_FOR_REVISION = 'RETURNED_FOR_REVISION', 'مُعاد بملاحظات مركز الجودة بالجامعة'
+
+    college = models.OneToOneField(
+        College,
+        on_delete=models.CASCADE,
+        related_name='qa_unit_profile',
+        verbose_name='الكلية'
+    )
+    unit_name = models.CharField(
+        max_length=255,
+        default='وحدة ضمان الجودة والتطوير الأكاديمي بالكلية',
+        verbose_name='مسمى وحدة الجودة بالكلية'
+    )
+    establishment_decree_number = models.CharField(
+        max_length=120,
+        blank=True,
+        verbose_name='رقم قرار تشكيل وحدة الجودة بالكلية'
+    )
+    establishment_date = models.DateField(null=True, blank=True, verbose_name='تاريخ تشكيل الوحدة')
+    decree_document_file = models.FileField(
+        upload_to='internal_qa/college_decrees/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='وثيقة قرار تشكيل وحدة الجودة بالكلية (PDF/صورة)'
+    )
+    coordinator_name = models.CharField(
+        max_length=150,
+        blank=True,
+        verbose_name='رئيس / مسؤول وحدة ضمان الجودة بالكلية'
+    )
+    department_committees_active = models.BooleanField(
+        default=False,
+        verbose_name='تفعيل لجان/منسقي الجودة في الأقسام العلمية (معيار 8-2)'
+    )
+    department_committees_summary = models.TextField(
+        blank=True,
+        verbose_name='بيان لجان ومنسقي الجودة في الأقسام العلمية بالكلية'
+    )
+    annual_plan_summary = models.TextField(
+        blank=True,
+        verbose_name='الخطة السنوية والفصلية لأنشطة وحدة الجودة بالكلية'
+    )
+    self_eval_reports_summary = models.TextField(
+        blank=True,
+        verbose_name='ملخص تقارير التقويم الذاتي الدوري وتقييم المقررات بالكلية (معيار 8-2-4)'
+    )
+
+    # مصادقة عميد الكلية
+    dean_endorsed = models.BooleanField(default=False, verbose_name='مصادقة عميد الكلية')
+    dean_endorsed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='endorsed_college_qa_units',
+        verbose_name='عميد الكلية المصادق'
+    )
+    dean_endorsed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ مصادقة عميد الكلية')
+    dean_notes = models.TextField(blank=True, verbose_name='ملاحظات وتوجيهات عميد الكلية')
+
+    # مراجعة واعتماد مركز التطوير وضمان الجودة بالجامعة
+    center_review_status = models.CharField(
+        max_length=30,
+        choices=CenterReviewStatus.choices,
+        default=CenterReviewStatus.DRAFT,
+        verbose_name='حالة الاعتماد لدى مركز جودة الجامعة'
+    )
+    center_reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_college_qa_units',
+        verbose_name='المراجع بمركز جودة الجامعة'
+    )
+    center_reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ مراجعة مركز الجودة')
+    center_review_notes = models.TextField(blank=True, verbose_name='ملاحظات وتوجيهات مركز جودة الجامعة')
+
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_college_qa_units',
+        verbose_name='آخر محدث'
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'ملف وحدة ضمان الجودة بالكلية (معيار 8-2 / 9-1)'
+        verbose_name_plural = 'ملفات وحدات ضمان الجودة بالكليات'
+
+    def __str__(self):
+        return f"{self.unit_name} — {self.college.name}"
+
+    @property
+    def compliance_percent(self):
+        score = 0
+        if (self.establishment_decree_number or '').strip():
+            score += 20
+        if (self.coordinator_name or '').strip():
+            score += 20
+        if self.department_committees_active:
+            score += 20
+        if (self.annual_plan_summary or '').strip():
+            score += 20
+        if self.center_review_status == self.CenterReviewStatus.APPROVED_BY_CENTER:
+            score += 20
+        elif self.dean_endorsed:
+            score += 10
+        return score
+
+
 class ProgramLearningOutcome(models.Model):
     """
     مصفوفة نواتج التعلم المستهدفة للبرنامج الأكاديمي (PILOs — دليل أبريل 2022 ص41)
@@ -1718,6 +1855,11 @@ class ProgramLearningOutcome(models.Model):
         COGNITIVE = 'COGNITIVE', '2. المهارات الذهنية (Cognitive / Intellectual Skills)'
         PROFESSIONAL = 'PROFESSIONAL', '3. المهارات المهنية والعملية (Professional & Practical Skills)'
         GENERAL = 'GENERAL', '4. المهارات العامة والمنقولة (General & Transferable Skills)'
+
+    class ReviewStatus(models.TextChoices):
+        PENDING = 'PENDING', 'بانتظار مراجعة مركز الجودة'
+        APPROVED = 'APPROVED', 'معتمد من مركز الجودة'
+        NEEDS_REVISION = 'NEEDS_REVISION', 'مُعاد للتعديل بملاحظات'
 
     program = models.ForeignKey(
         AcademicProgram,
@@ -1731,6 +1873,23 @@ class ProgramLearningOutcome(models.Model):
     teaching_strategies = models.CharField(max_length=255, blank=True, verbose_name='استراتيجيات التعليم والتعلم')
     assessment_methods = models.CharField(max_length=255, blank=True, verbose_name='أساليب القياس والتقويم')
     mapped_courses = models.CharField(max_length=255, blank=True, verbose_name='المقررات الدراسية المحققة للناتج')
+    nars_alignment_ref = models.CharField(max_length=200, blank=True, verbose_name='مرجع المواءمة مع NARS / المعايير المرجعية')
+    review_status = models.CharField(
+        max_length=20,
+        choices=ReviewStatus.choices,
+        default=ReviewStatus.PENDING,
+        verbose_name='حالة اعتماد مركز جودة الجامعة'
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_pilos',
+        verbose_name='المعتمد بمركز الجودة'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ الاعتماد')
+    review_notes = models.CharField(max_length=255, blank=True, verbose_name='ملاحظات مركز الجودة')
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -1762,11 +1921,29 @@ class InternalImprovementPlanItem(models.Model):
         IN_PROGRESS = 'IN_PROGRESS', 'قيد التنفيذ'
         COMPLETED = 'COMPLETED', 'مكتمل وموثّق'
 
+    class ScopeLevel(models.TextChoices):
+        INSTITUTIONAL = 'INSTITUTIONAL', 'مستوى الجامعة (مؤسسي عام)'
+        COLLEGE = 'COLLEGE', 'مستوى الكلية'
+        PROGRAM = 'PROGRAM', 'مستوى البرنامج الأكاديمي'
+
+    class ReviewStatus(models.TextChoices):
+        PENDING = 'PENDING', 'بانتظار مراجعة مركز الجودة'
+        APPROVED = 'APPROVED', 'معتمد من مركز الجودة'
+        NEEDS_REVISION = 'NEEDS_REVISION', 'مُعاد للتعديل بملاحظات'
+
     institution = models.ForeignKey(
         Institution,
         on_delete=models.CASCADE,
         related_name='internal_improvement_items',
         verbose_name='المؤسسة التعليمية'
+    )
+    college = models.ForeignKey(
+        College,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='internal_improvement_items',
+        verbose_name='الكلية (لبنود الكلية أو البرنامج)'
     )
     program = models.ForeignKey(
         AcademicProgram,
@@ -1775,6 +1952,12 @@ class InternalImprovementPlanItem(models.Model):
         blank=True,
         related_name='internal_improvement_items',
         verbose_name='البرنامج الأكاديمي (اختياري)'
+    )
+    scope_level = models.CharField(
+        max_length=20,
+        choices=ScopeLevel.choices,
+        default=ScopeLevel.INSTITUTIONAL,
+        verbose_name='نطاق البند (جامعة / كلية / برنامج)'
     )
     standard_field = models.CharField(max_length=200, verbose_name='1. جوانب التحسين (المعيار / المجال)')
     weakness_point = models.TextField(blank=True, verbose_name='تفاصيل جانب التحسين / الفجوة')
@@ -1787,6 +1970,30 @@ class InternalImprovementPlanItem(models.Model):
     end_date = models.DateField(null=True, blank=True, verbose_name='5ب. تاريخ نهاية التنفيذ')
     required_resources = models.CharField(max_length=255, blank=True, verbose_name='7. الموارد المطلوبة (المادية والبشرية — ص51)')
     status = models.CharField(max_length=20, choices=ItemStatus.choices, default=ItemStatus.PLANNED, verbose_name='حالة التنفيذ')
+    progress_percent = models.PositiveSmallIntegerField(default=0, verbose_name='نسبة الإنجاز (%)')
+    completion_evidence_file = models.FileField(
+        upload_to='internal_qa/improvement_evidences/%Y/',
+        null=True,
+        blank=True,
+        verbose_name='شاهد ووثيقة إثبات التنفيذ (PDF/صورة)'
+    )
+    completion_notes = models.TextField(blank=True, verbose_name='ملاحظات التنفيذ والإنجاز')
+    review_status = models.CharField(
+        max_length=20,
+        choices=ReviewStatus.choices,
+        default=ReviewStatus.PENDING,
+        verbose_name='حالة اعتماد مركز جودة الجامعة'
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_internal_improvement_items',
+        verbose_name='المعتمد بمركز الجودة'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ مراجعة المركز')
+    center_review_notes = models.CharField(max_length=255, blank=True, verbose_name='ملاحظات مركز الجودة')
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -1796,11 +2003,27 @@ class InternalImprovementPlanItem(models.Model):
         verbose_name='المُدخل'
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name = 'بند خطة تحسين ذاتية (7 أعمدة — ص51)'
         verbose_name_plural = 'جدول خطة التحسين الذاتية الرسمي (7 أعمدة — ص51)'
         ordering = ['-created_at']
+
+    def save(self, *args, **kwargs):
+        if self.program_id:
+            if not self.college_id:
+                self.college_id = self.program.college_id
+            self.scope_level = self.ScopeLevel.PROGRAM
+        elif self.college_id:
+            self.scope_level = self.ScopeLevel.COLLEGE
+        else:
+            self.scope_level = self.ScopeLevel.INSTITUTIONAL
+        if self.status == self.ItemStatus.COMPLETED and self.progress_percent < 100:
+            self.progress_percent = 100
+        elif self.status == self.ItemStatus.PLANNED and self.progress_percent > 0:
+            self.progress_percent = 0
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.standard_field} — {self.institution.name}"

@@ -86,8 +86,12 @@ urlpatterns = [
     path('<int:pk>/finance-determine-cost/', phase1_views.dg_finance_determine_cost, name='dg_finance_determine_cost'),
     path('<int:pk>/dg-initial-decision/', phase1_views.dg_accreditation_initial_decision, name='dg_initial_decision'),
 
-    # CAQA Yemen Official 6-Phase Cycle — Phase 1 Endpoints (دفعة 1 الآلية 30% + قرار رئيس المجلس + الاتفاقية)
+    # CAQA Yemen Official 6-Phase Cycle — Phase 1 Endpoints (المسار المنظّم: رئيس المجلس أولاً -> مدير الاعتماد -> رئيس المجلس -> الاتفاقية والدفعة 1 30%)
     path('<int:pk>/phase1/', caqa_phase1_views.caqa_phase1_console, name='caqa_phase1_console'),
+    path('<int:pk>/phase1/chairman-refer-dg/', caqa_phase1_views.chairman_refer_application_to_dg, name='phase1_chairman_refer_dg'),
+    path('<int:pk>/phase1/dg-review-sign/', caqa_phase1_views.dg_accreditation_review_and_sign_app, name='phase1_dg_review_sign'),
+    path('<int:pk>/phase1/chairman-final-app-sign/', caqa_phase1_views.chairman_final_sign_application, name='phase1_chairman_final_app_sign'),
+    path('<int:pk>/phase1/upload-attachment/', caqa_phase1_views.application_upload_eligibility_attachment, name='phase1_upload_eligibility_attachment'),
     path('<int:pk>/phase1/upload-installment-1/', caqa_phase1_views.upload_installment_1_receipt, name='phase1_upload_installment_1'),
     path('<int:pk>/phase1/finance-verify-installment-1/', caqa_phase1_views.finance_verify_installment_1, name='phase1_finance_verify_installment_1'),
     path('<int:pk>/phase1/chairman-decision/', caqa_phase1_views.chairman_initial_decision, name='phase1_chairman_initial_decision'),

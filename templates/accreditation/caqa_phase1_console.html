@@ -290,7 +290,104 @@
             </div>
             {% endif %}
 
-            <!-- Step 3 Action: Chairman Initial Decision -->
+            <!-- Step 3A: Chairman First Receives & Refers Application to DG Accreditation -->
+            {% if can_chairman_refer_to_dg %}
+            <div class="card border-primary shadow-sm mb-4">
+                <div class="card-header bg-primary text-white fw-bold">
+                    <i class="fa-solid fa-share-from-square me-1"></i> إجراء رئيس المجلس (أولاً): إحالة تقرير الطلب إلى مدير عام الاعتماد والتراخيص
+                </div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'accreditation:phase1_chairman_refer_dg' app.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{% url 'accreditation:caqa_phase1_console' app.pk %}">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small">توجيه رئيس المجلس إلى مدير عام الاعتماد والتراخيص:</label>
+                            <textarea name="chairman_referral_notes" class="form-control" rows="2" placeholder="يُحال إلى مدير عام الاعتماد والتراخيص للفحص والموافقة والتوقيع والرفع..."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100 fw-bold">
+                            <i class="fa-solid fa-paper-plane me-1"></i> إحالة الطلب إلى مدير عام الاعتماد والتراخيص للفحص والتوقيع
+                        </button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Step 3B: DG Accreditation Reviews Report, Approves & Signs Application -->
+            {% if can_dg_review_sign_app %}
+            <div class="card border-success shadow-sm mb-4">
+                <div class="card-header bg-success text-white fw-bold">
+                    <i class="fa-solid fa-file-signature me-1"></i> إجراء مدير عام الاعتماد والتراخيص: فحص الطلب والموافقة والتوقيع
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-info py-2 small mb-3">
+                        <i class="fa-solid fa-file-lines me-1"></i>
+                        تأكّد من مراجعة <a href="{% url 'accreditation:application_report' app.pk %}" class="fw-bold">تقرير الطلب والبروفايل/الجداول والملاحق</a> قبل الموافقة والتوقيع ورفعه لرئيس المجلس للتوقيع النهائي.
+                    </div>
+                    <form method="post" action="{% url 'accreditation:phase1_dg_review_sign' app.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{% url 'accreditation:caqa_phase1_console' app.pk %}">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small">نتائج الفحص والملاحظات (إلزامية عند الرفض):</label>
+                            <textarea name="dg_review_notes" class="form-control" rows="3" placeholder="تم فحص التقرير والبروفايل والملاحق واستيفاء شروط الأهلية، أوافق وأوقّع على الطلب..."></textarea>
+                        </div>
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" name="confirm_dg_signature" value="1" id="p1ConfirmDgSig">
+                            <label class="form-check-label small fw-bold" for="p1ConfirmDgSig">
+                                أعتمد توقيعي الإلكتروني بصفتي مدير عام الاعتماد والتراخيص على قبول الطلب ورفعه لرئيس المجلس للتوقيع النهائي.
+                            </label>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="submit" name="dg_decision" value="APPROVE" class="btn btn-success flex-fill fw-bold">
+                                <i class="fa-solid fa-signature me-1"></i> الموافقة والتوقيع على الطلب ورفعه لرئيس المجلس
+                            </button>
+                            <button type="submit" name="dg_decision" value="REJECT" class="btn btn-outline-danger">
+                                <i class="fa-solid fa-ban me-1"></i> رفض / إعادة للجامعة
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Step 3C: Chairman Final Approval & Signature on Application -->
+            {% if can_chairman_final_sign_app %}
+            <div class="card border-warning shadow-sm mb-4">
+                <div class="card-header bg-warning text-dark fw-bold">
+                    <i class="fa-solid fa-stamp me-1"></i> إجراء رئيس المجلس (أخيراً): التوقيع النهائي على الطلب وفتح مرحلة الاتفاقية والدفعة (1)
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-success py-2 small mb-3">
+                        <i class="fa-solid fa-circle-check me-1"></i>
+                        تم فحص وموافقة وتوقيع <strong>مدير عام الاعتماد والتراخيص</strong> على الطلب
+                        {% if app.dg_app_signed_at %}بتاريخ {{ app.dg_app_signed_at|date:"Y-m-d H:i" }}{% endif %}.
+                        عند توقيعكم النهائي تُصدر مطالبة الدفعة الأولى (30%) آلياً وتُفتح مرحلة إعداد اتفاقية الدعم الفني.
+                    </div>
+                    <form method="post" action="{% url 'accreditation:phase1_chairman_final_app_sign' app.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small">ملاحظات وتوجيهات رئيس المجلس:</label>
+                            <textarea name="chairman_notes" class="form-control" rows="2" placeholder="يُعتمد ويُوقّع نهائياً، وتُعدّ اتفاقية الدعم الفني والاستشاري..."></textarea>
+                        </div>
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" name="confirm_chairman_app_signature" value="1" id="p1ConfirmChairFinalApp">
+                            <label class="form-check-label small fw-bold" for="p1ConfirmChairFinalApp">
+                                أعتمد التوقيع النهائي بصفتي رئيس مجلس الاعتماد الأكاديمي على الطلب وفتح مرحلة الاتفاقية والدفعة الأولى (30%).
+                            </label>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="submit" name="chairman_decision" value="APPROVE" class="btn btn-primary flex-fill fw-bold">
+                                <i class="fa-solid fa-signature me-1"></i> التوقيع النهائي لرئيس المجلس وتفعيل الاتفاقية والدفعة (1)
+                            </button>
+                            <button type="submit" name="chairman_decision" value="REJECT" class="btn btn-outline-danger">
+                                <i class="fa-solid fa-ban me-1"></i> رفض وإعادة
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Step 3 Action (Legacy Fallback): Chairman Initial Decision -->
             {% if can_chairman_initial_decide %}
             <div class="card border-primary shadow-sm mb-4">
                 <div class="card-header bg-primary text-white fw-bold">
@@ -321,32 +418,99 @@
             </div>
             {% endif %}
 
-            <!-- Step 4a Action: DG Accreditation Prepares Agreement -->
+            <!-- Step 4a Action: DG Accreditation Prepares Agreement (Official PDF Template OR Upload File from Device) -->
             {% if can_dg_acc_prepare_agreement %}
             <div class="card border-info shadow-sm mb-4">
                 <div class="card-header bg-info-subtle fw-bold">
-                    <i class="fa-solid fa-file-contract me-1"></i> إعداد اتفاقية التقييم والاعتماد (مدير عام الاعتماد والترخيص)
+                    <i class="fa-solid fa-file-contract me-1"></i> إعداد اتفاقية تقديم الدعم الفني والاستشاري (مدير عام الاعتماد والتراخيص)
                 </div>
                 <div class="card-body">
-                    <form method="post" action="{% url 'accreditation:phase1_dg_prepare_agreement' app.pk %}">
+                    <form method="post" action="{% url 'accreditation:phase1_dg_prepare_agreement' app.pk %}" enctype="multipart/form-data">
                         {% csrf_token %}
+                        <!-- Mode Switcher: Official PDF Template vs Uploaded File from Device -->
                         <div class="mb-3">
-                            <label class="form-label fw-bold small">مدة الاتفاقية النظامية (دليل أبريل 2022 ص56: من 6 إلى 9 أشهر) *</label>
-                            <select name="duration_months" class="form-select form-select-sm" required>
-                                <option value="6" selected>6 أشهر (المدة الأساسية الافتراضية)</option>
-                                <option value="7">7 أشهر</option>
-                                <option value="8">8 أشهر</option>
-                                <option value="9">9 أشهر (الحد الأقصى قبل التمديد الوحيد)</option>
-                            </select>
+                            <label class="form-label fw-bold small">طريقة إنشاء وإرفاق وثيقة الاتفاقية: <span class="text-danger">*</span></label>
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <div class="form-check p-2 border rounded bg-light h-100">
+                                        <input class="form-check-input ms-2" type="radio" name="agreement_source" id="agrSrcTemplate" value="TEMPLATE" checked onchange="toggleAgreementSourceMode()">
+                                        <label class="form-check-label small fw-bold d-block" for="agrSrcTemplate">
+                                            <i class="fa-solid fa-file-lines text-primary me-1"></i> إنشاء من القالب الرسمي المعتمد (مطابق لنموذج الـ PDF)
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="form-check p-2 border rounded bg-light h-100">
+                                        <input class="form-check-input ms-2" type="radio" name="agreement_source" id="agrSrcUpload" value="UPLOADED" onchange="toggleAgreementSourceMode()">
+                                        <label class="form-check-label small fw-bold d-block" for="agrSrcUpload">
+                                            <i class="fa-solid fa-upload text-success me-1"></i> رفع ملف اتفاقية جاهز من الجهاز (PDF / Word / صورة)
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-bold small">نص اتفاقية التقييم والاعتماد وفق نموذج مجلس الاعتماد الأكاديمي اليمني</label>
-                            <textarea name="agreement_text" class="form-control font-monospace small" rows="14" required>{{ default_agreement_text }}</textarea>
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small">مدة الاتفاقية النظامية (6–9 أشهر) *</label>
+                                <select name="duration_months" class="form-select form-select-sm" required>
+                                    <option value="9" selected>9 أشهر (المعتمدة في نموذج الـ PDF + 3 أشهر استثنائية)</option>
+                                    <option value="8">8 أشهر</option>
+                                    <option value="7">7 أشهر</option>
+                                    <option value="6">6 أشهر</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small">التاريخ الهجري (اختياري):</label>
+                                <input type="text" name="hijri_date_label" class="form-control form-control-sm" placeholder="مثال: الأربعاء 12 ربيع ثاني 1448هـ">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small">الرسوم بالحروف (اختياري):</label>
+                                <input type="text" name="total_fee_words_ar" class="form-control form-control-sm" placeholder="مثال: ثلاثة ملايين ريال يمني للبرنامج الواحد">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-bold small">البرامج / النطاق المشمول في الاتفاقية (اختياري — يُعبّأ تلقائياً):</label>
+                                <input type="text" name="covered_programs_label" class="form-control form-control-sm" value="{{ agreement_doc.covered_programs_display }}">
+                            </div>
                         </div>
+
+                        <!-- Uploaded File Box (Shown when UPLOADED selected, or optional attachment) -->
+                        <div class="mb-3 p-3 rounded border border-success bg-success bg-opacity-10" id="agrUploadFileBox" style="display: none;">
+                            <label class="form-label fw-bold small text-success">
+                                <i class="fa-solid fa-file-arrow-up me-1"></i>
+                                اختر ملف الاتفاقية الرسمية من جهازك (PDF / DOCX / PNG / JPG): <span class="text-danger">*</span>
+                            </label>
+                            <input type="file" name="uploaded_agreement_file" id="agrUploadedFileInput" class="form-control form-control-sm" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg">
+                            <div class="form-text">سيتم اعتماد الملف المرفوع مباشرةً كوثيقة الاتفاقية الرسمية المعروضة لرئيس المجلس والجامعة.</div>
+                        </div>
+
+                        <!-- Official Template Preview/Text Option -->
+                        <div class="mb-3" id="agrTemplateNoteBox">
+                            <div class="alert alert-light border small py-2 mb-2">
+                                <i class="fa-solid fa-wand-magic-sparkles text-primary me-1"></i>
+                                سيتم توليد وثيقة الاتفاقية رسمياً بنفس تصميم ورقة المجلس (الترويسة الثلاثية بالشعار الرسمي + العمودين الجانبيين «رؤيتنا/قيمنا» و«رسالتنا» + البنود السبعة الواردة في نموذج الـ PDF + التذييل الرسمي).
+                            </div>
+                            <details>
+                                <summary class="small fw-bold text-secondary mb-2" style="cursor: pointer;">تعديل النص المخصص للاتفاقية (اختياري — اتركه افتراضياً لاستخدام البنود السبعة المطابقة للـ PDF)</summary>
+                                <textarea name="agreement_text" class="form-control font-monospace small mt-2" rows="10">{{ default_agreement_text }}</textarea>
+                            </details>
+                        </div>
+
                         <button type="submit" class="btn btn-primary w-100 fw-bold">
                             <i class="fa-solid fa-paper-plane me-1"></i> حفظ وإرسال الاتفاقية إلى رئيس المجلس
                         </button>
                     </form>
+                    <script>
+                    function toggleAgreementSourceMode() {
+                        const isUp = document.getElementById('agrSrcUpload') && document.getElementById('agrSrcUpload').checked;
+                        const upBox = document.getElementById('agrUploadFileBox');
+                        const upInp = document.getElementById('agrUploadedFileInput');
+                        const tplBox = document.getElementById('agrTemplateNoteBox');
+                        if (upBox) upBox.style.display = isUp ? 'block' : 'none';
+                        if (upInp) upInp.required = isUp;
+                        if (tplBox) tplBox.style.display = isUp ? 'none' : 'block';
+                    }
+                    </script>
                 </div>
             </div>
             {% endif %}

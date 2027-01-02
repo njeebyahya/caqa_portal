@@ -1,9 +1,9 @@
 import os
 import io
 from django.http import HttpResponse, Http404
-from django.utils import timezone
 from fpdf import FPDF
 from .models import AccreditationCertificate
+from .certificate_helpers import build_certificate_context
 
 
 class CertificatePDF(FPDF):
@@ -14,226 +14,289 @@ class CertificatePDF(FPDF):
         self.set_auto_page_break(False)
 
 
+def _safe_embed_image(pdf: FPDF, path_or_buf, x, y, w=0, h=0):
+    """Safely embeds a raster image (PNG/JPG/WEBP) into FPDF; skips SVG or invalid paths silently."""
+    if not path_or_buf:
+        return False
+    if isinstance(path_or_buf, str):
+        if not os.path.exists(path_or_buf):
+            return False
+        ext = os.path.splitext(path_or_buf)[1].lower()
+        if ext == '.svg':
+            return False
+    try:
+        pdf.image(path_or_buf, x=x, y=y, w=w, h=h)
+        return True
+    except Exception:
+        return False
+
+
+def _draw_fallback_caqa_shield(pdf: FPDF, cx, cy, size=18):
+    """Draws a crisp blue-and-gold vector shield emblem when no raster council_logo PNG is uploaded."""
+    x = cx - size / 2
+    y = cy - size * 0.55
+    pdf.set_fill_color(13, 91, 181)
+    pdf.set_draw_color(8, 54, 112)
+    pdf.set_line_width(0.5)
+    pdf.rect(x, y, size, size * 0.58, style='FD')
+    pdf.set_fill_color(229, 182, 36)
+    pdf.rect(x + 1.2, y + size * 0.56, size - 2.4, size * 0.42, style='FD')
+    pdf.set_font('ArialUniBold', size=5.5)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_xy(x, y + 2.5)
+    pdf.cell(size, 4, text='CAQA', align='C')
+
+
 def generate_official_certificate_pdf(cert: AccreditationCertificate, request=None) -> bytes:
     """
-    Generates an official high-resolution landscape A4 PDF Certificate for CAQA Yemen.
-    Includes national heraldry, decree references, QR verification code, and dual signatures.
+    Generates an official high-resolution landscape A4 bilingual PDF Certificate for CAQA Yemen
+    matching the new sovereign design:
+      - Asymmetric Left/Right Tiered Vertical Bars (Blue + Gold for Gold; dynamic for all 4 tiers)
+      - Crisp double inner frame & diagonal corner accent sashes
+      - Top centered Yemeni Eagle PNG (when uploaded) + symmetric corner CAQA logos
+      - Bilingual two-column body: English (Left LTR) & Arabic (Right RTL)
+      - Bottom dual Chairman names + official Council Stamp PNG + Signature PNG + QR verification code
+      - Revoked / Suspended / Expired legal watermark if applicable
     """
+    ctx = build_certificate_context(cert, request=request)
+    tm = ctx['tier_meta']
+
     pdf = CertificatePDF()
     pdf.add_page()
 
-    # Font Setup (using Windows Arial which has native Arabic/Unicode glyphs)
+    # Fonts (Windows Arial Unicode + Georgia Italic for English elegance when present)
     font_path = 'C:/Windows/Fonts/arial.ttf'
     font_bold_path = 'C:/Windows/Fonts/arialbd.ttf'
+    georgia_it_path = 'C:/Windows/Fonts/georgiai.ttf'
+    georgia_bi_path = 'C:/Windows/Fonts/georgiaz.ttf'
     if not os.path.exists(font_bold_path):
         font_bold_path = font_path
 
     pdf.add_font('ArialUni', '', font_path)
     pdf.add_font('ArialUniBold', '', font_bold_path)
+    has_georgia = os.path.exists(georgia_it_path)
+    if has_georgia:
+        pdf.add_font('GeorgiaIt', '', georgia_it_path)
+        pdf.add_font('GeorgiaBI', '', georgia_bi_path if os.path.exists(georgia_bi_path) else georgia_it_path)
 
-    # Resolve Tiered Palette (Gold / Silver / Bronze / Good / Default)
-    tier_meta = cert.tier_meta
-    outer_r, outer_g, outer_b = tier_meta['border_rgb']
-    inner_r, inner_g, inner_b = tier_meta['inner_border_rgb']
-    title_r, title_g, title_b = tier_meta['title_rgb']
+    # Resolve Tiered Colors
+    left_r, left_g, left_b = tm.get('cert_left_bar_rgb', tm['border_rgb'])
+    right_r, right_g, right_b = tm.get('cert_right_bar_rgb', tm['inner_border_rgb'])
+    title_r, title_g, title_b = tm['title_rgb']
 
-    # 1. Ornamental Triple Border Styled by Accreditation Tier
-    pdf.set_draw_color(outer_r, outer_g, outer_b)
-    pdf.set_line_width(2.2)
-    pdf.rect(8, 8, 281, 194)
+    # 1. Soft Ivory/Paper Background Tint
+    pdf.set_fill_color(246, 248, 251)
+    pdf.rect(0, 0, 297, 210, style='F')
 
-    pdf.set_draw_color(inner_r, inner_g, inner_b)
-    pdf.set_line_width(0.9)
-    pdf.rect(11, 11, 275, 188)
+    # 2. Asymmetric Left & Right Vertical Bars (9mm each, matching official layout)
+    pdf.set_fill_color(left_r, left_g, left_b)
+    pdf.rect(0, 0, 9.5, 210, style='F')
 
-    pdf.set_draw_color(outer_r, outer_g, outer_b)
+    pdf.set_fill_color(right_r, right_g, right_b)
+    pdf.rect(287.5, 0, 9.5, 210, style='F')
+
+    # Top & Bottom Hairline Edge Framing
+    pdf.set_fill_color(left_r, left_g, left_b)
+    pdf.rect(9.5, 0, 139, 1.2, style='F')
+    pdf.set_fill_color(right_r, right_g, right_b)
+    pdf.rect(148.5, 0, 139, 1.2, style='F')
+    pdf.set_fill_color(left_r, left_g, left_b)
+    pdf.rect(9.5, 208.8, 139, 1.2, style='F')
+    pdf.set_fill_color(right_r, right_g, right_b)
+    pdf.rect(148.5, 208.8, 139, 1.2, style='F')
+
+    # Double Inner Hairline Frame
+    pdf.set_draw_color(203, 213, 225)
+    pdf.set_line_width(0.4)
+    pdf.rect(12.5, 4.5, 272, 201)
+    pdf.set_draw_color(right_r, right_g, right_b)
+    pdf.set_line_width(0.2)
+    pdf.rect(14, 6, 269, 198)
+
+    # Diagonal Corner Sashes (Top-Left & Bottom-Right subtle lines)
+    pdf.set_draw_color(226, 232, 240)
+    pdf.set_line_width(3.2)
+    pdf.line(9.5, 36, 44, 1.5)
+    pdf.line(258, 208.5, 287.5, 179)
+
+    # 3. Top Header: Bilingual Symmetric Sovereign Letterhead
+    #    [Left CAQA Shield] [English Authorities] [Center Yemeni Eagle] [Arabic Authorities] [Right CAQA Shield]
+    if not _safe_embed_image(pdf, ctx['council_logo_path'], x=16.0, y=9.0, h=22):
+        _draw_fallback_caqa_shield(pdf, cx=25.5, cy=20, size=15)
+    if not _safe_embed_image(pdf, ctx['council_logo_path'], x=262.1, y=9.0, h=22):
+        _draw_fallback_caqa_shield(pdf, cx=271.5, cy=20, size=15)
+
+    # Centered Yemeni Eagle Emblem PNG (if uploaded)
+    _safe_embed_image(pdf, ctx['emblem_path'], x=135.5, y=8.5, w=26)
+
+    # Left Block: English Official Authorities (x=37..131, w=94mm)
+    pdf.set_text_color(31, 41, 55)
+    pdf.set_xy(37, 10.5)
+    pdf.set_font('GeorgiaBI' if has_georgia else 'ArialUniBold', size=10.5)
+    pdf.cell(94, 5.2, text=ctx.get('republic_name_en', 'Republic of Yemen'), align='C')
+
+    pdf.set_xy(37, 16.0)
+    pdf.set_font('ArialUniBold', size=7.6)
+    pdf.cell(94, 4.4, text=ctx.get('ministry_name_en', 'Ministry of Higher Education & Scientific Research'), align='C')
+
+    pdf.set_xy(37, 20.8)
+    pdf.set_text_color(16, 36, 58)
+    pdf.set_font('ArialUniBold', size=7.3)
+    pdf.multi_cell(94, 4.1, text=ctx.get('council_short_en', 'Council for Accreditation & Quality Assurance of Higher Education'), align='C')
+
+    # Right Block: Arabic Official Authorities (x=166..260, w=94mm)
+    pdf.set_text_color(31, 41, 55)
+    pdf.set_xy(166, 10.0)
+    pdf.set_font('ArialUniBold', size=12)
+    pdf.cell(94, 5.5, text=ctx.get('republic_name_ar', 'الجمهورية اليمنية'), align='C')
+
+    pdf.set_xy(166, 16.0)
+    pdf.set_font('ArialUniBold', size=9.2)
+    pdf.cell(94, 4.8, text=ctx['ministry_name_ar'], align='C')
+
+    pdf.set_xy(166, 21.2)
+    pdf.set_text_color(16, 36, 58)
+    pdf.set_font('ArialUniBold', size=9.2)
+    pdf.cell(94, 5.0, text=ctx['council_short_ar'], align='C')
+
+    # Subtle Gold Header Hairline Separator
+    pdf.set_draw_color(196, 154, 69)
     pdf.set_line_width(0.35)
-    pdf.rect(13, 13, 271, 184)
+    pdf.line(18, 35.5, 279, 35.5)
 
-    # 2. Header: Republic of Yemen & CAQA
-    pdf.set_y(16)
-    pdf.set_font('ArialUniBold', size=13)
-    pdf.set_text_color(15, 30, 47)  # Dark Navy
-    pdf.cell(0, 7, text='الجمهورية اليمنية', align='C', center=True)
-    pdf.ln(6)
+    # 4. Two-Column Bilingual Body
+    body_top_y = 43.0
 
-    pdf.set_font('ArialUni', size=11)
-    pdf.cell(0, 6, text='وزارة التعليم العالي والبحث العلمي', align='C', center=True)
-    pdf.ln(6)
+    # --- LEFT COLUMN: ENGLISH (LTR) ---
+    en_x = 20
+    en_w = 122
+    pdf.set_xy(en_x, body_top_y)
+    if has_georgia:
+        pdf.set_font('GeorgiaBI', size=21)
+    else:
+        pdf.set_font('ArialUniBold', size=19)
+    pdf.set_text_color(right_r if right_r < 200 else 180, right_g if right_g < 170 else 131, right_b if right_b < 140 else 34)
+    pdf.cell(en_w, 10, text='Accreditation Certificate', align='C')
 
-    pdf.set_font('ArialUniBold', size=14)
-    pdf.set_text_color(title_r, title_g, title_b)
-    pdf.cell(0, 7, text='مجلس الاعتماد الأكاديمي وضمان جودة التعليم العالي', align='C', center=True)
-    pdf.ln(5)
-
-    pdf.set_font('ArialUni', size=9)
-    pdf.set_text_color(100, 116, 139)
-    pdf.cell(0, 5, text='Council for Academic Accreditation & Quality Assurance of Higher Education - Yemen', align='C', center=True)
-    pdf.ln(8)
-
-    # Decorative Line Under Header
-    pdf.set_draw_color(inner_r, inner_g, inner_b)
-    pdf.set_line_width(0.7)
-    pdf.line(40, pdf.get_y(), 257, pdf.get_y())
-    pdf.ln(4)
-
-    # 3. Certificate Title Banner (Tiered!)
-    app = cert.decision.application
-    inst = app.institution
-    prog = app.program
-    decision = cert.decision
-
-    pdf.set_font('ArialUniBold', size=20)
-    pdf.set_text_color(title_r, title_g, title_b)
-    pdf.cell(0, 10, text=tier_meta['full_title'], align='C', center=True)
-    pdf.ln(8)
-
-    # National Registry Code & Tier Badge
-    pdf.set_font('ArialUniBold', size=11)
-    pdf.set_text_color(outer_r, outer_g, outer_b)
-    tier_tag = f"  •  الدرجة الممنوحة: {tier_meta['label']}" if cert.accreditation_tier else ""
-    pdf.cell(0, 6, text=f'رقم القيد في السجل الوطني:  {cert.national_registry_code}{tier_tag}', align='C', center=True)
-    pdf.ln(9)
-
-    # 4. Preamble & Decree
-    pdf.set_font('ArialUni', size=11)
+    pdf.set_xy(en_x, body_top_y + 15)
+    if has_georgia:
+        pdf.set_font('GeorgiaIt', size=11.5)
+    else:
+        pdf.set_font('ArialUni', size=10.5)
     pdf.set_text_color(30, 41, 59)
+    en_full_para = f"{ctx['en_body_prefix']}{ctx['en_highlight']}{ctx['en_body_suffix']}\n\n{ctx['en_body_period']}"
+    pdf.multi_cell(en_w, 6.8, text=en_full_para, align='L')
 
-    preamble_text = (
-        f"بناءً على قانون التعليم العالي رقم (13) ولائحته التنفيذية، وقرار إنشاء مجلس الاعتماد الأكاديمي، "
-        f"وبعد استيفاء كافة معايير ضمان الجودة الوطنية وإنجاز التقييم الخارجي المستقل والمطابقة الشاملة، "
-        f"قرر مجلس الإدارة في جلسته رقم ({decision.meeting.meeting_number}) بموجب القرار الوزاري رقم ({decision.decree_number}):"
-    )
-    pdf.set_x(25)
-    pdf.multi_cell(247, 6, text=preamble_text, align='C')
-    pdf.ln(5)
+    # --- RIGHT COLUMN: ARABIC (RTL) ---
+    ar_x = 154
+    ar_w = 123
+    pdf.set_xy(ar_x, body_top_y)
+    pdf.set_font('ArialUniBold', size=21)
+    pdf.set_text_color(left_r, left_g, left_b)
+    pdf.cell(ar_w, 10, text='شهادة اعتماد', align='C')
 
-    # 5. The Award Awarded (with Tier Badge)
-    pdf.set_font('ArialUniBold', size=16)
-    tier_suffix_pdf = f" — ({tier_meta['label']})" if cert.accreditation_tier else ""
-    if decision.decision_type == decision.DecisionType.FULL_ACCREDITATION:
-        award_title = f"منح شهادة الاعتماد الأكاديمي الوطني الكامل{tier_suffix_pdf}"
-        pdf.set_text_color(title_r, title_g, title_b)
-    elif decision.decision_type == decision.DecisionType.CONDITIONAL_ACCREDITATION:
-        award_title = f"منح شهادة الاعتماد الأكاديمي الوطني المشروط{tier_suffix_pdf}"
-        pdf.set_text_color(217, 119, 6)
-    else:
-        award_title = f"منح شهادة الاعتماد الأكاديمي ({decision.get_decision_type_display()}){tier_suffix_pdf}"
-        pdf.set_text_color(15, 30, 47)
+    pdf.set_xy(ar_x, body_top_y + 15)
+    pdf.set_font('ArialUniBold', size=12)
+    pdf.set_text_color(17, 24, 39)
+    ar_full_para = f"{ctx['ar_body_prefix']}{ctx['ar_highlight']}{ctx['ar_body_suffix']}"
+    pdf.multi_cell(ar_w, 8.2, text=ar_full_para, align='R')
 
-    pdf.cell(0, 8, text=award_title, align='C', center=True)
-    pdf.ln(7)
+    # 5. Bottom Dual Chairman Signatures + Official Circular Stamp + Overlapping Signature
+    sig_y = 148
 
-    # Recipient: Institution & Program
-    pdf.set_font('ArialUniBold', size=15)
-    pdf.set_text_color(15, 30, 47)
-    pdf.cell(0, 8, text=f"لمؤسسة:  {inst.name}  ({inst.governorate})", align='C', center=True)
-    pdf.ln(6)
+    # Left: English Chairman
+    pdf.set_xy(20, sig_y + 2)
+    pdf.set_font('ArialUniBold', size=11.5)
+    pdf.set_text_color(17, 24, 39)
+    pdf.cell(105, 6, text=ctx['chairman_name_en'], align='C')
+    pdf.set_xy(20, sig_y + 11)
+    pdf.set_font('ArialUni', size=10.5)
+    pdf.set_text_color(51, 65, 85)
+    pdf.cell(105, 5.5, text='Chairman of the Council', align='C')
 
-    if prog:
-        pdf.set_font('ArialUniBold', size=13)
-        pdf.set_text_color(11, 104, 72)
-        pdf.cell(0, 7, text=f"للبرنامج الأكاديمي:  {prog.name} ({prog.get_degree_level_display()}) - {prog.college.name}", align='C', center=True)
-        pdf.ln(6)
-    else:
-        pdf.set_font('ArialUni', size=12)
-        pdf.set_text_color(11, 104, 72)
-        pdf.cell(0, 7, text='نطاق الاعتماد:  اعتماد مؤسسي شامل لكافة كليات ومراكز الجامعة', align='C', center=True)
-        pdf.ln(6)
+    # Center: Official Circular Council Stamp (PNG if uploaded, else crisp blue vector ring)
+    stamp_cx, stamp_cy = 151, sig_y + 12
+    if not _safe_embed_image(pdf, ctx['stamp_path'], x=stamp_cx - 15, y=stamp_cy - 15, w=30):
+        pdf.set_draw_color(21, 87, 168)
+        pdf.set_line_width(0.9)
+        pdf.ellipse(stamp_cx - 14, stamp_cy - 14, 28, 28, style='D')
+        pdf.set_line_width(0.35)
+        pdf.ellipse(stamp_cx - 10, stamp_cy - 10, 20, 20, style='D')
+        pdf.set_xy(stamp_cx - 13, stamp_cy - 4)
+        pdf.set_font('ArialUniBold', size=7.5)
+        pdf.set_text_color(21, 87, 168)
+        pdf.cell(26, 4, text='مجلس الاعتماد الأكاديمي', align='C')
+        pdf.set_xy(stamp_cx - 13, stamp_cy + 1)
+        pdf.set_font('ArialUniBold', size=7)
+        pdf.cell(26, 4, text=tm['seal_ribbon'], align='C')
 
-    # Validity Period
-    pdf.set_font('ArialUni', size=11)
-    pdf.set_text_color(71, 85, 105)
-    validity_text = (
-        f"سريان الاعتماد: لمدة ({decision.validity_years}) سنوات "
-        f"اعتباراً من تاريخ {decision.start_date} وحتى تاريخ {decision.expiry_date}"
-    )
-    pdf.cell(0, 6, text=validity_text, align='C', center=True)
-    pdf.ln(7)
+    # Overlapping Chairman Signature PNG
+    _safe_embed_image(pdf, ctx['signature_path'], x=stamp_cx - 28, y=stamp_cy - 8, w=36)
 
-    # Status notice if not active
-    if cert.status != AccreditationCertificate.CertificateStatus.ACTIVE:
-        pdf.set_font('ArialUniBold', size=11)
-        pdf.set_text_color(220, 38, 38)
-        pdf.cell(0, 6, text=f"[تنبيه قانوني: حالة الوثيقة في السجل الوطني: {cert.get_status_display()}]", align='C', center=True)
-        pdf.ln(5)
+    # Right: Arabic Chairman
+    pdf.set_xy(176, sig_y + 2)
+    pdf.set_font('ArialUniBold', size=13)
+    pdf.set_text_color(17, 24, 39)
+    pdf.cell(100, 6.5, text=ctx['chairman_name_ar'], align='C')
+    pdf.set_xy(176, sig_y + 11)
+    pdf.set_font('ArialUniBold', size=11)
+    pdf.set_text_color(30, 41, 59)
+    pdf.cell(100, 5.5, text='رئيس المجلس', align='C')
 
-    # 6. Bottom Signatures & QR Code Area
-    bottom_y = 152
+    # 6. Discreet Bottom Sovereign Verification Strip + QR Code
+    strip_y = 180
+    pdf.set_draw_color(203, 213, 225)
+    pdf.set_line_width(0.25)
+    pdf.line(20, strip_y, 277, strip_y)
 
-    # QR Code on Left Side (width 26mm x 26mm)
+    # QR Code (Bottom-Left inside margin)
     qr_placed = False
     if cert.qr_code_image and os.path.exists(cert.qr_code_image.path):
-        try:
-            pdf.image(cert.qr_code_image.path, x=22, y=bottom_y, w=28, h=28)
-            qr_placed = True
-        except Exception:
-            qr_placed = False
-
+        qr_placed = _safe_embed_image(pdf, cert.qr_code_image.path, x=20, y=strip_y + 2, w=19, h=19)
     if not qr_placed:
-        # Generate QR code dynamically in memory if missing
         try:
             import qrcode
-            verify_url = f"https://caqa.gov.ye/decisions/verify/{cert.certificate_uuid}/"
-            if request:
-                verify_url = request.build_absolute_uri(f"/decisions/verify/{cert.certificate_uuid}/")
-            qr_obj = qrcode.make(verify_url)
+            qr_obj = qrcode.make(ctx['verification_url'])
             buf = io.BytesIO()
             qr_obj.save(buf, format='PNG')
             buf.seek(0)
-            pdf.image(buf, x=22, y=bottom_y, w=28, h=28)
-            qr_placed = True
+            _safe_embed_image(pdf, buf, x=20, y=strip_y + 2, w=19, h=19)
         except Exception:
             pass
 
-    # QR Label Under Image
-    pdf.set_xy(16, bottom_y + 29)
+    pdf.set_xy(42, strip_y + 4)
+    pdf.set_font('ArialUniBold', size=8)
+    pdf.set_text_color(30, 41, 59)
+    pdf.cell(110, 4.5, text=f"Registry Code: {cert.national_registry_code}  |  Tier: {tm['label']}", align='L')
+
+    pdf.set_xy(42, strip_y + 9.5)
     pdf.set_font('ArialUni', size=7)
     pdf.set_text_color(100, 116, 139)
-    pdf.cell(40, 4, text='مسح رمز التحقق الرقمي المعتمد', align='C')
+    pdf.cell(135, 4, text=f"UUID: {cert.certificate_uuid}  |  Issue: {cert.issue_date}  |  Expiry: {cert.decision.expiry_date}", align='L')
 
-    # Engraved Circular Tiered Council Seal (Center of Bottom Area)
-    seal_cx, seal_cy, seal_r = 148.5, bottom_y + 13, 14.5
-    pdf.set_draw_color(outer_r, outer_g, outer_b)
-    pdf.set_fill_color(inner_r, inner_g, inner_b)
-    pdf.set_line_width(1.2)
-    pdf.ellipse(seal_cx - seal_r, seal_cy - seal_r, seal_r * 2, seal_r * 2, style='FD')
-    pdf.set_draw_color(255, 255, 255)
-    pdf.set_line_width(0.4)
-    pdf.ellipse(seal_cx - (seal_r - 2.2), seal_cy - (seal_r - 2.2), (seal_r - 2.2) * 2, (seal_r - 2.2) * 2, style='D')
-    pdf.set_xy(seal_cx - seal_r, seal_cy - 5)
-    pdf.set_font('ArialUniBold', size=7.5)
-    pdf.set_text_color(255, 255, 255)
-    pdf.cell(seal_r * 2, 4.5, text='الختم الرسمي للمجلس', align='C')
-    pdf.set_xy(seal_cx - seal_r, seal_cy + 0.5)
-    pdf.set_font('ArialUniBold', size=8.5)
-    pdf.cell(seal_r * 2, 5, text=tier_meta['seal_ribbon'], align='C')
+    pdf.set_xy(175, strip_y + 5)
+    pdf.set_font('ArialUniBold', size=8)
+    pdf.set_text_color(title_r, title_g, title_b)
+    pdf.cell(102, 4.5, text=f"قرار المجلس: {cert.decision.decree_number}", align='R')
 
-    # Dual Signatures: Secretary General & Chairman
-    # Secretary General (Center-Left)
-    pdf.set_xy(62, bottom_y)
-    pdf.set_font('ArialUniBold', size=11)
-    pdf.set_text_color(15, 30, 47)
-    pdf.cell(68, 6, text='أمين عام المجلس', align='C')
-    pdf.set_xy(62, bottom_y + 16)
-    pdf.set_font('ArialUni', size=10)
-    pdf.cell(68, 5, text='أمين عام مجلس الاعتماد', align='C')
-
-    # Council Chairperson (Right)
-    pdf.set_xy(180, bottom_y)
-    pdf.set_font('ArialUniBold', size=11)
-    pdf.set_text_color(15, 30, 47)
-    pdf.cell(85, 6, text='رئيس مجلس الاعتماد الأكاديمي', align='C')
-    pdf.set_xy(180, bottom_y + 16)
-    pdf.set_font('ArialUni', size=10)
-    pdf.cell(85, 5, text=decision.meeting.chairperson_name or 'أ.د. رئيس المجلس', align='C')
-
-    # 7. Document Security Footer
-    pdf.set_xy(15, 192)
+    pdf.set_xy(175, strip_y + 10)
     pdf.set_font('ArialUni', size=7)
-    pdf.set_text_color(148, 163, 184)
-    uuid_str = str(cert.certificate_uuid)
-    pdf.cell(0, 4, text=f'المعرف الرقمي المشفر (UUID): {uuid_str}  •  صدرت بتاريخ {cert.issue_date}  •  وثيقة رسمية مؤمنة إلكترونياً ومسجلة بالسجل الوطني', align='C', center=True)
+    pdf.set_text_color(100, 116, 139)
+    pdf.cell(102, 4, text='وثيقة رسمية مؤمنة إلكترونياً — امسح رمز QR للتحقق الفوري', align='R')
+
+    # 7. Legal Status Watermark Banner if Revoked / Suspended / Expired
+    if ctx['status_watermark_ar']:
+        pdf.set_fill_color(254, 242, 242)
+        pdf.set_draw_color(220, 38, 38)
+        pdf.set_line_width(1.2)
+        pdf.rect(68, 92, 161, 24, style='FD')
+        pdf.set_xy(68, 95)
+        pdf.set_font('ArialUniBold', size=14)
+        pdf.set_text_color(185, 28, 28)
+        pdf.cell(161, 8, text=ctx['status_watermark_ar'], align='C')
+        pdf.set_xy(68, 104)
+        pdf.set_font('ArialUniBold', size=11)
+        pdf.cell(161, 7, text=ctx['status_watermark_en'], align='C')
 
     return bytes(pdf.output())
 

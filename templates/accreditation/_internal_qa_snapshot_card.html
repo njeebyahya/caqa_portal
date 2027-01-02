@@ -66,6 +66,16 @@
                         </span>
                         {% endfor %}
                     </div>
+                    {% if internal_qa_snapshot.college_unit_profile %}
+                    <div class="mt-2 pt-1 border-top text-muted" style="font-size:.74rem;">
+                        <strong class="text-dark">وحدة الجودة بالكلية ({{ internal_qa_snapshot.college.name }}):</strong>
+                        {{ internal_qa_snapshot.college_unit_profile.get_center_review_status_display }} ({{ internal_qa_snapshot.college_unit_profile.compliance_percent }}%)
+                    </div>
+                    {% elif internal_qa_snapshot.total_colleges_count %}
+                    <div class="mt-2 pt-1 border-top text-muted" style="font-size:.74rem;">
+                        وحدات الكليات المعتمدة: <strong>{{ internal_qa_snapshot.approved_college_units_count }} / {{ internal_qa_snapshot.total_colleges_count }}</strong>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
 

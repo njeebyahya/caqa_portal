@@ -535,6 +535,20 @@ def application_create(request):
                 )
                 return redirect('accreditation:application_create')
 
+        from .stage1_profile_helpers import (
+            extract_program_profile_from_post,
+            extract_institutional_preliminary_from_post,
+            save_eligibility_attachments_from_request,
+        )
+        program_profile_payload = {}
+        if selected_track in [AccreditationTrackType.PROGRAMMATIC, AccreditationTrackType.MEDICAL_PROGRAMMATIC]:
+            program_profile_payload = extract_program_profile_from_post(
+                request, institution=institution, college=selected_college, program=program
+            )
+        inst_preliminary_payload = {}
+        if selected_track == AccreditationTrackType.INSTITUTIONAL:
+            inst_preliminary_payload = extract_institutional_preliminary_from_post(request, institution=institution)
+
         with transaction.atomic():
             app = AccreditationApplication.objects.create(
                 application_number=app_number,
@@ -562,13 +576,17 @@ def application_create(request):
                 renewed_from_certificate=renewed_from_cert,
                 last_accreditation_report_file=last_report_file,
                 renewal_window_checked_at=timezone.now() if is_renewal else None,
+                program_profile_data=program_profile_payload,
             )
 
             SelfStudyReport.objects.create(
                 application=app,
                 executive_summary="يجري حالياً إعداد الملخص التنفيذي للدراسة الذاتية من قبل اللجان الداخلية للمؤسسة...",
                 internal_committee_names=f"مسؤول الجودة: {request.user.get_full_name() or request.user.username}",
+                preliminary_data=inst_preliminary_payload,
             )
+
+            save_eligibility_attachments_from_request(request, app, user=request.user)
 
             record_audit_log(
                 user=request.user,
@@ -609,7 +627,24 @@ def application_create(request):
     ).select_related('decision__application__program').order_by('-issue_date')
 
     from .internal_qa_bridge import build_internal_qa_snapshot
+    from .models import ApplicationEligibilityAttachment
+    import json as _json
     internal_qa_snapshot = build_internal_qa_snapshot(institution)
+
+    programs_meta = {}
+    for p_obj in programs.select_related('college', 'department'):
+        programs_meta[str(p_obj.id)] = {
+            'name': p_obj.name or '',
+            'department': p_obj.department.name if getattr(p_obj, 'department_id', None) else '',
+            'college': p_obj.college.name if p_obj.college_id else '',
+            'university': institution.name or '',
+            'license': getattr(p_obj, 'ministry_approval_decree', '') or (institution.decree_number or ''),
+            'duration': f"{p_obj.study_duration_years} سنوات" if p_obj.study_duration_years else '',
+            'system': p_obj.get_study_system_display(),
+            'credits': str(p_obj.total_credit_hours or ''),
+            'degree': f"{p_obj.get_degree_level_display()} في {p_obj.name}".strip(),
+            'capacity': str(p_obj.approved_seat_capacity or ''),
+        }
 
     context = {
         'default_track': default_track,
@@ -621,9 +656,11 @@ def application_create(request):
         'is_college_qo': is_college_qo,
         'is_single_college': getattr(institution, 'is_single_college', False),
         'programs': programs,
+        'programs_meta_json': _json.dumps(programs_meta, ensure_ascii=False),
         'usable_final_licenses': usable_final_licenses,
         'active_institution_certificates': active_institution_certificates,
         'internal_qa_snapshot': internal_qa_snapshot,
+        'attachment_types': ApplicationEligibilityAttachment.RequirementType.choices,
         'tracks': AccreditationTrackType.choices,
     }
     return render(request, 'accreditation/application_create.html', context)
@@ -2904,8 +2941,12 @@ def application_report(request, pk):
             ApplicationStatus.DRAFT,
             ApplicationStatus.PENDING_DEAN_APPROVAL,
             ApplicationStatus.PENDING_PRESIDENT_APPROVAL,
+            ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG,
+            ApplicationStatus.PENDING_DG_APPLICATION_REVIEW,
+            ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN,
         )
     )
+    is_chairman_actor = bool(user.is_superuser or user.role == User.Roles.COUNCIL_CHAIRMAN)
     can_quality_submit_draft = (
         application.status == ApplicationStatus.DRAFT and
         is_authorized_quality_officer(user, application)
@@ -2919,6 +2960,41 @@ def application_report(request, pk):
         application.status == ApplicationStatus.PENDING_PRESIDENT_APPROVAL and
         is_authorized_university_president(user, application) and
         (not application.requires_dean_approval or application.dean_endorsed)
+    )
+    can_chairman_refer_to_dg = (
+        application.status == ApplicationStatus.PENDING_CHAIRMAN_REFERRAL_TO_DG and
+        is_chairman_actor
+    )
+    can_dg_review_sign_app = (
+        application.status == ApplicationStatus.PENDING_DG_APPLICATION_REVIEW and
+        is_authorized_dg_accreditation(user)
+    )
+    can_chairman_final_sign_app = (
+        application.status == ApplicationStatus.PENDING_CHAIRMAN_FINAL_APP_SIGN and
+        application.dg_app_approved and
+        is_chairman_actor
+    )
+    can_upload_more_attachments = (
+        application.status in (
+            ApplicationStatus.DRAFT,
+            ApplicationStatus.PENDING_DEAN_APPROVAL,
+            ApplicationStatus.PENDING_PRESIDENT_APPROVAL,
+            ApplicationStatus.REJECTED,
+        )
+        and (is_authorized_quality_officer(user, application) or is_authorized_university_president(user, application) or user.is_superuser)
+    )
+
+    from .stage1_profile_helpers import build_program_profile_report_context
+    from .models import ApplicationEligibilityAttachment
+    program_profile_ctx = build_program_profile_report_context(application) if application.track != AccreditationTrackType.INSTITUTIONAL else None
+    ssr_obj = getattr(application, 'self_study_report', None)
+    institutional_preliminary_data = (
+        (ssr_obj.preliminary_data or {})
+        if (ssr_obj and application.track == AccreditationTrackType.INSTITUTIONAL)
+        else {}
+    )
+    eligibility_attachments = list(
+        application.eligibility_attachments.select_related('uploaded_by').all()
     )
     can_dg_refer_finance = (
         (not is_rebuilt_app) and
@@ -2964,6 +3040,14 @@ def application_report(request, pk):
         'can_quality_submit_draft': can_quality_submit_draft,
         'can_dean_sign': can_dean_sign,
         'can_president_sign': can_president_sign,
+        'can_chairman_refer_to_dg': can_chairman_refer_to_dg,
+        'can_dg_review_sign_app': can_dg_review_sign_app,
+        'can_chairman_final_sign_app': can_chairman_final_sign_app,
+        'can_upload_more_attachments': can_upload_more_attachments,
+        'program_profile_ctx': program_profile_ctx,
+        'institutional_preliminary_data': institutional_preliminary_data,
+        'eligibility_attachments': eligibility_attachments,
+        'attachment_types': ApplicationEligibilityAttachment.RequirementType.choices,
         'can_dg_refer_finance': can_dg_refer_finance,
         'can_finance_determine_cost': can_finance_determine_cost,
         'can_dg_final_decision': can_dg_final_decision,
