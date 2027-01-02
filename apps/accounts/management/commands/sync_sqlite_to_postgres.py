@@ -157,17 +157,21 @@ class Command(BaseCommand):
                         chunk = converted[start:start + chunk_size]
                         values_sql = ", ".join([row_ph] * len(chunk))
                         flat_params = [v for row in chunk for v in row]
-                        cur.execute(
-                            f"INSERT INTO {quoted_table} ({quoted_cols}) VALUES {values_sql}",
-                            flat_params,
-                        )
+                        try:
+                            cur.execute(
+                                f"INSERT INTO {quoted_table} ({quoted_cols}) VALUES {values_sql}",
+                                flat_params,
+                            )
+                        except Exception as exc:
+                            self.stderr.write(f"FAILED inserting into {table} (chunk {start}): {exc}")
+                            raise
                     total_rows += len(converted)
 
-                # Reset all PostgreSQL serial/identity sequences cleanly
+                # Reset all PostgreSQL serial/identity sequences cleanly (no %I placeholders for psycopg3 safety)
                 cur.execute(
                     """
                     SELECT table_name, column_name,
-                           pg_get_serial_sequence(format('%I.%I', table_schema, table_name), column_name) AS seq_name
+                           pg_get_serial_sequence(quote_ident(table_schema) || '.' || quote_ident(table_name), column_name) AS seq_name
                     FROM information_schema.columns
                     WHERE table_schema = 'public'
                     """
